@@ -5,6 +5,7 @@
 //   node e2e/notes/run.mjs --list          # 只列出用例
 //   node e2e/notes/run.mjs --filter drag   # 按 id / 标题 / 标签过滤
 //   node e2e/notes/run.mjs --keep          # 保留临时 profile 方便排查
+//   node e2e/notes/run.mjs --visible       # 取消静默,窗口回到前台(会挡住用户)
 //
 // 前置:先 `npm run build`（`npm run test:e2e:notes` 会自动跑构建）。
 // 为什么不开 electron-vite dev:见 lib/app.mjs 顶部注释。
@@ -24,11 +25,14 @@ const root = resolve(here, '../..')
 const tmpDir = join(here, '.tmp')
 
 function parseArgs(argv) {
-  const options = { list: false, keep: false, filter: null }
+  const options = { list: false, keep: false, filter: null, visible: false }
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]
     if (arg === '--list') options.list = true
     else if (arg === '--keep') options.keep = true
+    // 默认静默。--visible 把窗口拉回当前桌面并抢焦点,会挡住正在使用的机器;
+    // 只有用户明确要求看窗口时才加。见仓库根 CLAUDE.md。
+    else if (arg === '--visible') options.visible = true
     else if (arg === '--filter') options.filter = argv[++index] ?? ''
     else if (arg.startsWith('--filter=')) options.filter = arg.slice('--filter='.length)
     else {
@@ -127,9 +131,13 @@ async function main() {
   // 自动检查间隔缩到 1.5s,update 用例才能在几秒内观察到「发现新版本」。
   const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version
   const updateStub = createUpdateStub({ version })
+  if (options.visible) {
+    console.log('前台模式:窗口会出现在当前桌面并抢焦点。默认不要加 --visible。')
+  }
   const app = await launchApp({
     root,
     profileDir,
+    quiet: !options.visible,
     env: {
       LAUNCHER_R2_BASE: await updateStub.url(),
       LAUNCHER_E2E_UPDATE_MODE: 'self',

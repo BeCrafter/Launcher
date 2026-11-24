@@ -89,9 +89,9 @@ export function readNoteBody(profileDir, file) {
 
 /**
  * 启动应用并返回可操作的句柄。
- * @param {{root: string, profileDir: string, env?: Record<string, string>}} options
+ * @param {{root: string, profileDir: string, env?: Record<string, string>, quiet?: boolean}} options
  */
-export async function launchApp({ root, profileDir, env: extraEnv = {} }) {
+export async function launchApp({ root, profileDir, env: extraEnv = {}, quiet = true }) {
   const binary = join(root, ELECTRON_BINARY)
   if (!existsSync(binary)) throw new Error(`找不到 Electron:${binary}`)
   if (!existsSync(join(root, 'out/main/index.js'))) {
@@ -114,6 +114,9 @@ export async function launchApp({ root, profileDir, env: extraEnv = {} }) {
       env: {
         ...process.env,
         LAUNCHER_E2E_USER_DATA: profileDir,
+        // 默认静默:窗口缩成 1×1、透明、不抢焦点、不占 Dock、不注册全局快捷键。
+        // 取消只在用户明确要求看窗口时;那会挡住正在使用的桌面,见 CLAUDE.md。
+        ...(quiet ? { LAUNCHER_E2E_QUIET: '1' } : {}),
         // 双击文件行时不真的拉起系统默认应用(会抢焦点,CI 上不可控)
         LAUNCHER_E2E_STUB_OPEN: '1',
         // draw.io 不下载 50MB 真实包、也绝不请求 embed.diagrams.net:
@@ -142,6 +145,7 @@ export async function launchApp({ root, profileDir, env: extraEnv = {} }) {
   const page = await waitForPage(port, child, logs)
   const cdp = new CDP(page.webSocketDebuggerUrl)
   await cdp.open()
+  if (quiet) await cdp.emulateFocus()
 
   return {
     cdp,

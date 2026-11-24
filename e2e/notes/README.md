@@ -13,7 +13,10 @@ npm run test:e2e:notes:only            # 已有 out/ 时跑全部
 npm run test:e2e:notes                 # 构建 + 跑全部(仅在需要全量验证时)
 npm run test:e2e:notes:list            # 列出用例
 node e2e/notes/run.mjs --keep          # 保留临时 profile 与截图
+node e2e/notes/run.mjs --visible       # 取消静默(窗口回到前台并抢焦点;必须用户明确要求)
 ```
+
+默认静默,不打扰正在使用的桌面:窗口缩到 1×1、透明、点击穿透,不抢焦点、不占 Dock、不注册全局快捷键,便签也不置顶。不靠挪出屏幕,多屏时那样会落到旁边那块上。输入仍由 CDP 注入,失败截图不依赖窗口在屏幕上。`--visible` 会挡住用户,只有用户明确要求看着窗口跑时才能加,规则见仓库根 `CLAUDE.md`。
 
 全量跑只在用户明确要求、发版前或改动横跨多个分组时执行;日常按改动覆盖范围用 `--filter` 跑对应分组即可。
 执行范围不影响用例义务:任何交互改动仍必须在 `cases/` 里新增/更新用例并保证可独立跑通,供后续全量验证 / CI 使用;修 bug 也先补复现用例。
@@ -25,6 +28,11 @@ node e2e/notes/run.mjs --keep          # 保留临时 profile 与截图
 
 - 启动参数固定带 `--remote-debugging-port=<随机空闲端口>` 和三个
   `--disable-*background*`（否则窗口被遮挡时 rAF 停摆，贴边自动滚动测不出来）。
+- 默认 `LAUNCHER_E2E_QUIET=1`（`--visible` 才关掉）：窗口用 `showInactive()` 而不是 `show()` + `focus()`，
+  外框缩到 1×1（页面视口不变，截图和布局测量不受影响），透明度 0、无阴影、点击穿透、不可聚焦；
+  macOS 上激活策略是 `accessory` 且不显示 Dock 图标；
+  快速便签创建时就不置顶、不跟随所有空间，也不注册全局快捷键。CDP 连接后打开焦点仿真，
+  让 `document.hasFocus()` 和编辑器焦点仍成立。窗口保持 `isVisible() === true`，便签用例不用改判断。
 - 环境变量 `LAUNCHER_E2E_USER_DATA=<临时目录>`：userData、设置文件、笔记目录一起隔离。
   绝不读写真实 `~/.config/launcher/config.json` 或用户笔记。
 - 每个用例开始前整篇替换正文并清掉标签筛选 / 搜索 / 视图模式，用例之间无顺序依赖。

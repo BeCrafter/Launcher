@@ -43,6 +43,14 @@ export class CDP {
     await this.send('Page.enable')
   }
 
+  /**
+   * 让页面以为自己有焦点。静默跑法的窗口不是前台,document.hasFocus() 会是 false,
+   * 便签的 Escape 和编辑器浮条都看这个。仿真只改页面自己的判断,不抢系统键盘。
+   */
+  async emulateFocus() {
+    await this.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+  }
+
   /** 订阅 CDP 事件。返回取消函数。 */
   on(method, handler) {
     let handlers = this.listeners.get(method)

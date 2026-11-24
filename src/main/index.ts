@@ -31,6 +31,7 @@ import { connectSync } from './services/vault-sync/connect'
 import { createSyncSecrets } from './services/vault-sync/secrets'
 import { createVaultSync } from './services/vault-sync/service'
 import { installFrameScrollbar } from './services/frame-scrollbar'
+import { e2eQuiet, revealWithoutFocus } from './services/e2e-quiet'
 import { shouldRevealTrafficLights } from './traffic-lights'
 import {
   otherLang,
@@ -171,6 +172,12 @@ const bootLog = (msg: string): void => console.log(`[boot] +${Date.now() - bootT
 /** 真正把窗口露出来(唯一实现;门控与常规唤起都走它) */
 function revealMainWindow(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return
+  // 静默验收:CDP 注入输入,窗口不需要成为前台。缩到 1×1、透明、点击穿透,
+  // 不抢键盘、不占可见面积。正常启动不设这个环境变量,走下面的 show + focus。
+  if (e2eQuiet()) {
+    revealWithoutFocus(mainWindow)
+    return
+  }
   if (mainWindow.isMinimized()) mainWindow.restore() // macOS 上 show() 不会取消最小化
   mainWindow.show()
   mainWindow.focus()
@@ -764,6 +771,11 @@ app.whenReady().then(async () => {
   // 重复启动(第二次点图标)时 app.quit() 已经在上面调过了 —— 这里直接收手:
   // 继续往下走会白建一扇窗口、起一遍服务(第二次启动的窗口还会随退出闪一下)
   if (!gotLock) return
+  // accessory 不占 Dock、不换菜单栏。要在第一次露出窗口之前设下,
+  // 否则启动那一下仍会把用户当前应用换掉。
+  if (e2eQuiet() && process.platform === 'darwin') {
+    app.setActivationPolicy('accessory')
+  }
   try {
     await startApp()
   } catch (err) {
