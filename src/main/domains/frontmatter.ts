@@ -16,6 +16,7 @@ import {
   TAG_MAX,
   type NoteRef
 } from '../../shared/notes'
+import { isQuickNoteShade, isQuickNoteTheme } from '../../shared/quick-note-appearance'
 import { normalizeRefs, normalizeTags } from './note-ref'
 
 /** 围栏:行首 `---`(容忍尾随空白);结束围栏也接受 YAML 的 `...` */
@@ -28,7 +29,16 @@ const SEQ_RE = /^\s*-\s+(.*)$/
 const SUBKEY_RE = /^\s*(?:-\s+)?([A-Za-z_][A-Za-z0-9_-]*)\s*:(.*)$/
 
 /** 本应用拥有的键,以及它们在文件里的规范顺序 */
-export const OWNED_KEYS = ['title', 'created', 'updated', 'tags', 'pinned', 'refs'] as const
+export const OWNED_KEYS = [
+  'title',
+  'created',
+  'updated',
+  'tags',
+  'pinned',
+  'refs',
+  'stickyTheme',
+  'stickyShade'
+] as const
 export type OwnedKey = (typeof OWNED_KEYS)[number]
 
 export interface FrontmatterFields {
@@ -38,6 +48,10 @@ export interface FrontmatterFields {
   tags?: string[]
   pinned?: boolean
   refs?: NoteRef[]
+  /** 这篇便签自己的色板。缺省 = 跟着全部便签的共用默认 */
+  stickyTheme?: string
+  /** 这篇便签自己的深浅。缺省 = 跟着全部便签的共用默认 */
+  stickyShade?: string
 }
 
 export interface FrontmatterSplit {
@@ -344,6 +358,12 @@ export function readFrontmatter(split: FrontmatterSplit): FrontmatterReadResult 
   const { refs, unparsed } = readRefs(lines, blocks.get('refs'))
   if (refs !== undefined) fields.refs = refs
 
+  // 非法值读作没有覆盖。写路径只在 patch 带了这两个键时才动它们,所以这里读不到不会把别人的行抹掉
+  const stickyTheme = readScalarKey(lines, blocks.get('stickyTheme'), issues, 'stickyTheme')
+  if (stickyTheme !== undefined && isQuickNoteTheme(stickyTheme)) fields.stickyTheme = stickyTheme
+  const stickyShade = readScalarKey(lines, blocks.get('stickyShade'), issues, 'stickyShade')
+  if (stickyShade !== undefined && isQuickNoteShade(stickyShade)) fields.stickyShade = stickyShade
+
   return { fields, issues, refsUnparsed: unparsed }
 }
 
@@ -457,6 +477,14 @@ function renderKey(
     }
     case 'pinned':
       return value === true ? ['pinned: true'] : null
+    case 'stickyTheme':
+    case 'stickyShade': {
+      // 空串 = 删掉这篇上的覆盖,回到共用默认。非法值同样不写,避免把坏值落进文件
+      const v = typeof value === 'string' ? value.trim() : ''
+      if (v === '') return null
+      const ok = key === 'stickyTheme' ? isQuickNoteTheme(v) : isQuickNoteShade(v)
+      return ok ? [`${key}: ${scalar(v)}`] : null
+    }
     case 'refs': {
       const refs = normalizeRefs(value)
       const old = existing ? readRefs(lines, existing) : { refs: undefined, unparsed: false }

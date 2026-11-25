@@ -41,7 +41,7 @@ export type LauncherStubOptions = DomainOverrides & {
 }
 
 /** 这些键在 LauncherApi 里是对象域,统一包一层 Proxy 兜底 */
-const DOMAIN_KEYS = ['updates', 'agents', 'cron', 'services', 'ai', 'notes'] as const
+const DOMAIN_KEYS = ['updates', 'agents', 'cron', 'services', 'ai', 'notes', 'quickNote'] as const
 
 type EventHandler = (payload: unknown) => void
 

@@ -242,6 +242,11 @@ export interface MarkdownOptions {
   onEditTable?: (body: string) => void
   /** 表格编辑的界面文案;不传用英文兜底 */
   tableLabels?: TableLabels
+  /**
+   * 数学公式的渲染入口(行内 `$…$`、块级 `$$…$$`、```math 围栏)。
+   * 不传 = 按字面量显示 —— 这份文件不依赖任何数学库(同 renderDiagram 的理由)。
+   */
+  renderMath?: (tex: string, display: boolean) => ReactNode
   /** wikilink 目标解析:返回 null 表示未解析(点击可新建)。由调用方决定策略 */
   resolveWiki?: (target: string) => WikiResolution | null
   /** 点击 wikilink;`resolved` 为 null 表示目标不存在 */
@@ -554,6 +559,7 @@ interface ExtCtx {
   resolveWiki?: (target: string) => WikiResolution | null
   onWikiClick?: (link: WikiLink, resolved: WikiResolution | null) => void
   wikiLabels?: WikiLabels
+  renderMath?: (tex: string, display: boolean) => ReactNode
   lineAnchors: boolean
   /**
    * 这些行全都来自**同一行源文**(表格单元格用 `<br>` 分隔出来的那些)。
@@ -670,6 +676,8 @@ type InlineExt =
   | { alt: string; url: string; line: number }
   /** `[[笔记]]` / `![[附件]]` */
   | { wiki: WikiLink; line: number }
+  /** 数学公式。`display` = 块级 `$$…$$`(行内的是 false) */
+  | { math: string; display: boolean }
 
 /**
  * 行内正则(带 u 标志,`\p{L}` 才生效)。顺序即优先级:
@@ -686,7 +694,9 @@ type InlineExt =
  * 见 markdown-extended.test.tsx 的「地址带空格的图片」。
  */
 const INLINE_EXT_RE =
-  /(?<esc>\\(?<escChar>[\\`*_~[\]()!#>+\-.|]))|(?<bi>\*\*\*(?!\s)(?<biText>[\s\S]+?)(?<!\s)\*\*\*)|(?<b>\*\*(?!\s)(?<bText>[\s\S]+?)(?<!\s)\*\*)|(?<i>\*(?!\s)(?<iText>[^*\n]+?)(?<!\s)\*)|(?<bi2>___(?!\s)(?<bi2Text>[\s\S]+?)(?<!\s)___)|(?<b2>__(?!\s)(?<b2Text>[\s\S]+?)(?<!\s)__)|(?<i2>(?<![\p{L}\p{N}])_(?!\s)(?<i2Text>[^_\n]+?)(?<!\s)_(?![\p{L}\p{N}]))|(?<s>~~(?!\s)(?<sText>[\s\S]+?)(?<!\s)~~)|(?<sub>~(?!\s)(?<subText>[^~\n]+?)(?<!\s)~)|(?<sup>\^(?!\s)(?<supText>[^^\n]+?)(?<!\s)\^)|(?<hl>==(?!\s)(?<hlText>[\s\S]+?)(?<!\s)==)|(?<c>`(?<cText>[^`]+)`)|(?<wiki>!?\[\[(?<wikiBody>[^\[\]\n]{1,600})\]{2})|(?<img>!\[(?<imgAlt>[^\]]*)\]\((?<imgUrl>[^)\n]+?)\))|(?<l>\[(?<lText>[^\]]+)\]\((?<lUrl>[^)\n]+?)\))|(?<auto><(?<autoUrl>https?:\/\/[^>\s]+)>)/gu
+  // 数学在转义之后、强调之前:否则 `$a*b$` 里的 * 会被吃成斜体。
+  // 行内 `$` 要求开界符后、闭界符前都是非空白,且闭界符后不是数字 —— `$5 and $10` 是货币,不是公式。
+  /(?<esc>\\(?<escChar>[\\`*_~[\]()!#>+\-.|$]))|(?<dmath>\$\$(?<dmathTex>(?:\\.|[^$\n])+?)\$\$)|(?<math>(?<!\$)\$(?!\$)(?=\S)(?<mathTex>(?:\\.|[^$\n])+?)(?<=\S)\$(?!\$|\d))|(?<bi>\*\*\*(?!\s)(?<biText>[\s\S]+?)(?<!\s)\*\*\*)|(?<b>\*\*(?!\s)(?<bText>[\s\S]+?)(?<!\s)\*\*)|(?<i>\*(?!\s)(?<iText>[^*\n]+?)(?<!\s)\*)|(?<bi2>___(?!\s)(?<bi2Text>[\s\S]+?)(?<!\s)___)|(?<b2>__(?!\s)(?<b2Text>[\s\S]+?)(?<!\s)__)|(?<i2>(?<![\p{L}\p{N}])_(?!\s)(?<i2Text>[^_\n]+?)(?<!\s)_(?![\p{L}\p{N}]))|(?<s>~~(?!\s)(?<sText>[\s\S]+?)(?<!\s)~~)|(?<sub>~(?!\s)(?<subText>[^~\n]+?)(?<!\s)~)|(?<sup>\^(?!\s)(?<supText>[^^\n]+?)(?<!\s)\^)|(?<hl>==(?!\s)(?<hlText>[\s\S]+?)(?<!\s)==)|(?<c>`(?<cText>[^`]+)`)|(?<wiki>!?\[\[(?<wikiBody>[^\[\]\n]{1,600})\]{2})|(?<img>!\[(?<imgAlt>[^\]]*)\]\((?<imgUrl>[^)\n]+?)\))|(?<l>\[(?<lText>[^\]]+)\]\((?<lUrl>[^)\n]+?)\))|(?<auto><(?<autoUrl>https?:\/\/[^>\s]+)>)/gu
 
 /** 嵌套深度上限:病态输入(几千个 `*`)不该把渲染栈打穿 */
 const MAX_INLINE_DEPTH = 8
@@ -719,6 +729,8 @@ function parseInlineExt(src: string, depth = 0, lineBase = 0): InlineExt[] {
     if (m.index > last) out.push(src.slice(last, m.index))
     const g = m.groups ?? {}
     if (g.esc !== undefined) out.push(g.escChar ?? '')
+    else if (g.dmath !== undefined) out.push({ math: (g.dmathTex ?? '').replace(/\\(.)/g, '$1'), display: true })
+    else if (g.math !== undefined) out.push({ math: (g.mathTex ?? '').replace(/\\(.)/g, '$1'), display: false })
     else if (g.bi !== undefined) out.push({ boldItalic: parseInlineExt(g.biText ?? '', depth + 1, innerBase(m, 3)) })
     else if (g.b !== undefined) out.push({ bold: parseInlineExt(g.bText ?? '', depth + 1, innerBase(m, 2)) })
     else if (g.i !== undefined) out.push({ italic: parseInlineExt(g.iText ?? '', depth + 1, innerBase(m, 1)) })
@@ -1122,6 +1134,17 @@ function renderInlineExt(parts: InlineExt[], keyBase: string, ctx: ExtCtx): Reac
           {p.code}
         </code>
       )
+    if ('math' in p) {
+      // 没有渲染器就退回字面量:帮助页 / AI 消息不该为公式拖进数学库
+      const rendered = ctx.renderMath?.(p.math, p.display)
+      return rendered !== undefined && rendered !== null ? (
+        <span key={key}>{rendered}</span>
+      ) : (
+        <span className="md-math-literal" key={key}>
+          {p.display ? `$$${p.math}$$` : `$${p.math}$`}
+        </span>
+      )
+    }
     if ('bold' in p) return <strong key={key}>{renderInlineExt(p.bold, key, ctx)}</strong>
     if ('boldItalic' in p)
       return (
@@ -2747,6 +2770,20 @@ function alignmentsOf(sep: string): (('left' | 'center' | 'right') | undefined)[
   })
 }
 
+/** 块级公式的开始行：一行里只有 `$$`(多行) 或 `$$…$$`(单行) */
+const MATH_BLOCK_RE = /^\s*\$\$\s*(?:.+\$\$\s*)?$/
+
+/** 单行就写完的块级公式：`$$ tex $$`。拿不到就是多行开始行 */
+function singleLineMath(line: string): string | null {
+  const m = line.match(/^\s*\$\$(.*\S)\$\$\s*$/)
+  return m === null ? null : m[1].trim()
+}
+
+/** 多行公式的闭合行：整行只有 `$$` */
+function isMathClose(line: string): boolean {
+  return /^\s*\$\$\s*$/.test(line)
+}
+
 function isBlockStartExt(line: string, next?: string, lines?: readonly string[], index?: number): boolean {
   const list =
     lines !== undefined && index !== undefined ? isListLineAt(lines, index) : isListLineAt([line], 0)
@@ -2755,6 +2792,7 @@ function isBlockStartExt(line: string, next?: string, lines?: readonly string[],
     DETAILS_OPEN_RE.test(line) ||
     DETAILS_ONE_LINE_RE.test(line) ||
     FENCE_EXT_RE.test(line) ||
+    MATH_BLOCK_RE.test(line) ||
     HR_EXT_RE.test(line) ||
     HEAD_EXT_RE.test(line) ||
     list ||
@@ -2946,6 +2984,16 @@ function renderBlocks(
       // 带样式的表格:```` ```table border=none color=#8b5cf6 ```` 包一层。
       // GFM 的表格语法没有属性位,单表覆盖只能靠外层围栏 —— 正文仍按普通块渲染,
       // 只是在外面套一个带 CSS 变量的壳,所以里面的表格、说明文字都照常工作。
+      // 公式围栏。没有渲染器就退回普通代码块 —— 帮助页 / AI 消息不该为公式拖进数学库。
+      if (lang === 'math' && ctx.renderMath !== undefined) {
+        out.push(
+          <div className="md-math-block" key={k0} data-line={anchor(ctx, abs)}>
+            {ctx.renderMath(code, true)}
+          </div>
+        )
+        continue
+      }
+
       if (lang === 'table') {
         const tableOpts = parseTableOptions(fenceRest(info))
         const vars = tableCssVars(tableOpts)
@@ -2972,6 +3020,54 @@ function renderBlocks(
 
       out.push(renderFenceExt(code, lang, k0, abs, ctx))
       continue
+    }
+
+    // 块级公式 `$$`。围栏在前,所以代码块里的 `$$` 到不了这里。
+    // 单行 `$$ tex $$` 直接渲染;多行收集到单独一行的闭合 `$$`;
+    // 没闭合就按普通段落处理 —— 不能把后半篇静默吃掉。
+    if (MATH_BLOCK_RE.test(line)) {
+      const single = singleLineMath(line)
+      const startLine = i
+      const k0 = key()
+      const abs = baseLine + startLine
+      if (single !== null) {
+        if (ctx.renderMath !== undefined) {
+          out.push(
+            <div className="md-math-block" key={k0} data-line={anchor(ctx, abs)}>
+              {ctx.renderMath(single, true)}
+            </div>
+          )
+        } else {
+          out.push(
+            <p className="md-p md-math-literal" key={k0} data-line={anchor(ctx, abs)}>
+              {line.trim()}
+            </p>
+          )
+        }
+        i++
+        continue
+      }
+      const body: string[] = []
+      let j = i + 1
+      while (j < lines.length && !isMathClose(lines[j])) body.push(lines[j++])
+      if (j < lines.length) {
+        const tex = body.join('\n')
+        if (ctx.renderMath !== undefined) {
+          out.push(
+            <div className="md-math-block" key={k0} data-line={anchor(ctx, abs)}>
+              {ctx.renderMath(tex, true)}
+            </div>
+          )
+        } else {
+          out.push(
+            <p className="md-p md-math-literal" key={k0} data-line={anchor(ctx, abs)}>
+              {`$$\n${tex}\n$$`}
+            </p>
+          )
+        }
+        i = j + 1
+        continue
+      }
     }
 
     // 分隔线(必须在表格与列表之前:`---` 单独一行是 hr)
@@ -3180,6 +3276,7 @@ function renderMarkdownExtended(src: string, keyPrefix: string, opts: MarkdownOp
     resolveWiki: opts.resolveWiki,
     onWikiClick: opts.onWikiClick,
     wikiLabels: opts.wikiLabels,
+    renderMath: opts.renderMath,
     lineAnchors: opts.lineAnchors === true
   }
   return renderBlocks(src.split('\n'), keyPrefix, ctx, 0, { k: 0 })

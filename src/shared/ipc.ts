@@ -132,6 +132,33 @@ export const IPC = {
   notesCreateFile: 'notes:createFile',
   /** 重命名文件(完整新文件名,含扩展名) */
   notesRenameFile: 'notes:renameFile',
+  // ── 快速便签(独立置顶小窗) ──
+  quickNoteOpen: 'quickNote:open',
+  quickNoteHide: 'quickNote:hide',
+  /** 还有没有一张便签正显示在桌面上(隐藏的草稿不算) */
+  quickNoteIsOpen: 'quickNote:isOpen',
+  /** 正显示在桌面上的张数 */
+  quickNoteOpenCount: 'quickNote:openCount',
+  /** 正显示在桌面上、并且已经落盘的笔记 id。没保存的草稿不算 */
+  quickNoteOpenIds: 'quickNote:openIds',
+  /** 把便签目录里已有的一篇钉到桌面。已经在桌面上则聚焦那一张,不另开 */
+  quickNotePin: 'quickNote:pin',
+  /** 从卡片墙取消钉住:关掉正在展示这一篇的小窗,文件保留 */
+  quickNoteUnpin: 'quickNote:unpin',
+  /** 这张窗如果是从列表钉上来的,把要填进输入框的内容交出去;没有则 null */
+  quickNotePending: 'quickNote:pending',
+  /** 保存:主进程拆第一行标题、其余正文,写进设置里的便签目录并广播。窗口不收起 */
+  quickNoteSave: 'quickNote:save',
+  /** 只改调用方那一张窗的不透明度 */
+  quickNoteChrome: 'quickNote:chrome',
+  /** 收起成一条或展开回记下的尺寸。只改调用方那一张 */
+  quickNoteFrame: 'quickNote:frame',
+  /** 从边或角拖一段。只改调用方那一张的内容尺寸 */
+  quickNoteResize: 'quickNote:resize',
+  /** 按住标题条空白处拖动窗口。只改调用方那一张的位置 */
+  quickNoteMove: 'quickNote:move',
+  /** 指针进出这张窗。收起条靠它在静置半透明和设置透明度之间切换 */
+  quickNoteHover: 'quickNote:hover',
   // ── draw.io 离线资源 ──
   drawioStatus: 'drawio:status',
   drawioDownload: 'drawio:download',
@@ -164,7 +191,13 @@ export const IPC_EVENTS = {
   /** 笔记同步状态变化(跑完一轮、冲突、失败) */
   notesSyncChanged: 'notesSync:changed',
   /** draw.io 离线包状态/下载进度 */
-  drawioChanged: 'drawio:changed'
+  drawioChanged: 'drawio:changed',
+  /** 快速便签窗口被唤起(隐藏后复用同一窗口,渲染层据此聚焦输入框) */
+  quickNoteShown: 'quickNote:shown',
+  /** 系统深浅变了。便签的 system 档要重算,但不该把焦点抢回去 */
+  quickNoteScheme: 'quickNote:scheme',
+  /** 正在桌面上的笔记 id。负载是 string[]，只在这一列变化时推 */
+  quickNoteDesktop: 'quickNote:desktop'
 } as const
 
 export type IpcEventChannel = (typeof IPC_EVENTS)[keyof typeof IPC_EVENTS]
@@ -420,6 +453,110 @@ export interface NotesSyncTestResult {
   ok: boolean
   message: string
 }
+
+// ── 快速便签 ──
+
+/**
+ * quickNote:save 的入参:第一行是标题,其余行是正文。
+ * 带 id + expectedRevision 时改同一篇(小窗还钉在桌面上,不能每按一次就新建一篇)。
+ */
+export interface QuickNoteSaveInput {
+  text: string
+  id?: string
+  expectedRevision?: string
+  /** 这篇自己的色板。空串 = 删掉覆盖,回到共用默认。缺省 = 这次保存不改这个键 */
+  stickyTheme?: string
+  /** 这篇自己的深浅。空串 = 删掉覆盖。缺省 = 这次保存不改这个键 */
+  stickyShade?: string
+}
+
+/**
+ * 保存结果。失败回 message 而不是抛错:小窗要留在原地把内容还给用户,
+ * 弹一个未处理的异常只会让输入框看起来「没反应」。
+ * 成功不收起窗口 —— 便签保存后继续置顶在桌面上。
+ */
+export type QuickNoteSaveResult =
+  | { ok: true; id: string; revision: string }
+  | { ok: false; message: string }
+
+/**
+ * 便签小窗只读写设置里的便签目录。
+ * 别的笔记不走这扇窗:列表里的图钉是另一件事(收进「置顶」分组),不是钉到桌面。
+ */
+export function isQuickNoteId(id: string, dir: string): boolean {
+  const root = dir.trim()
+  if (root === '' || id === '') return false
+  return id === root || id.startsWith(`${root}/`)
+}
+
+/** 从列表钉回桌面时,把标题和正文拼回小窗那一格。第一行是标题,其余是正文,与 quickNote:save 的拆法对称 */
+export function quickNoteText(title: string, body: string): string {
+  const head = title.replace(/\r\n?/g, '\n').split('\n', 1)[0]?.trim() ?? ''
+  const rest = body.replace(/\r\n?/g, '\n').trim()
+  if (head === '') return rest
+  return rest === '' ? head : `${head}\n${rest}`
+}
+
+/** 从列表钉到桌面时,小窗要装进去的那一篇 */
+export interface QuickNotePinPayload {
+  id: string
+  revision: string
+  text: string
+  /** 这篇自己的色板。没有 = 跟着共用默认,窗口不要先闪一下共用色再改 */
+  stickyTheme?: string
+  /** 这篇自己的深浅。没有 = 跟着共用默认 */
+  stickyShade?: string
+}
+
+/** 只改调用方那一张窗的不透明度。窗口本身是透明的,圆角由 CSS 画 */
+export interface QuickNoteChrome {
+  opacity: number
+}
+
+/** 当前内容尺寸。静默跑的窗外框是 1×1,页面按这个数排版 */
+export interface QuickNoteFrameState {
+  width: number
+  height: number
+  collapsed: boolean
+  /** 收起后主进程会关掉系统级窗口缩放,边缘贴鼠标也拉不动。
+   *  动画期间实际约束还没落锁,这里报的是目标状态 */
+  resizable: boolean
+  /** 这张窗此刻的目标不透明度:收起静置 = 设置值 × 0.4,悬停/展开 = 设置值。
+   *  静默验收不真的调 setOpacity,这里仍按同一口径算,供用例断言 */
+  opacity: number
+}
+
+/** 收起或展开。展开恢复的是收起前记下的宽高 */
+export interface QuickNoteFrameInput {
+  collapsed: boolean
+  /** 是否要形变动画。用户开了「减少动态效果」时渲染层传 false,主进程一次到位 */
+  animate?: boolean
+}
+
+/** 按住标题条拖动窗口。start 记光标与窗口起点,move 跟到光标,end 结束 */
+export interface QuickNoteMoveInput {
+  phase: 'start' | 'move' | 'end'
+  /** 光标屏幕坐标。main 只按「位移 = 当前 - 起点」移动,不累加 */
+  x: number
+  y: number
+}
+
+/** 从边或角拖一段。dx 向右为正,dy 向下为正 */
+export interface QuickNoteResizeInput {
+  edge:
+    | 'left'
+    | 'right'
+    | 'top'
+    | 'bottom'
+    | 'top-left'
+    | 'top-right'
+    | 'bottom-left'
+    | 'bottom-right'
+  dx: number
+  dy: number
+}
+
+export type QuickNotePinResult = { ok: true } | { ok: false; message: string }
 
 // ── AI 助手负载(阶段 4) ──
 

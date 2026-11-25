@@ -207,6 +207,10 @@ export interface NoteMeta {
   tags: string[]
   pinned: boolean
   refs: NoteRef[]
+  /** 这篇便签自己的色板。没有 = 跟着共用默认 */
+  stickyTheme?: string
+  /** 这篇便签自己的深浅。没有 = 跟着共用默认 */
+  stickyShade?: string
   excerpt: string
   mtimeMs: number
   size: number
@@ -766,6 +770,10 @@ export interface NoteCreateInput {
   parent?: string
   /** 显式指定 id(测试/导入用);省略则由标题生成 */
   id?: string
+  /** 这篇便签自己的色板。缺省不写,跟着全部便签的共用默认 */
+  stickyTheme?: string
+  /** 这篇便签自己的深浅。缺省不写,跟着全部便签的共用默认 */
+  stickyShade?: string
 }
 
 /** 可单独改写的元数据(不动正文) */
@@ -774,6 +782,10 @@ export interface NoteMetaPatch {
   tags?: string[]
   pinned?: boolean
   refs?: NoteRef[]
+  /** 空串 = 删掉这篇上的覆盖 */
+  stickyTheme?: string
+  /** 空串 = 删掉这篇上的覆盖 */
+  stickyShade?: string
 }
 
 export interface NoteSaveInput {

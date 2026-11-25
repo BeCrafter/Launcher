@@ -64,6 +64,7 @@ export function seedNotes(profileDir, notes) {
   }
   const now = stamp()
   for (const note of notes) {
+    mkdirSync(dirname(join(notesDir, note.file)), { recursive: true })
     const frontmatter = [`---`, `title: ${note.title}`, `created: ${now}`, `updated: ${now}`]
     if (note.tags !== undefined && note.tags.length > 0) {
       frontmatter.push(`tags: [${note.tags.join(', ')}]`)
@@ -142,10 +143,21 @@ export async function launchApp({ root, profileDir, env: extraEnv = {}, quiet = 
   child.stdout.on('data', record)
   child.stderr.on('data', record)
 
-  const page = await waitForPage(port, child, logs)
+  const page = await waitForTarget(
+    port,
+    child,
+    logs,
+    // 主窗口排除快速便签入口 —— 两个页面都在 out/renderer 下
+    (url) => url.includes('out/renderer') && !url.includes('quick-note.html')
+  )
   const cdp = new CDP(page.webSocketDebuggerUrl)
   await cdp.open()
-  if (quiet) await cdp.emulateFocus()
+  if (quiet) {
+    await cdp.emulateFocus()
+    await cdp.emulateLayout()
+  }
+  /** 额外窗口(快速便签)的 CDP 连接,stop() 时一起关 */
+  const extra = new Set()
 
   return {
     cdp,
@@ -155,15 +167,47 @@ export async function launchApp({ root, profileDir, env: extraEnv = {}, quiet = 
     get pid() {
       return child.pid
     },
+    /**
+     * 等待并连接另一个 target(快速便签等)。
+     * predicate: URL 子串或 (url) => boolean。
+     */
+    async connectPage(predicate, { timeout = 20_000, exclude = [] } = {}) {
+      const match = typeof predicate === 'string' ? (url) => url.includes(predicate) : predicate
+      const target = await waitForTarget(
+        port,
+        child,
+        logs,
+        (url, id) => match(url) && !exclude.includes(id),
+        { timeout }
+      )
+      const child_cdp = new CDP(target.webSocketDebuggerUrl)
+      await child_cdp.open()
+      if (quiet) {
+        await child_cdp.emulateFocus()
+        // 便签外框是 1×1。默认按创建时的内容尺寸排版;折叠和拖边会再改一次
+        if (typeof predicate === 'string' && predicate.includes('quick-note')) {
+          await child_cdp.emulateLayout(380, 232)
+        }
+      }
+      extra.add(child_cdp)
+      return { cdp: child_cdp, target }
+    },
+    /** 当前所有页面 target(用于断言「没有叠加第二个便签窗口」) */
+    async listPages() {
+      const response = await fetch(`http://127.0.0.1:${port}/json/list`)
+      return response.ok ? response.json() : []
+    },
     async stop() {
       cdp.close()
+      for (const connection of extra) connection.close()
+      extra.clear()
       await stopChild(child)
     }
   }
 }
 
-async function waitForPage(port, child, logs) {
-  const deadline = Date.now() + 25_000
+async function waitForTarget(port, child, logs, match, { timeout = 25_000 } = {}) {
+  const deadline = Date.now() + timeout
   let lastError = null
   while (Date.now() < deadline) {
     if (child.exitCode !== null) {
@@ -174,7 +218,7 @@ async function waitForPage(port, child, logs) {
       if (response.ok) {
         const pages = await response.json()
         const page = pages.find(
-          (candidate) => candidate.type === 'page' && candidate.url.includes('out/renderer')
+          (candidate) => candidate.type === 'page' && match(candidate.url, candidate.id)
         )
         if (page !== undefined) return page
       }

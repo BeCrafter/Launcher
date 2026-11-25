@@ -37,6 +37,8 @@ export function createTrailingDebouncer(
 export function createDebouncedDirWatcher(opts: {
   dirs: string[]
   debounceMs?: number
+  /** 笔记在子目录里。不递归的话，「便签/」里新增的文件主进程看不到 */
+  recursive?: boolean
   onChange(dirs: string[]): void
   log?(msg: string): void
 }): DebouncedDirWatcher {
@@ -59,7 +61,7 @@ export function createDebouncedDirWatcher(opts: {
       running = true
       for (const dir of opts.dirs) {
         try {
-          const w = watch(dir, () => {
+          const w = watch(dir, { recursive: opts.recursive === true }, () => {
             if (!running) return // stop 后到达的滞留事件不再触发
             changed.add(dir)
             debouncer.schedule()

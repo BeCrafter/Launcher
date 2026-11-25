@@ -12,6 +12,8 @@ export function createTrayController(deps: {
   getWindow(): BrowserWindow | null
   /** 唤起主窗口:**必须**走 main 的显示门控(启动未就绪时不会露出未绘制的窗口底色) */
   revealWindow(): void
+  /** 快速便签小窗(菜单栏常驻时唯一的兜底入口;快捷键可能被别的应用占用) */
+  openQuickNote?(): void
 }): TrayController {
   let tray: Tray | null = null
   let count = 0
@@ -48,7 +50,15 @@ export function createTrayController(deps: {
               reveal()
             }
           },
-          { type: 'separator' },
+          ...(deps.openQuickNote
+            ? [
+                {
+                  label: '快速便签',
+                  click: () => deps.openQuickNote?.()
+                }
+              ]
+            : []),
+          { type: 'separator' as const },
           {
             label: '退出',
             click: () => {

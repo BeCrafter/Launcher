@@ -7,6 +7,7 @@
 // 在列表里重复一遍既挤,又和目录的层级感打架(要扫的是「有哪些东西」,不是「它讲了什么」)。
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { isQuickNoteId } from '@shared/ipc'
 import {
   baseNameOf,
   parentOf,
@@ -33,6 +34,8 @@ import { confirmDangerous } from '../../lib/elevation'
 import { useRailResize } from '../../lib/use-rail-resize'
 import { useFilesStore } from '../../state/files-store'
 import { useNotesStore } from '../../state/notes-store'
+import { useSettingsStore } from '../../state/settings-store'
+import { showToast } from '../../lib/utils'
 import { openFileDoc, openNoteDoc, useActiveDocKind } from './doc-actions'
 import { NotesNewMenu, type NewItemKind } from './NotesNewMenu'
 
@@ -1162,6 +1165,8 @@ export function NotesRail(): React.JSX.Element {
    */
   const tagHits = useMemo(() => tagHitsOf(notes, query), [notes, query])
   const tagCounts = useMemo(() => aggregateTags(notes), [notes])
+  // 便签目录的笔记不进左栏行,也不进顶部置顶区。点目录名才在主区看卡片
+  const stickyDir = (useSettingsStore((s) => s.settings?.quickNoteDir) ?? '便签').trim()
 
   const visible = useMemo(() => {
     let list = searchResults ?? notes
@@ -1191,7 +1196,8 @@ export function NotesRail(): React.JSX.Element {
       seen.add(token)
       if (entry.kind === 'note') {
         const note = notesById.get(entry.id)
-        if (note !== undefined) out.push({ kind: 'note', note })
+        // 便签不进左栏置顶区。那一页的置顶是卡片顺序，不是这里的图钉
+        if (note !== undefined && !isQuickNoteId(note.id, stickyDir)) out.push({ kind: 'note', note })
       } else {
         const file = filesByPath.get(entry.id)
         if (file !== undefined) out.push({ kind: 'file', file })
@@ -1213,8 +1219,11 @@ export function NotesRail(): React.JSX.Element {
       out.push({ kind: 'file', file })
     }
     return out
-  }, [visible, files, pinnedOrder, pinnedFiles])
-  const unpinned = useMemo(() => visible.filter((n) => !n.pinned), [visible])
+  }, [visible, files, pinnedOrder, pinnedFiles, stickyDir])
+  const unpinned = useMemo(
+    () => visible.filter((n) => !n.pinned && !isQuickNoteId(n.id, stickyDir)),
+    [visible, stickyDir]
+  )
   // 目录树只用于「没在搜索」时。搜索时**必须摊平渲染**:
   // buildNoteTree 会按笔记的路径自动补出目录节点,而目录默认是折叠的 ——
   // 于是「命中一篇在目录里的笔记」会被塞进折叠的目录下面,界面上什么都看不到
@@ -1773,6 +1782,11 @@ export function NotesRail(): React.JSX.Element {
       setSelectedFolder(parent)
       useNotesStore.getState().setExpanded(parent, true)
     }
+    if (kind === 'quick-note') {
+      // 不在目录树里输文件名:小窗自己收内容,落点由设置 quickNoteDir 决定
+      void window.launcher.quickNote.open()
+      return
+    }
     if (kind === 'folder') {
       startEdit({ mode: 'create', kind: 'folder', parent, path: '' })
       return
@@ -1890,6 +1904,9 @@ export function NotesRail(): React.JSX.Element {
   )
 
   /** 笔记行:只有名字。可拖拽;悬停露出置顶与删除。lane 标记这是置顶栏副本还是目录树里的那一份 */
+  // 便签目录不再一篇一行。点目录名进主区的瀑布流，这里不打开编辑器。
+  const isStickyFolder = (path: string): boolean => path === stickyDir
+
   const noteRow = (
     n: NoteMeta,
     depth: number,
@@ -1904,6 +1921,9 @@ export function NotesRail(): React.JSX.Element {
       (edit.copy === undefined || edit.copy === lane)
     const opening = n.id === openingId
     const fileName = noteRowFileName(n.title)
+    // 只有便签目录里的笔记能钉回桌面。别的笔记没有这个入口,
+    // 列表里的图钉只负责收到「置顶」分组,两件事不混在一颗按钮上。
+    const onDesktop = isQuickNoteId(n.id, stickyDir)
     return (
     <div
       key={`${lane}:${n.id}`}
@@ -1987,6 +2007,29 @@ export function NotesRail(): React.JSX.Element {
         >
           <i className="fa-solid fa-thumbtack" />
         </button>
+        {onDesktop && (
+          <button
+            type="button"
+            data-pin-desktop="true"
+            title={t('notes.row.pinDesktop')}
+            onClick={(e) => {
+              e.stopPropagation()
+              void window.launcher.quickNote.pin(n.id).then((result) => {
+                if (!result.ok) {
+                  showToast(
+                    result.message === 'not-found'
+                      ? t('notes.row.pinDesktopMissing')
+                      : result.message,
+                    '#f87171',
+                    'fa-circle-exclamation'
+                  )
+                }
+              })
+            }}
+          >
+            <i className="fa-solid fa-note-sticky" />
+          </button>
+        )}
         <button
           type="button"
           className="danger"
@@ -2147,13 +2190,14 @@ export function NotesRail(): React.JSX.Element {
     for (const f of node.folders) {
       const folding = foldingId === f.path
       const isOpen = expanded.has(f.path) || folding
+      const selected = selectedFolder === f.path
       const renaming = edit !== null && edit.mode === 'rename' && edit.path === f.path
       out.push(
         <div
           key={`f:${f.path}`}
           className={
             'notes-folder-row' +
-            (selectedFolder === f.path ? ' selected' : '') +
+            (selected ? ' selected' : '') +
             (dropTarget === f.path ? ' drop-target' : '') +
             (fileDragTarget === f.path ? ' file-drop-target' : '') +
             (draggingId === f.path ? ' dragging' : '')
@@ -2179,10 +2223,11 @@ export function NotesRail(): React.JSX.Element {
               type="button"
               className="notes-folder-name"
               draggable={!flat && !moving}
-              aria-expanded={isOpen}
+              aria-expanded={isStickyFolder(f.path) ? undefined : isOpen}
               onClick={() => {
                 setSelectedFolder(f.path)
-                toggleFolder(f.path)
+                // 便签目录没有可展开的笔记行，点它只切到主区的卡片墙
+                if (!isStickyFolder(f.path)) toggleFolder(f.path)
               }}
               title={f.path}
               onDragStart={(e) => {
@@ -2191,7 +2236,44 @@ export function NotesRail(): React.JSX.Element {
               }}
               onDragEnd={endDrag}
             >
-              <i className={isOpen && !folding ? 'fa-regular fa-folder-open' : 'fa-regular fa-folder'} />
+              {isStickyFolder(f.path) ? (
+                // 便签目录:未选中是折角线框,选中换成实心翻角。同一 24 网格,切换不跳尺寸
+                <i className="notes-folder-sticky" aria-hidden="true">
+                  <svg
+                    className="notes-folder-sticky-icon"
+                    data-sticky-icon={selected ? 'fold-solid' : 'fold'}
+                    viewBox="0 0 24 24"
+                    width="14"
+                    height="14"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    {selected ? (
+                      // FA note-sticky 的实心翻角路径。A 的线框墨迹还要往外扩半个描边(1.7),而填充
+                      // 直接到自身边界;按 15.2+1.7 × 16.8+1.7 的墨迹外框放大,两态看起来才一样大
+                      <g transform="translate(3.55 1.42857) scale(0.0377232143 0.0412946429)">
+                        <path
+                          fill="currentColor"
+                          stroke="none"
+                          d="M64 80c-8.8 0-16 7.2-16 16l0 320c0 8.8 7.2 16 16 16l224 0 0-80c0-17.7 14.3-32 32-32l80 0 0-224c0-8.8-7.2-16-16-16L64 80zM288 480L64 480c-35.3 0-64-28.7-64-64L0 96C0 60.7 28.7 32 64 32l320 0c35.3 0 64 28.7 64 64l0 224 0 5.5c0 17-6.7 33.3-18.7 45.3l-90.5 90.5c-12 12-28.3 18.7-45.3 18.7l-5.5 0z"
+                        />
+                      </g>
+                    ) : (
+                      <>
+                        <path d="M6 3.6h12A1.6 1.6 0 0 1 19.6 5.2v9.6L13.6 20.4H6A1.6 1.6 0 0 1 4.4 18.8V5.2A1.6 1.6 0 0 1 6 3.6Z" />
+                        <path d="M13.6 20.4v-4.8a1.4 1.4 0 0 1 1.4-1.4h4.6" />
+                      </>
+                    )}
+                  </svg>
+                </i>
+              ) : (
+                <i
+                  className={isOpen && !folding ? 'fa-regular fa-folder-open' : 'fa-regular fa-folder'}
+                />
+              )}
               <span>{f.name}</span>
             </button>
           )}
@@ -2255,11 +2337,13 @@ export function NotesRail(): React.JSX.Element {
             {folderBranch(f, depth + 1)}
           </div>
         )
-      } else if (isOpen) {
+      } else if (isOpen && !isStickyFolder(f.path)) {
         out.push(...folderBranch(f, depth + 1))
       }
     }
-    for (const n of node.notes) out.push(noteRow(n, depth, 'tree'))
+    if (!isStickyFolder(node.path)) {
+      for (const n of node.notes) out.push(noteRow(n, depth, 'tree'))
+    }
     for (const f of node.files) out.push(fileRow(f, depth))
     return out
   }
@@ -2547,6 +2631,18 @@ export function NotesRail(): React.JSX.Element {
       </div>
 
       <div className="notes-rail-ft">
+        {/* 常驻入口:不依赖「新增」菜单,目录为空时也在 —— 否则用户根本发现不了便签 */}
+        <button
+          type="button"
+          className="notes-rail-capture"
+          data-rail-capture="true"
+          title={t('notes.quickNote.open')}
+          aria-label={t('notes.quickNote.open')}
+          onClick={() => void window.launcher.quickNote.open()}
+        >
+          <i className="fa-solid fa-bolt" />
+          <span>{t('notes.new.quickNote')}</span>
+        </button>
         <button
           type="button"
           className="notes-rail-dir"

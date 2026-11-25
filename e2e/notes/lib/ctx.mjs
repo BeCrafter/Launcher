@@ -8,6 +8,9 @@
 import { sleep } from './cdp.mjs'
 import { readNoteBody } from './app.mjs'
 
+/** 便签正文是 CodeMirror,源码在文档里,渲染行会藏掉记号。读源码不读可见文本 */
+const QUICK_NOTE_SOURCE = `document.querySelector('.quick-note-editor')?.quickNoteDoc?.() ?? null`
+
 const VIEW = `document.querySelector('.notes-editor-pane .cm-content')?.cmTile?.root?.view ?? null`
 const EDITOR_LINE = (text) =>
   `[...document.querySelectorAll('.notes-editor-pane .cm-line')].find((el) => el.textContent === ${JSON.stringify(
@@ -17,7 +20,17 @@ const EDITOR_LINE = (text) =>
 const MODES = ['split', 'edit', 'preview']
 
 export class NoteE2EContext {
-  constructor({ cdp, profileDir, exportsDir, noteFile, noteTitle, logs, updateStub }) {
+  constructor({
+    cdp,
+    profileDir,
+    exportsDir,
+    noteFile,
+    noteTitle,
+    logs,
+    updateStub,
+    connectPage,
+    listPages
+  }) {
     this.cdp = cdp
     this.profileDir = profileDir
     /** 导出落盘目录(main 侧由 LAUNCHER_E2E_EXPORT_DIR 指到这里,不弹原生保存框) */
@@ -28,6 +41,13 @@ export class NoteE2EContext {
     this.logs = logs ?? []
     /** 更新检查的本地桩(见 lib/update-stub.mjs);update 用例用它切换「最新版」 */
     this.updateStub = updateStub ?? null
+    /** 连接第二个 target(快速便签小窗);由 lib/app.mjs 提供 */
+    this.connectPage = connectPage ?? null
+    this.listPages = listPages ?? null
+    /** 已连接的快速便签 CDP(同一运行内复用;reset() 会关掉连接并清空) */
+    this.quickCdp = null
+    /** 上面那条连接对应的 DevTools target id,用来再连另一张时排除它 */
+    this.quickTargetId = undefined
   }
 
   // ── 启动 / 导航 ──
@@ -133,6 +153,8 @@ export class NoteE2EContext {
   /** 整篇替换。用例之间的隔离全靠它 —— 不重开笔记、不重启应用。 */
   async reset(body) {
     await this.dismissOverlays()
+    // 上一条用例可能停在半开的便签小窗:先收起并清空草稿,否则下一条会带着旧输入
+    await this.closeQuickNote()
     await this.clearRailFilters()
     await this.ensureMainNote()
     await this.setMode('split')
@@ -792,6 +814,142 @@ export class NoteE2EContext {
   async newDoc(kind) {
     await this.openNewMenu()
     await this.pickNew(kind)
+  }
+
+  // ── 快速便签小窗 ──
+
+  /** 从「新增」菜单打开(CDP 触发不到系统级全局快捷键) */
+  async openQuickNote() {
+    await this.newDoc('quick-note')
+  }
+
+  /** 连接并等待小窗输入框;同一运行内复用连接 */
+  async quickNoteWindow() {
+    if (this.connectPage === null) throw new Error('运行器没有提供 connectPage')
+    if (this.quickCdp !== null) return this.quickCdp
+    const { cdp, target } = await this.connectPage('quick-note.html')
+    this.quickTargetId = target.id
+    await cdp.waitFor(`document.querySelector('[data-quick-note-input]') !== null`, {
+      timeout: 10_000,
+      message: '快速便签输入框出现'
+    })
+    this.quickCdp = cdp
+    return cdp
+  }
+
+  /**
+   * 连到另一张便签。保存后的那张还开着,再点一次入口是新窗口;
+   * 不排除已有 target 的话,连接会落回第一张。
+   */
+  async openAnotherQuickNote() {
+    if (this.connectPage === null) throw new Error('运行器没有提供 connectPage')
+    const previous = this.quickTargetId
+    if (previous === undefined) throw new Error('还没有第一张便签')
+    await this.newDoc('quick-note')
+    return this.adoptQuickNote(previous, '第二张快速便签输入框出现')
+  }
+
+  /** 连到一张新的便签窗,并把它当成之后 quickNoteType / quickNoteText 的当前窗 */
+  async adoptQuickNote(excludeId, message) {
+    if (this.connectPage === null) throw new Error('运行器没有提供 connectPage')
+    const { cdp, target } = await this.connectPage('quick-note.html', {
+      exclude: excludeId === undefined ? [] : [excludeId]
+    })
+    this.quickTargetId = target.id
+    await cdp.waitFor(`document.querySelector('[data-quick-note-input]') !== null`, {
+      timeout: 10_000,
+      message
+    })
+    this.quickCdp = cdp
+    return cdp
+  }
+
+  /** 静默跑按内容尺寸改布局视口。正常窗口已经是这个尺寸,再设一次无妨 */
+  async quickNoteFit(width, height) {
+    const cdp = await this.quickNoteWindow()
+    await cdp.emulateLayout(Math.max(1, Math.round(width)), Math.max(1, Math.round(height)))
+  }
+
+  async quickNoteFrame() {
+    const cdp = await this.quickNoteWindow()
+    return cdp.eval(`window.launcher.quickNote.frame()`, { awaitPromise: true })
+  }
+
+  async quickNoteType(text) {
+    const cdp = await this.quickNoteWindow()
+    await cdp.eval(`document.querySelector('[data-quick-note-input]')?.focus()`)
+    await cdp.type(text)
+  }
+
+  async quickNoteText() {
+    const cdp = await this.quickNoteWindow()
+    return cdp.eval(QUICK_NOTE_SOURCE)
+  }
+
+  /** ⌘↩ 保存(modifiers=4 是 Meta) */
+  async quickNoteSaveByKey() {
+    const cdp = await this.quickNoteWindow()
+    await cdp.eval(`document.querySelector('[data-quick-note-input]')?.focus()`)
+    await cdp.key('Enter', 'Enter', 13, 4)
+  }
+
+  async quickNoteEscape() {
+    const cdp = await this.quickNoteWindow()
+    await cdp.eval(`document.querySelector('[data-quick-note-input]')?.focus()`)
+    await cdp.key('Escape', 'Escape', 27)
+  }
+
+  /** 点窗口自己的关闭按钮。只在一张窗的时候用:两张叠在一起时点击会落到上面那张 */
+  async quickNoteClose(cdp = null) {
+    const page = cdp ?? (await this.quickNoteWindow())
+    await page.eval(`document.querySelector('.quick-note-close')?.click()`)
+  }
+
+  async quickNoteError() {
+    const cdp = await this.quickNoteWindow()
+    return cdp.eval(`document.querySelector('[data-quick-note-error]')?.textContent ?? null`)
+  }
+
+  async quickNoteVisible() {
+    const cdp = await this.quickNoteWindow()
+    return cdp.eval(`document.visibilityState === 'visible'`)
+  }
+
+  /** 当前便签 target 数(断言复用同一窗口,而不是又开了一个) */
+  /** 正显示在桌面上的张数。/json/list 把隐藏的窗口也算进去,数不清 */
+  async quickNoteShownCount() {
+    return this.cdp.eval(`window.launcher.quickNote.openCount()`, { awaitPromise: true })
+  }
+
+  async quickNoteWindowCount() {
+    if (this.listPages === null) return null
+    const pages = await this.listPages()
+    return pages.filter((page) => page.type === 'page' && String(page.url).includes('quick-note.html'))
+      .length
+  }
+
+  /**
+   * 窗口还在不在桌面上。问主进程:这套 Electron 把窗口 hide() 之后,
+   * 页面的 visibilityState 仍是 visible,DevTools 目标列表也仍带着调试地址。
+   */
+  async quickNoteShown() {
+    return this.cdp.eval(`window.launcher.quickNote.isOpen()`, { awaitPromise: true })
+  }
+
+  /** 收起并清掉草稿:主进程 hide,再刷新页面把 React 状态清空 */
+  async closeQuickNote() {
+    const q = this.quickCdp
+    if (q === null) return
+    this.quickCdp = null
+    this.quickTargetId = undefined
+    try {
+      await this.cdp.eval(`window.launcher.quickNote.hide(true)`, { awaitPromise: true })
+      await q.send('Page.reload')
+    } catch {
+      // 小窗可能已经退出;不影响后续用例
+    }
+    q.close()
+    await sleep(120)
   }
 
   /** Node 侧的轮询等待（用于跨多次 CDP 调用才能判断的条件）。 */

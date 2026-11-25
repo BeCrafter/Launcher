@@ -1,0 +1,646 @@
+/* 快速便签小窗:独立渲染入口专用,不进入主应用的布局。
+   颜色全部走 base.css 的令牌,深浅主题各自成立。
+   窗口是透明的,圆角由这里自绘;页面本体不要再铺底色。 */
+
+.quick-note-body {
+  background: transparent;
+  color: var(--text);
+}
+
+.quick-note {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  position: relative;
+  background: var(--surface);
+  /* 无边框窗口自绘一条 1px 边 + 顶部 2px 强调条,与主窗口的色带语言一致 */
+  border: 1px solid var(--border2);
+  border-top: 2px solid var(--accent);
+  /* 小圆角:原生窗圆角太圆,透明窗 + CSS 圆角才能定到 8px */
+  border-radius: 8px;
+  overflow: hidden;
+  /* 收起 / 展开的时长由渲染层按共享常量注入,缓动与主进程 easeOutCubic 近似 */
+  --qn-motion: 200ms;
+  --qn-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+/* 展开时顶栏浮在正文上,不空出带子:正文从窗口顶部开始。
+   整条 pointer-events: none、透明,只让顶部感应条接管指针,第一行点得进去。
+   悬停后只在右上角淡入一小块药丸,不铺满整条、不压标题文字。
+   整条 no-drag:系统拖拽区在 macOS 上吃掉 mousemove,悬停就会时有时无。
+   拖动窗口由页面把光标坐标交给主进程。 */
+.quick-note-head {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  height: 30px;
+  padding: 0 12px;
+  background: transparent;
+  pointer-events: none;
+  user-select: none;
+  cursor: default;
+  -webkit-app-region: no-drag;
+  /* 收起 / 展开时条的高度、留白和底色一起过渡,不出现「突然多一块」 */
+  transition:
+    height var(--qn-motion) var(--qn-ease),
+    padding var(--qn-motion) var(--qn-ease),
+    gap var(--qn-motion) var(--qn-ease),
+    background-color var(--qn-motion) var(--qn-ease);
+}
+
+/* 悬停感应区兼拖窗条:避开窗口上沿 6px 的缩放热区,只在它下面这 8px。
+   悬停这里才弹出右上角药丸,指针落到正文里就收起,不会挡住点第一行。 */
+.quick-note-sensor {
+  position: absolute;
+  top: 6px;
+  left: 0;
+  right: 0;
+  height: 8px;
+  pointer-events: auto;
+  cursor: default;
+  -webkit-app-region: no-drag;
+}
+
+.quick-note[data-quick-note-dragging='true'] .quick-note-head {
+  cursor: grabbing;
+}
+
+/* 收起后就是这条本身:整条接管指针,标题和图标都离边 12px。
+   高度写死 23px(26 - 2px 顶条 - 1px 边),不跟窗口一起变:
+   否则动画中途标题会浮在正在收缩的卡片中间 */
+.quick-note[data-quick-note-collapsed='true'] .quick-note-head {
+  position: relative;
+  height: 23px;
+  padding: 0 12px;
+  gap: 8px;
+  pointer-events: auto;
+  background: var(--panel);
+  border-bottom: 0;
+  box-shadow: none;
+}
+
+/* 收起后标题条不需要感应区:整条都是拖动 / 展开的命中区 */
+.quick-note[data-quick-note-collapsed='true'] .quick-note-sensor {
+  display: none;
+}
+
+/* 悬停后的药丸:六点拖动手柄 + 外观 / 收起 / 图钉。
+   六点在最左边,表示这里可以按住拖窗;它不是按钮,按下冒泡到 header 的拖动 */
+.quick-note-actions {
+  /* 定位 + z-index:感应条是绝对定位的兄弟,不这样会被它盖住上半截,点不上按钮。
+     药丸本身仍然只在打开时接指针,关闭时不挡正文 */
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  /* 标题占住剩下的宽度,药丸始终靠右;收起 / 展开不需要切 justify-content */
+  margin-left: auto;
+  padding: 2px;
+  border-radius: 9px;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+  transition:
+    opacity 160ms var(--qn-ease),
+    gap var(--qn-motion) var(--qn-ease),
+    padding var(--qn-motion) var(--qn-ease),
+    background-color 160ms var(--qn-ease),
+    box-shadow 160ms var(--qn-ease);
+}
+
+/* 按钮一直挂着,只淡入淡出:display:none 会让第一次悬停跳一下。
+   不位移:命中矩形要和视觉位置一致,接近时点击才不会落空 */
+.quick-note:not([data-quick-note-collapsed='true']):not([data-quick-note-chrome='open']):not([data-quick-note-panel='open']) .quick-note-actions {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 药丸浮在一行字上面,给它一块自己的底,免得和正文糊在一起 */
+.quick-note:not([data-quick-note-collapsed='true']):is([data-quick-note-chrome='open'], [data-quick-note-panel='open']) .quick-note-actions {
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  box-shadow: 0 4px 14px color-mix(in srgb, #000 16%, transparent);
+}
+
+.quick-note-drag-dots {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 14px;
+  height: 20px;
+  overflow: hidden;
+  color: var(--muted);
+  cursor: grab;
+  -webkit-app-region: no-drag;
+  transition:
+    width var(--qn-motion) var(--qn-ease),
+    opacity 160ms var(--qn-ease);
+}
+
+.quick-note-drag-dots svg {
+  display: block;
+  width: 12px;
+  height: 14px;
+}
+
+.quick-note[data-quick-note-dragging='true'] .quick-note-drag-dots {
+  cursor: grabbing;
+}
+
+/* 收起条:26px 高,去掉边和顶条后内高约 23px。标题和按钮一起收小 */
+.quick-note[data-quick-note-collapsed='true'] {
+  cursor: grab;
+}
+
+.quick-note[data-quick-note-collapsed='true'] .quick-note-head {
+  /* 基础规则里标题条是 default;收起后整条都能按住拖,换成抓手 */
+  cursor: grab;
+}
+
+.quick-note[data-quick-note-collapsed='true'] .quick-note-title {
+  height: 18px;
+  line-height: 18px;
+  /* 条更矮更窄,标题再轻一档 */
+  font-size: 12px;
+  font-weight: 500;
+  /* 整条都能按住拖,只有展开按钮不是抓手 */
+  cursor: grab;
+}
+
+.quick-note[data-quick-note-collapsed='true'] .quick-note-actions {
+  gap: 0;
+  padding: 0;
+}
+
+/* 收起条只留展开按钮:六点、外观、图钉淡出并把宽度收掉,不占条上的位置 */
+.quick-note[data-quick-note-collapsed='true'] .quick-note-drag-dots,
+.quick-note[data-quick-note-collapsed='true'] .quick-note-appearance,
+.quick-note[data-quick-note-collapsed='true'] .quick-note-close {
+  width: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.quick-note[data-quick-note-collapsed='true'] .quick-note-collapse {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+}
+
+.quick-note[data-quick-note-collapsed='true'] .quick-note-collapse svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* 拖动中整条都是抓手;展开按钮仍是 pointer。放在收起规则之后,顺序决定胜负 */
+.quick-note[data-quick-note-dragging='true'],
+.quick-note[data-quick-note-dragging='true'] .quick-note-head,
+.quick-note[data-quick-note-dragging='true'] .quick-note-title,
+.quick-note[data-quick-note-dragging='true'] .quick-note-actions {
+  cursor: grabbing;
+}
+
+/* 收起后是一行标题,不是一颗系统按钮。appearance 不清掉的话,
+   macOS 会留下凹槽和内边距,26px 的条把字裁没。 */
+.quick-note-title {
+  flex: 1;
+  align-self: center;
+  min-width: 0;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: none;
+  box-shadow: none;
+  appearance: none;
+  -webkit-appearance: none;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  letter-spacing: 0.01em;
+  color: var(--text);
+  cursor: default;
+  -webkit-app-region: no-drag;
+  /* 收起 / 展开时文字淡入淡出,字号和行高一起收;宽度交给 flex 锚住药丸,不做宽度过渡 */
+  transition:
+    opacity var(--qn-motion) var(--qn-ease),
+    height var(--qn-motion) var(--qn-ease),
+    font-size var(--qn-motion) var(--qn-ease),
+    font-weight var(--qn-motion) var(--qn-ease),
+    line-height var(--qn-motion) var(--qn-ease);
+}
+
+/* 展开态标题只是淡出的残影,不占命中区也不接点击 */
+.quick-note:not([data-quick-note-collapsed='true']) .quick-note-title {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.quick-note-title:focus {
+  outline: none;
+}
+
+.quick-note-title:focus-visible {
+  outline: 1px solid color-mix(in srgb, var(--text) 35%, transparent);
+  outline-offset: 1px;
+}
+
+.quick-note-appearance,
+.quick-note-collapse,
+.quick-note-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  overflow: hidden;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  line-height: 1;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition:
+    width var(--qn-motion) var(--qn-ease),
+    height var(--qn-motion) var(--qn-ease),
+    border-radius var(--qn-motion) var(--qn-ease),
+    opacity 160ms var(--qn-ease),
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.quick-note-appearance svg,
+.quick-note-collapse svg,
+.quick-note-close svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+  transition:
+    width var(--qn-motion) var(--qn-ease),
+    height var(--qn-motion) var(--qn-ease);
+}
+
+.quick-note-appearance:hover,
+.quick-note-collapse:hover,
+.quick-note-close:hover,
+.quick-note-appearance[aria-expanded='true'] {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* 打开时替换正文,不叠在输入框上,所以不再自绘一圈边框。
+   和正文一样从窗口顶部开始:悬停药丸只在右上角,不用空出一条 */
+.quick-note-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 10px 14px;
+  overflow: auto;
+  background: var(--surface);
+}
+
+.quick-note-panel-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.quick-note-panel-label {
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.quick-note-swatches,
+.quick-note-shades {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.quick-note-swatch {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--border2);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.quick-note-swatch[aria-pressed='true'] {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
+.quick-note-follow,
+.quick-note-shades button {
+  padding: 2px 7px;
+  border: 1px solid var(--border2);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.quick-note-follow[aria-pressed='true'],
+.quick-note-shades button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--text);
+  background: var(--hover);
+}
+
+.quick-note-opacity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.quick-note-opacity input {
+  -webkit-app-region: no-drag;
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+
+.quick-note-editor {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  /* 收起时只淡出,不卸载:CodeMirror 实例留着,展开不用重建 */
+  transition: opacity 140ms var(--qn-ease);
+}
+
+.quick-note[data-quick-note-collapsed='true'] .quick-note-editor {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.quick-note-editor .cm-editor {
+  height: 100%;
+  background: transparent;
+  color: var(--text);
+}
+
+.quick-note-editor .cm-scroller {
+  font-family: inherit;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+/* 滑块默认透明,滚动时才显出来。宽度不变,正文不因此变窄 */
+.quick-note-editor .cm-scroller::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.quick-note-editor .cm-scroller::-webkit-scrollbar-thumb {
+  background: transparent;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+
+.quick-note-editor.is-scrolling .cm-scroller::-webkit-scrollbar-thumb {
+  background: var(--border2);
+  background-clip: padding-box;
+}
+
+.quick-note-editor .cm-content {
+  padding: 12px 14px 8px;
+  caret-color: var(--text);
+}
+
+.quick-note-editor .cm-line {
+  padding: 0;
+}
+
+.quick-note-editor .cm-cursor {
+  border-left-color: var(--text);
+}
+
+.quick-note-editor .cm-placeholder {
+  color: var(--dim);
+}
+
+.quick-note-editor .qn-h1 { font-size: 18px; font-weight: 650; }
+.quick-note-editor .qn-h2 { font-size: 16px; font-weight: 650; }
+.quick-note-editor .qn-h3 { font-size: 15px; font-weight: 600; }
+.quick-note-editor .qn-h4,
+.quick-note-editor .qn-h5,
+.quick-note-editor .qn-h6 { font-weight: 600; }
+.quick-note-editor .qn-strong { font-weight: 650; }
+.quick-note-editor .qn-em { font-style: italic; }
+.quick-note-editor .qn-strike { text-decoration: line-through; }
+.quick-note-editor .qn-code {
+  padding: 0 3px;
+  border-radius: 4px;
+  background: var(--surface3);
+  font-family: 'SF Mono', Menlo, monospace;
+  font-size: 0.92em;
+}
+.quick-note-editor .qn-link { color: var(--accent); text-decoration: underline; }
+.quick-note-editor .qn-quote { color: var(--muted); }
+.quick-note-editor .qn-task { color: var(--accent); }
+.quick-note-editor .qn-sub { font-size: 0.75em; vertical-align: sub; }
+.quick-note-editor .qn-sup { font-size: 0.75em; vertical-align: super; }
+.quick-note-editor .qn-wiki { color: var(--accent); }
+.quick-note-editor .qn-hr {
+  display: block;
+  height: 0;
+  margin: 0.7em 0;
+  border: none;
+  border-top: 1px solid var(--border2);
+}
+.quick-note-editor .qn-code-block {
+  position: relative;
+  display: block;
+  margin: 0.3em 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--surface3);
+  color: var(--text);
+  font-family: 'SF Mono', Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+.quick-note-editor .qn-code-bar {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  opacity: 0.5;
+}
+.quick-note-editor .qn-code-block:hover .qn-code-bar,
+.quick-note-editor .qn-code-bar:focus-within {
+  opacity: 1;
+}
+.quick-note-editor .qn-code-lang {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--code-bar);
+  color: var(--dim);
+  font-family: 'SF Mono', Menlo, monospace;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: lowercase;
+}
+.quick-note-editor .qn-code-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: var(--code-bar);
+  color: var(--dim);
+  cursor: pointer;
+}
+.quick-note-editor .qn-code-copy:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.quick-note-editor .qn-code-copy.done {
+  color: var(--green);
+}
+.quick-note-editor .tk-comment { color: var(--syn-comment); font-style: italic; }
+.quick-note-editor .tk-keyword { color: var(--syn-keyword); }
+.quick-note-editor .tk-string { color: var(--syn-string); }
+.quick-note-editor .tk-number { color: var(--syn-number); }
+.quick-note-editor .tk-atom,
+.quick-note-editor .tk-regexp { color: var(--syn-atom); }
+.quick-note-editor .tk-escape { color: var(--syn-number); }
+.quick-note-editor .tk-constant { color: var(--syn-constant); }
+.quick-note-editor .tk-url,
+.quick-note-editor .tk-prop { color: var(--syn-prop); }
+.quick-note-editor .tk-attr,
+.quick-note-editor .tk-type { color: var(--syn-type); }
+.quick-note-editor .tk-tag { color: var(--syn-tag); }
+.quick-note-editor .tk-label { color: var(--syn-keyword); }
+.quick-note-editor .tk-op { color: var(--syn-op); }
+.quick-note-editor .tk-meta { color: var(--syn-meta); }
+.quick-note-editor .tk-fn { color: var(--syn-fn); }
+.quick-note-editor .tk-builtin { color: var(--syn-type); }
+.quick-note-editor .tk-name,
+.quick-note-editor .tk-local { color: var(--text); }
+.quick-note-editor .tk-invalid { color: var(--red); text-decoration: underline wavy var(--red); }
+
+.quick-note-editor .qn-details { display: block; margin: 0.2em 0; }
+.quick-note-editor .qn-summary {
+  cursor: pointer;
+  color: var(--text);
+}
+.quick-note-editor .qn-details-body {
+  margin: 0.15em 0 0.3em 1em;
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+
+/* 浮在右下角,不进布局:出现时不改变输入框高度,滚动条不跟着跳 */
+.quick-note-foot {
+  position: absolute;
+  right: 14px;
+  bottom: 6px;
+  max-width: calc(100% - 28px);
+  pointer-events: none;
+}
+
+/* 四边四角。无边框窗口系统换不了光标,热区自己画双向箭头。不要盖住按钮 */
+.quick-note-edge {
+  position: absolute;
+  z-index: 5;
+  -webkit-app-region: no-drag;
+}
+
+.quick-note-edge[data-edge='left'],
+.quick-note-edge[data-edge='right'] {
+  top: 6px;
+  bottom: 6px;
+  width: 6px;
+  cursor: ew-resize;
+}
+
+.quick-note-edge[data-edge='left'] { left: 0; }
+.quick-note-edge[data-edge='right'] { right: 0; }
+
+.quick-note-edge[data-edge='top'],
+.quick-note-edge[data-edge='bottom'] {
+  left: 6px;
+  right: 6px;
+  height: 6px;
+  cursor: ns-resize;
+}
+
+.quick-note-edge[data-edge='top'] { top: 0; }
+.quick-note-edge[data-edge='bottom'] { bottom: 0; }
+
+.quick-note-edge[data-edge='top-left'],
+.quick-note-edge[data-edge='top-right'],
+.quick-note-edge[data-edge='bottom-left'],
+.quick-note-edge[data-edge='bottom-right'] {
+  /* 圆角会把四角裁掉一截,热区放大到 12×12 补偿(再大就碰到药丸了) */
+  width: 12px;
+  height: 12px;
+}
+
+.quick-note-edge[data-edge='top-left'] { top: 0; left: 0; cursor: nwse-resize; }
+.quick-note-edge[data-edge='bottom-right'] { bottom: 0; right: 0; cursor: nwse-resize; }
+.quick-note-edge[data-edge='top-right'] { top: 0; right: 0; cursor: nesw-resize; }
+.quick-note-edge[data-edge='bottom-left'] { bottom: 0; left: 0; cursor: nesw-resize; }
+
+/* 收起后是固定小条:四边四角全部不渲染(见 JSX),这里再兜一层 */
+.quick-note[data-quick-note-collapsed='true'] .quick-note-edge {
+  display: none;
+}
+
+.quick-note-error {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--red);
+}
+
+/* 用户关了动态效果:内容过渡归零;窗口形变由渲染层把 animate=false 带给主进程 */
+@media (prefers-reduced-motion: reduce) {
+  .quick-note,
+  .quick-note * {
+    transition-duration: 0.01ms !important;
+  }
+}

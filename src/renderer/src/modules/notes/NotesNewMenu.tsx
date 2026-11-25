@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useT } from '../../hooks/useT'
 
-export type NewItemKind = 'note' | 'canvas' | 'drawio' | 'folder'
+export type NewItemKind = 'note' | 'canvas' | 'drawio' | 'quick-note' | 'folder'
 
 const MENU_WIDTH = 190
 const GAP = 6
@@ -21,7 +21,13 @@ const ITEMS: readonly {
 }[] = [
   { kind: 'note', icon: 'fa-regular fa-file-lines', label: 'notes.new.note', hint: 'notes.new.noteHint' },
   { kind: 'canvas', icon: 'fa-solid fa-chalkboard', label: 'notes.new.canvas', hint: 'notes.new.canvasHint' },
-  { kind: 'drawio', icon: 'fa-solid fa-diagram-project', label: 'notes.new.drawio', hint: 'notes.new.drawioHint' }
+  { kind: 'drawio', icon: 'fa-solid fa-diagram-project', label: 'notes.new.drawio', hint: 'notes.new.drawioHint' },
+  {
+    kind: 'quick-note',
+    icon: 'fa-solid fa-bolt',
+    label: 'notes.new.quickNote',
+    hint: 'notes.new.quickNoteHint'
+  }
 ]
 
 interface NotesNewMenuProps {

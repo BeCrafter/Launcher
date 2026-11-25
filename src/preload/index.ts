@@ -27,7 +27,10 @@ const EVENT_CHANNELS: readonly IpcEventChannel[] = [
   IPC_EVENTS.notesChanged,
   IPC_EVENTS.appUpdateChanged,
   IPC_EVENTS.notesSyncChanged,
-  IPC_EVENTS.drawioChanged
+  IPC_EVENTS.drawioChanged,
+  IPC_EVENTS.quickNoteShown,
+  IPC_EVENTS.quickNoteScheme,
+  IPC_EVENTS.quickNoteDesktop
 ]
 
 const api: LauncherApi = {
@@ -154,6 +157,25 @@ const api: LauncherApi = {
     saveFile: (input) => ipcRenderer.invoke(IPC.notesSaveFile, input),
     createFile: (input) => ipcRenderer.invoke(IPC.notesCreateFile, input),
     renameFile: (input) => ipcRenderer.invoke(IPC.notesRenameFile, input)
+  },
+  quickNote: {
+    open: () => ipcRenderer.invoke(IPC.quickNoteOpen),
+    hide: (all) => ipcRenderer.invoke(IPC.quickNoteHide, all),
+    isOpen: () => ipcRenderer.invoke(IPC.quickNoteIsOpen),
+    openCount: () => ipcRenderer.invoke(IPC.quickNoteOpenCount),
+    openIds: () => ipcRenderer.invoke(IPC.quickNoteOpenIds),
+    pin: (id) => ipcRenderer.invoke(IPC.quickNotePin, id),
+    unpin: (id) => ipcRenderer.invoke(IPC.quickNoteUnpin, id),
+    pending: () => ipcRenderer.invoke(IPC.quickNotePending),
+    save: (input) => ipcRenderer.invoke(IPC.quickNoteSave, input),
+    // 拖动透明度每帧都可能发一条,和 move / hover 一样发完即走
+    setChrome: (chrome) => ipcRenderer.send(IPC.quickNoteChrome, chrome),
+    frame: (input) => ipcRenderer.invoke(IPC.quickNoteFrame, input),
+    resize: (input) => ipcRenderer.invoke(IPC.quickNoteResize, input),
+    // 拖动每帧都可能发一条,用 send 不等回执,窗口才跟手
+    move: (input) => ipcRenderer.send(IPC.quickNoteMove, input),
+    // 指针进出只是状态切换,同样发完即走
+    hover: (hovered) => ipcRenderer.send(IPC.quickNoteHover, hovered === true)
   },
   notesSync: {
     status: () => ipcRenderer.invoke(IPC.notesSyncStatus),

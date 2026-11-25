@@ -7,11 +7,20 @@ import {
   IPC,
   IPC_EVENTS,
   type AppInfo,
+  type QuickNoteChrome,
+  type QuickNoteFrameInput,
+  type QuickNoteMoveInput,
+  type QuickNoteResizeInput,
   type ContainerAction,
   type InstallChannel,
   type NoteExportMarkdownInput,
   type PickedFile,
   type PickFileMode,
+  isQuickNoteId,
+  quickNoteText,
+  type QuickNotePinResult,
+  type QuickNoteSaveInput,
+  type QuickNoteSaveResult,
   type SavePdfInput,
   type SaveTextFileInput,
   type ServicesListPayload,
@@ -22,6 +31,7 @@ import { encodeTextBytes } from '../shared/text-file'
 import { pickExportPath } from './domains/export-target'
 import { renderPdf } from './services/pdf-export'
 import { isAllowedExternalUrl } from '../shared/url-guard'
+import { clampQuickNoteOpacity, readStickyOverride, QUICK_NOTE_SHADES, QUICK_NOTE_THEMES } from '../shared/quick-note-appearance'
 import type { AgentScope, CloneInput, CronJob, CronScope, RenameInput, SaveFormInput, SaveXmlInput } from '../shared/models'
 import type { AgentService } from './services/agent-service'
 import type { AgentRuntimeWatch } from './services/agent-runtime'
@@ -34,6 +44,7 @@ import type { SettingsStore } from './settings/store'
 import type { TrayController } from './settings/types'
 import type { AiStack } from './ai'
 import type { NotesService } from './services/notes-service'
+import type { QuickNoteWindowController } from './services/quick-note-window'
 import type { DrawioPack } from './services/drawio-pack'
 import type { DrawioStatusEvent } from '../shared/drawio'
 import type { UpdateController } from './services/update-controller'
@@ -83,6 +94,13 @@ export interface IpcDeps {
   ai: AiStack
   /** 笔记(阶段 5) */
   notes: NotesService
+  /** 快速便签置顶小窗(独立渲染入口) */
+  quickNote: QuickNoteWindowController
+  /**
+   * 新建/保存后主动推 notes:changed。NotesService.create/save 自己不推送,
+   * 目录监听又只盯根目录且非递归 —— 写进 `便签/`、`日记/` 的笔记不会可靠触发主窗口刷新。
+   */
+  notifyNotesChanged: (ids: string[]) => void
   /** draw.io 离线资源包(按需下载/校验/解压) */
   drawio: DrawioPack
   /** 应用内更新(检查/下载/重启) */
@@ -436,6 +454,145 @@ export function registerIpc(deps: IpcDeps): void {
       path: String(input?.path ?? ''),
       name: String(input?.name ?? '')
     })
+  )
+
+  // ── 快速便签 ──
+  ipcMain.handle(IPC.quickNoteOpen, () => {
+    deps.quickNote.open()
+  })
+  ipcMain.handle(IPC.quickNoteHide, (e, all: unknown) => {
+    deps.quickNote.hide(e.sender, all === true)
+  })
+  ipcMain.handle(IPC.quickNoteIsOpen, () => deps.quickNote.isOpen())
+  ipcMain.handle(IPC.quickNoteOpenCount, () => deps.quickNote.openCount())
+  ipcMain.handle(IPC.quickNoteOpenIds, () => deps.quickNote.openIds())
+  ipcMain.handle(IPC.quickNotePending, (e) => deps.quickNote.pending(e.sender))
+  // 拖动透明度是高频单向消息,不走 invoke
+  ipcMain.on(IPC.quickNoteChrome, (e, chrome: QuickNoteChrome | undefined) => {
+    deps.quickNote.setChrome(e.sender, { opacity: clampQuickNoteOpacity(chrome?.opacity) })
+  })
+  ipcMain.handle(IPC.quickNoteFrame, (e, input: QuickNoteFrameInput | undefined) => {
+    if (input === undefined || input === null) return deps.quickNote.frame(e.sender)
+    return deps.quickNote.setCollapsed(e.sender, input.collapsed === true, input.animate !== false)
+  })
+  ipcMain.handle(IPC.quickNoteResize, (e, input: QuickNoteResizeInput) => {
+    return deps.quickNote.resize(e.sender, input)
+  })
+  // 拖动是高频单向消息,不走 invoke
+  ipcMain.on(IPC.quickNoteMove, (e, input: QuickNoteMoveInput | undefined) => {
+    if (input === undefined || input === null) return
+    deps.quickNote.move(e.sender, input)
+  })
+  // 指针进出:只认布尔,收起条的静置透明度靠它切换
+  ipcMain.on(IPC.quickNoteHover, (e, hovered: unknown) => {
+    deps.quickNote.setHover(e.sender, hovered === true)
+  })
+  ipcMain.handle(IPC.quickNotePin, async (_e, id: unknown): Promise<QuickNotePinResult> => {
+    const requested = typeof id === 'string' ? id : ''
+    const dir = store.get().quickNoteDir
+    // 小窗只改便签目录里的文件。别的笔记留在主窗口,不从这里写出去
+    if (!isQuickNoteId(requested, dir)) return { ok: false, message: 'not-sticky' }
+    const note = await deps.notes.read(requested)
+    if (note === null) return { ok: false, message: 'not-found' }
+    deps.quickNote.pin({
+      id: note.id,
+      revision: note.revision,
+      text: quickNoteText(note.title, note.body),
+      ...(note.stickyTheme !== undefined ? { stickyTheme: note.stickyTheme } : {}),
+      ...(note.stickyShade !== undefined ? { stickyShade: note.stickyShade } : {})
+    })
+    return { ok: true }
+  })
+  ipcMain.handle(IPC.quickNoteUnpin, (_e, id: unknown): QuickNotePinResult => {
+    const requested = typeof id === 'string' ? id : ''
+    if (!isQuickNoteId(requested, store.get().quickNoteDir)) {
+      return { ok: false, message: 'not-sticky' }
+    }
+    if (!deps.quickNote.unpin(requested)) return { ok: false, message: 'not-pinned' }
+    return { ok: true }
+  })
+  ipcMain.handle(
+    IPC.quickNoteSave,
+    async (e, input: QuickNoteSaveInput): Promise<QuickNoteSaveResult> => {
+      const raw = typeof input?.text === 'string' ? input.text : ''
+      // 统一换行,再整体去掉首尾空白:第一行标题、其余正文
+      const text = raw.replace(/\r\n?/g, '\n').trim()
+      if (text === '') return { ok: false, message: 'empty' }
+      const [first, ...rest] = text.split('\n')
+      const title = first.trim()
+      if (title === '') return { ok: false, message: 'empty' }
+      const body = rest.join('\n').trimStart()
+      // 只在这次保存带了字段时才改 frontmatter。空串 = 删掉这篇上的覆盖
+      const stickyTheme =
+        input?.stickyTheme === undefined
+          ? undefined
+          : (readStickyOverride(input.stickyTheme, QUICK_NOTE_THEMES) ?? '')
+      const stickyShade =
+        input?.stickyShade === undefined
+          ? undefined
+          : (readStickyOverride(input.stickyShade, QUICK_NOTE_SHADES) ?? '')
+      const stickyMeta = {
+        ...(stickyTheme !== undefined ? { stickyTheme } : {}),
+        ...(stickyShade !== undefined ? { stickyShade } : {})
+      }
+      const dir = store.get().quickNoteDir
+      const requested = typeof input?.id === 'string' ? input.id : ''
+      const expectedRevision = typeof input?.expectedRevision === 'string' ? input.expectedRevision : ''
+      // 只改自己目录里的那篇。别的 id 当成新的一张,避免小窗写到任意笔记上
+      const sameNote =
+        isQuickNoteId(requested, dir) && expectedRevision !== ''
+      try {
+        if (sameNote) {
+          const saved = await deps.notes.save({
+            id: requested,
+            body,
+            expectedRevision,
+            meta: { title, ...stickyMeta }
+          })
+          if (saved.ok && !('removed' in saved)) {
+            deps.notifyNotesChanged([saved.note.id])
+            deps.quickNote.markPinned(e.sender, saved.note.id)
+            return { ok: true, id: saved.note.id, revision: saved.note.revision }
+          }
+          if (!saved.ok && saved.kind === 'conflict') {
+            // 桌面上这张就是用户正在看的内容:用最新 revision 再写一次,不把小窗卡死
+            const again = await deps.notes.save({
+              id: requested,
+              body,
+              expectedRevision: saved.latest.revision,
+              meta: { title, ...stickyMeta },
+              force: true
+            })
+            if (again.ok && !('removed' in again)) {
+              deps.notifyNotesChanged([again.note.id])
+              deps.quickNote.markPinned(e.sender, again.note.id)
+              return { ok: true, id: again.note.id, revision: again.note.revision }
+            }
+            return {
+              ok: false,
+              message: !again.ok && again.kind !== 'conflict' ? again.message : 'conflict'
+            }
+          }
+          if (!saved.ok && saved.kind !== 'not-found') {
+            return { ok: false, message: saved.message }
+          }
+          // not-found:文件已被删,下面按新的一篇重新创建
+        }
+        const note = await deps.notes.create({
+          title,
+          body,
+          parent: dir,
+          ...stickyMeta
+        })
+        // create() 不广播(见 IpcDeps.notifyNotesChanged 的说明)
+        deps.notifyNotesChanged([note.id])
+        // 保存后留在桌面上,不收起
+        deps.quickNote.markPinned(e.sender, note.id)
+        return { ok: true, id: note.id, revision: note.revision }
+      } catch (err) {
+        return { ok: false, message: err instanceof Error ? err.message : String(err) }
+      }
+    }
   )
 
   // ── draw.io 离线资源包 ──

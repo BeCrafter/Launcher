@@ -300,3 +300,49 @@ describe('AI 协议配置:上下文窗口覆盖', () => {
     expect(normalizeSettings({}).aiProviders.anthropic.contextWindow).toBeUndefined()
   })
 })
+
+describe('快速便签设置', () => {
+  it('默认值', () => {
+    const s = normalizeSettings({})
+    expect(s.quickNoteEnabled).toBe(true)
+    expect(s.quickNoteShortcut).toBe('CommandOrControl+Alt+N')
+    expect(s.quickNoteDir).toBe('便签')
+  })
+
+  it('快捷键:截断、空串保留为不注册,非字符串回默认', () => {
+    expect(normalizeSettings({ quickNoteShortcut: '  Meta+Shift+K  ' }).quickNoteShortcut).toBe(
+      'Meta+Shift+K'
+    )
+    expect(normalizeSettings({ quickNoteShortcut: '' }).quickNoteShortcut).toBe('')
+    expect(normalizeSettings({ quickNoteShortcut: 'x'.repeat(80) }).quickNoteShortcut).toHaveLength(40)
+    expect(normalizeSettings({ quickNoteShortcut: 42 }).quickNoteShortcut).toBe(
+      DEFAULT_SETTINGS.quickNoteShortcut
+    )
+  })
+
+  it('目录:非法 id 回默认,空串 = 根层', () => {
+    expect(normalizeSettings({ quickNoteDir: '便签/收件箱' }).quickNoteDir).toBe('便签/收件箱')
+    expect(normalizeSettings({ quickNoteDir: '' }).quickNoteDir).toBe('')
+    expect(normalizeSettings({ quickNoteDir: '../escape' }).quickNoteDir).toBe('便签')
+    expect(normalizeSettings({ quickNoteDir: '.hidden' }).quickNoteDir).toBe('便签')
+  })
+
+  it('开关只收布尔', () => {
+    expect(normalizeSettings({ quickNoteEnabled: false }).quickNoteEnabled).toBe(false)
+    expect(normalizeSettings({ quickNoteEnabled: 'yes' }).quickNoteEnabled).toBe(true)
+  })
+
+  it('外观:非法色板和深浅回默认,透明度钳到 0.45–1', () => {
+    const fresh = normalizeSettings({})
+    expect(fresh.quickNoteTheme).toBe('violet')
+    expect(fresh.quickNoteShade).toBe('system')
+    expect(fresh.quickNoteOpacity).toBe(1)
+    expect(normalizeSettings({ quickNoteTheme: 'paper' }).quickNoteTheme).toBe('paper')
+    expect(normalizeSettings({ quickNoteTheme: 'neon' }).quickNoteTheme).toBe('violet')
+    expect(normalizeSettings({ quickNoteShade: 'light' }).quickNoteShade).toBe('light')
+    expect(normalizeSettings({ quickNoteShade: 'dim' }).quickNoteShade).toBe('system')
+    expect(normalizeSettings({ quickNoteOpacity: 0 }).quickNoteOpacity).toBe(0.45)
+    expect(normalizeSettings({ quickNoteOpacity: 2 }).quickNoteOpacity).toBe(1)
+    expect(normalizeSettings({ quickNoteOpacity: 'full' }).quickNoteOpacity).toBe(1)
+  })
+})

@@ -1118,5 +1118,140 @@ export default [
       })
       await ctx.setMode('split')
     }
+  },
+
+  {
+    id: 'markdown/math-preview',
+    area: 'markdown',
+    title: '公式:行内、块级与 math 围栏在预览里渲染,样式跟 notes.css 一致,切走再切回仍在',
+    tags: ['render', 'math'],
+    fixture: [
+      '# 公式',
+      '',
+      '勾股 $a^2+b^2=c^2$ 定理',
+      '',
+      '$$',
+      '\\frac{1}{2}',
+      '$$',
+      '',
+      '```math',
+      'x^2',
+      '```'
+    ].join('\n'),
+    async run(ctx) {
+      await ctx.cdp.waitFor(
+        `document.querySelectorAll('.notes-preview-body .katex').length >= 3`,
+        { timeout: 15_000, message: '行内、块级、math 围栏都渲染出 katex' }
+      )
+      const style = await ctx.cdp.json(`(() => {
+        const block = document.querySelector('.notes-preview-body .md-math-block')
+        const inline = document.querySelector('.notes-preview-body .md-math-inline')
+        const katex = block?.querySelector('.katex') ?? null
+        const math = block?.querySelector('.md-math') ?? null
+        if (block === null || inline === null || katex === null || math === null) return null
+        const b = getComputedStyle(block)
+        const probe = document.createElement('i')
+        probe.style.color = 'var(--text)'
+        document.body.appendChild(probe)
+        const textColor = getComputedStyle(probe).color
+        probe.remove()
+        const parentSize = parseFloat(getComputedStyle(katex.parentElement).fontSize)
+        return {
+          blocks: document.querySelectorAll('.notes-preview-body .md-math-block').length,
+          inlines: document.querySelectorAll('.notes-preview-body .md-math-inline').length,
+          align: b.textAlign,
+          overflowX: b.overflowX,
+          marginTop: parseFloat(b.marginTop),
+          fontSize: parseFloat(b.fontSize),
+          inlineDisplay: getComputedStyle(inline).display,
+          inlineVAlign: getComputedStyle(inline).verticalAlign,
+          ratio: parseFloat(getComputedStyle(katex).fontSize) / parentSize,
+          mathColor: getComputedStyle(math).color,
+          textColor
+        }
+      })()`)
+      ok(style !== null, '预览里能量到公式样式')
+      ok(style.blocks >= 2, `块级公式至少两块,实际 ${style.blocks}`)
+      ok(style.inlines >= 1, '行内公式有 .md-math-inline')
+      eq(style.align, 'center', '块级公式居中')
+      eq(style.overflowX, 'auto', '块级公式超出可横向滚动')
+      ok(
+        Math.abs(style.marginTop - style.fontSize * 0.6) <= 1,
+        `块级上边距是 0.6em(实际 ${style.marginTop}, 字号 ${style.fontSize})`
+      )
+      eq(style.inlineDisplay, 'inline-block', '行内公式是 inline-block')
+      eq(style.inlineVAlign, 'middle', '行内公式与正文中线对齐')
+      ok(Math.abs(style.ratio - 1.05) <= 0.02, `公式字号是正文的 1.05 倍(实际 ${style.ratio})`)
+      eq(style.mathColor, style.textColor, '公式颜色跟正文 --text 一致')
+      await ctx.setMode('edit')
+      await ctx.cdp.waitFor(`document.querySelector('.notes-preview-body') === null`, {
+        message: '纯编辑时预览收起'
+      })
+      await ctx.setMode('split')
+      await ctx.cdp.waitFor(
+        `document.querySelectorAll('.notes-preview-body .katex').length >= 3`,
+        { timeout: 15_000, message: '切回分栏后公式仍在' }
+      )
+    }
+  },
+
+  {
+    id: 'markdown/math-code-stays-code',
+    area: 'markdown',
+    title: '代码里的 $ 不当公式:行内代码与代码块保持原样',
+    tags: ['render', 'math'],
+    fixture: ['# 代码里的美元', '', '价格 `$5` 不是公式', '', '```', '$a^2$', '```'].join('\n'),
+    async run(ctx) {
+      await ctx.cdp.waitFor(`document.querySelector('.notes-preview-body .md-code-inline') !== null`, {
+        message: '行内代码渲染出来'
+      })
+      eq(
+        await ctx.cdp.eval(`document.querySelector('.notes-preview-body .katex') === null`),
+        true,
+        '代码里的 $ 没有变成公式'
+      )
+      includes(
+        await ctx.cdp.eval(`document.querySelector('.notes-preview-body .md-code-inline')?.textContent ?? ''`),
+        '$5',
+        '行内代码保留 $5'
+      )
+      includes(
+        await ctx.cdp.eval(`document.querySelector('.notes-preview-body pre.md-code')?.textContent ?? ''`),
+        '$a^2$',
+        '代码块保留公式源码'
+      )
+    }
+  },
+
+  {
+    id: 'markdown/math-invalid-shows-source',
+    area: 'markdown',
+    title: '非法公式:预览显示错误态和原文,不留空白',
+    tags: ['render', 'math'],
+    fixture: ['# 坏公式', '', '$$', '\\frac{', '$$'].join('\n'),
+    async run(ctx) {
+      await ctx.cdp.waitFor(`document.querySelector('.notes-preview-body .md-math-error') !== null`, {
+        timeout: 15_000,
+        message: '非法公式进入错误态'
+      })
+      includes(
+        await ctx.cdp.eval(`document.querySelector('.notes-preview-body .md-math-error')?.textContent ?? ''`),
+        '\\frac{',
+        '错误态里能看到原文'
+      )
+      const err = await ctx.cdp.json(`(() => {
+        const el = document.querySelector('.notes-preview-body .md-math-error')
+        const cs = getComputedStyle(el)
+        const probe = document.createElement('i')
+        probe.style.color = 'var(--red)'
+        document.body.appendChild(probe)
+        const red = getComputedStyle(probe).color
+        probe.remove()
+        return { color: cs.color, red, align: cs.textAlign, display: cs.display }
+      })()`)
+      eq(err.color, err.red, '错误态用 --red')
+      eq(err.align, 'left', '错误态左对齐,不跟成功公式一起居中')
+      eq(err.display, 'block', '块级错误态独占一行')
+    }
   }
 ]

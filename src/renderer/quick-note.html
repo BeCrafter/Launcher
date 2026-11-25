@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>快速便签</title>
+    <!--
+      窗口是透明的:圆角由 quick-note.css 的 .quick-note 自绘 8px。
+      html/body 不能有自己的底色,否则圆角外面又会被填成直角。
+    -->
+    <style>
+      html,
+      body,
+      #root {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+    </style>
+  </head>
+  <body class="quick-note-body">
+    <div id="root"></div>
+    <script type="module" src="/src/quick-note.tsx"></script>
+  </body>
+</html>

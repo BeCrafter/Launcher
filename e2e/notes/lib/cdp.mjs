@@ -51,6 +51,19 @@ export class CDP {
     await this.send('Emulation.setFocusEmulationEnabled', { enabled: true })
   }
 
+  /**
+   * 让页面按 1200×800 排版。静默跑法把窗口外框缩成 1×1，页面视口会跟着变成 1×1，
+   * 便签墙量不出列宽，也滚不出下一屏。这只改布局视口，窗口仍是透明的 1×1，不抢焦点。
+   */
+  async emulateLayout(width = 1200, height = 800) {
+    await this.send('Emulation.setDeviceMetricsOverride', {
+      width,
+      height,
+      deviceScaleFactor: 1,
+      mobile: false
+    })
+  }
+
   /** 订阅 CDP 事件。返回取消函数。 */
   on(method, handler) {
     let handlers = this.listeners.get(method)

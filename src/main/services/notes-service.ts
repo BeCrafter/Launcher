@@ -479,6 +479,8 @@ export function createNotesService(opts: {
         tags: fields.tags ?? [],
         pinned: fields.pinned ?? false,
         refs: fields.refs ?? [],
+        ...(fields.stickyTheme !== undefined ? { stickyTheme: fields.stickyTheme } : {}),
+        ...(fields.stickyShade !== undefined ? { stickyShade: fields.stickyShade } : {}),
         excerpt: excerptOf(body),
         mtimeMs,
         size,
@@ -807,6 +809,8 @@ export function createNotesService(opts: {
       if (title !== '') fields.title = title
       if (input.tags !== undefined && input.tags.length > 0) fields.tags = input.tags
       if (input.refs !== undefined && input.refs.length > 0) fields.refs = input.refs
+      if (input.stickyTheme !== undefined && input.stickyTheme !== '') fields.stickyTheme = input.stickyTheme
+      if (input.stickyShade !== undefined && input.stickyShade !== '') fields.stickyShade = input.stickyShade
 
       const body = input.body ?? ''
       const text = assembleFile({
@@ -1535,6 +1539,7 @@ export function createNotesService(opts: {
       watcher = createDebouncedDirWatcher({
         dirs: [dir],
         debounceMs: 400,
+        recursive: true,
         onChange: () => {
           for (const cb of dirListeners) cb()
           const { changed, foldersChanged, filesChanged } = scan()

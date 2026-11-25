@@ -36,6 +36,7 @@ import { toggleTaskLine } from '../lib/note-task'
 import { CHOICE } from '../lib/choice'
 import { showToast } from '../lib/utils'
 import { useFilesStore } from './files-store'
+import { useSettingsStore } from './settings-store'
 
 const t = (): ((k: string) => string) => makeT(getCurrentLang())
 
@@ -880,6 +881,11 @@ export const useNotesStore = create<NotesState>((set, get) => {
 
     setSelectedFolder(path) {
       set({ selectedFolder: path })
+      // 便签目录是卡片墙，不是某一篇。点它时把开着的编辑器让出来
+      const sticky = (useSettingsStore.getState().settings?.quickNoteDir ?? '便签').trim()
+      if (path !== '' && path === sticky && (get().draft !== null || get().currentId !== null)) {
+        void get().leave()
+      }
     },
 
     async remove(id) {

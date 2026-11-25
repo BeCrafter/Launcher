@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { e2eQuiet, revealWithoutFocus, type QuietWindow } from './e2e-quiet'
+import { applyQuietViewport, e2eQuiet, revealWithoutFocus, type QuietContents, type QuietWindow } from './e2e-quiet'
 
 describe('端到端静默跑法', () => {
   const previous = process.env['LAUNCHER_E2E_QUIET']
@@ -32,6 +32,28 @@ describe('端到端静默跑法', () => {
     ])
     expect(calls).not.toContain('show')
     expect(calls).not.toContain('focus')
+  })
+
+  it('折叠和拖边按内容尺寸改布局视口,不改外框', async () => {
+    const sent: { method: string; params?: object }[] = []
+    const contents: QuietContents = {
+      isDestroyed: () => false,
+      debugger: {
+        isAttached: () => false,
+        attach: (protocol) => sent.push({ method: `attach:${protocol}` }),
+        sendCommand: async (method, params) => {
+          sent.push({ method, params })
+        }
+      }
+    }
+    await applyQuietViewport(contents, 420.4, 31.6)
+    expect(sent).toEqual([
+      { method: 'attach:1.3' },
+      {
+        method: 'Emulation.setDeviceMetricsOverride',
+        params: { width: 420, height: 32, deviceScaleFactor: 1, mobile: false }
+      }
+    ])
   })
 
   it('已销毁的窗口什么都不做', () => {

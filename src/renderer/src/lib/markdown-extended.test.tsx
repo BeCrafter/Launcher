@@ -1513,3 +1513,66 @@ describe('wikilink', () => {
     expect(html('# 标题', { extended: true, anchors: true })).toContain('id="标题"')
   })
 })
+
+describe('公式', () => {
+  const math = (tex: string, display: boolean): ReactNode => (
+    <span data-math={display ? 'block' : 'inline'}>{tex}</span>
+  )
+
+  it('行内公式交给 renderMath(false),块级与 math 围栏交给 renderMath(true)', () => {
+    const inline = html('勾股 $a^2+b^2$ 定理', { extended: true, renderMath: math })
+    expect(inline).toContain('data-math="inline"')
+    expect(inline).toContain('a^2+b^2')
+    expect(inline).not.toContain('<em>')
+
+    const block = html('$$\na^2+b^2\n$$', { extended: true, renderMath: math })
+    expect(block).toContain('md-math-block')
+    expect(block).toContain('data-math="block"')
+
+    const fence = html('```math\nx^2\n```', { extended: true, renderMath: math })
+    expect(fence).toContain('data-math="block"')
+    expect(fence).toContain('x^2')
+  })
+
+  it('代码里的 $ 不进公式;转义与货币保持文本', () => {
+    const coded = html('`$5` 与\n\n```\n$a^2$\n```', { extended: true, renderMath: math })
+    expect(coded).not.toContain('data-math')
+    expect(coded).toContain('$5')
+    expect(coded).toContain('$a^2$')
+
+    const escaped = html('\\$5', { extended: true, renderMath: math })
+    expect(escaped).not.toContain('data-math')
+    expect(escaped).toContain('$5')
+
+    const money = html('$5 and $10', { extended: true, renderMath: math })
+    expect(money).not.toContain('data-math')
+    expect(money).toContain('$5 and $10')
+  })
+
+  it('没闭合的 $$ 不吞掉后半篇', () => {
+    const out = html('$$\n未闭合\n\n后面还有', { extended: true, renderMath: math })
+    expect(out).not.toContain('data-math')
+    expect(out).toContain('未闭合')
+    expect(out).toContain('后面还有')
+  })
+
+  it('没有 renderMath 时按字面量显示,不出现公式节点', () => {
+    const out = html('行内 $a^2$ 与\n\n$$\nb^2\n$$')
+    expect(out).not.toContain('md-math-block')
+    expect(out).toContain('md-math-literal')
+    expect(out).toContain('$a^2$')
+    expect(out).toContain('b^2')
+  })
+
+  it('公式里的标记只作为文本交给回调,不产生元素', () => {
+    let seen = ''
+    html('$<img onerror=alert(1)>$', {
+      extended: true,
+      renderMath: (tex) => {
+        seen = tex
+        return <span data-math="inline" />
+      }
+    })
+    expect(seen).toBe('<img onerror=alert(1)>')
+  })
+})

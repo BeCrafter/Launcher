@@ -13,6 +13,7 @@ import { createApplierRegistry } from './settings/appliers'
 import { launchdWatchDirs } from './services/dir-watcher'
 import { createAgentLogRotation } from './services/agent-log-rotation'
 import { createAgentRuntimeWatch, type AgentRuntimeWatch } from './services/agent-runtime'
+import { createQuickNoteWindow } from './services/quick-note-window'
 import { createShellRunner } from './services/shell-runner'
 import { createElevationExecutor } from './services/elevation'
 import { toServicesPayload } from './services/process-discovery'
@@ -459,7 +460,22 @@ async function startApp(): Promise<void> {
   store = createSettingsStore(
     e2eUserData ? join(e2eUserData, 'config.json') : defaultConfigPath(app.getPath('home'))
   )
-  const trayCtl = createTrayController({ logoDir, getWindow: () => mainWindow, revealWindow: showMainWindow })
+  // 快速便签:窗口与全局快捷键。窗口按需创建;快捷键在 whenReady 之后注册(startApp 就来自 whenReady)。
+  const quickNote = createQuickNoteWindow({
+    getSettingsJson: () => JSON.stringify(store.get()),
+    log: (m) => console.log(`[quick-note] ${m}`),
+    onOpenIds: (ids) => broadcast(IPC_EVENTS.quickNoteDesktop, ids)
+  })
+  quickNote.applyShortcut(store.get().quickNoteEnabled, store.get().quickNoteShortcut)
+  // applyShortcut 幂等:每次设置变化重算一次,不必在调用方比对新旧值
+  store.onChange((s) => quickNote.applyShortcut(s.quickNoteEnabled, s.quickNoteShortcut))
+  app.once('will-quit', () => quickNote.dispose())
+  const trayCtl = createTrayController({
+    logoDir,
+    getWindow: () => mainWindow,
+    revealWindow: showMainWindow,
+    openQuickNote: () => quickNote.open()
+  })
   const ctx: ApplyCtx = {
     logoDir,
     getWindow: () => mainWindow,
@@ -480,6 +496,7 @@ async function startApp(): Promise<void> {
 
   // 核心服务栈(定时任务/Launch Agents/端口服务)——装配单一来源见 core-services.ts
   // (launcher-mcp 独立进程复用同一份,避免两处漂移)
+  const notifyNotesChanged = (ids: string[]): void => broadcast(IPC_EVENTS.notesChanged, { ids })
   const { plists, agents, cron, discovery, termination, docker, launchctl, brew, notes } =
     createCoreServices({
       runner,
@@ -495,7 +512,7 @@ async function startApp(): Promise<void> {
           e2eUserData
         }),
       onServicesChange: (r, polling) => broadcast(IPC_EVENTS.servicesUpdated, toServicesPayload(r, polling)),
-      onNotesChange: (ids) => broadcast(IPC_EVENTS.notesChanged, { ids }),
+      onNotesChange: notifyNotesChanged,
       // AI/MCP 的写工具直接走领域服务,不经过 renderer store —— 变更后必须推一次事件,
       // 否则「新建/启停」后列表会一直停在旧状态,只有重启应用才刷新。
       onAgentsChange: () => broadcast(IPC_EVENTS.agentsChanged),
@@ -645,6 +662,8 @@ async function startApp(): Promise<void> {
     getInstallChannel,
     ai,
     notes,
+    quickNote,
+    notifyNotesChanged,
     drawio,
     updater,
     sync: { engine: vaultSync, secrets: notesSyncSecrets, test: syncTest }

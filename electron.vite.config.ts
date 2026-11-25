@@ -70,6 +70,15 @@ export default defineConfig({
   preload: {},
   renderer: {
     server: outsideModules ? { fs: { allow: [resolve('.'), outsideModules] } } : undefined,
+    build: {
+      rollupOptions: {
+        // 两个 HTML 入口:主应用 + 快速便签小窗(独立轻量入口,不跑完整 bootstrap)
+        input: {
+          index: resolve('src/renderer/index.html'),
+          'quick-note': resolve('src/renderer/quick-note.html')
+        }
+      }
+    },
     resolve: {
       alias: {
         '@renderer': resolve('src/renderer/src'),

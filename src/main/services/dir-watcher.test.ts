@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -74,6 +74,20 @@ describe('createDebouncedDirWatcher(fs.watch 集成)', () => {
     expect(w.watching).toEqual([dir])
     await settle()
     writeFileSync(join(dir, 'a.plist'), 'x')
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalledWith([dir]), { timeout: 3000 })
+    w.stop()
+  })
+
+  it('递归时子目录里新建文件也会上报', async () => {
+    const dir = mkTmp()
+    cleanups.push(dir)
+    const nested = join(dir, '便签')
+    mkdirSync(nested)
+    const onChange = vi.fn()
+    const w = createDebouncedDirWatcher({ dirs: [dir], debounceMs: 30, recursive: true, onChange })
+    w.start()
+    await settle()
+    writeFileSync(join(nested, '甲.md'), 'x')
     await vi.waitFor(() => expect(onChange).toHaveBeenCalledWith([dir]), { timeout: 3000 })
     w.stop()
   })

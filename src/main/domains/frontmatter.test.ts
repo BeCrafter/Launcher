@@ -283,6 +283,24 @@ describe('写:只动拥有的行', () => {
     expect(apply('---\ntitle: t\npinned: true\n---\n', { pinned: false })).not.toContain('pinned')
   })
 
+  it('便签外观:合法值写回,空串删掉,不带这个字段时原样留着', () => {
+    const written = apply('---\ntitle: t\n---\n', { stickyTheme: 'paper', stickyShade: 'light' })
+    expect(fields(written).stickyTheme).toBe('paper')
+    expect(fields(written).stickyShade).toBe('light')
+    const cleared = apply(written, { stickyTheme: '', stickyShade: '' })
+    expect(cleared).not.toContain('stickyTheme')
+    expect(cleared).not.toContain('stickyShade')
+    const kept = apply(written, { title: '改标题' })
+    expect(kept).toContain('stickyTheme: paper')
+    expect(kept).toContain('stickyShade: light')
+  })
+
+  it('便签外观:非法值读作没有覆盖,也不写进文件', () => {
+    expect(fields('---\nstickyTheme: neon\nstickyShade: dim\n---\n').stickyTheme).toBeUndefined()
+    expect(fields('---\nstickyTheme: neon\nstickyShade: dim\n---\n').stickyShade).toBeUndefined()
+    expect(apply('---\ntitle: t\n---\n', { stickyTheme: 'neon' })).not.toContain('stickyTheme')
+  })
+
   it('tags 语义未变时原样透传 —— flow 形态不会被重排成块形态', () => {
     const text = '---\ntags: [b, a]\n---\nbody'
     expect(apply(text, { tags: ['b', 'a'] })).toBe(text)

@@ -153,7 +153,9 @@ async function main() {
     noteFile: MAIN_NOTE.file,
     noteTitle: MAIN_NOTE.title,
     logs: app.logs,
-    updateStub
+    updateStub,
+    connectPage: app.connectPage,
+    listPages: app.listPages
   })
 
   let stopped = false

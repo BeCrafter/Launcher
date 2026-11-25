@@ -3,7 +3,15 @@
 // 键名承接原型 localStorage(launcherTheme → theme 等)
 
 import { TABLE_BORDERS, type TableBorder } from './note-table-style'
-import { DEFAULT_SYNC_IGNORE, SYNC_IGNORE_MAX } from './notes'
+import { DEFAULT_SYNC_IGNORE, SYNC_IGNORE_MAX, isSafeNoteId } from './notes'
+import {
+  QUICK_NOTE_OPACITY_DEFAULT,
+  QUICK_NOTE_SHADES,
+  QUICK_NOTE_THEMES,
+  clampQuickNoteOpacity,
+  type QuickNoteShade,
+  type QuickNoteThemeId
+} from './quick-note-appearance'
 
 export type ThemeMode = 'system' | 'light' | 'dark'
 export type Language = 'zh-CN' | 'en-US'
@@ -114,6 +122,22 @@ export interface LauncherSettings {
   notesTableBorder: TableBorder
   /** 表格边框颜色;**空串 = 跟主题**(用 --border) */
   notesTableBorderColor: string
+  // ── 快速便签 ──
+  /**
+   * 快速便签窗口总开关。关掉只是不再注册全局快捷键,菜单入口仍在
+   * (否则关掉之后就没有任何办法写便签了)。
+   */
+  quickNoteEnabled: boolean
+  /** 全局快捷键(Electron accelerator)。空串 = 不注册 */
+  quickNoteShortcut: string
+  /** 便签落点目录(相对笔记目录的安全 note id);空串 = 根层 */
+  quickNoteDir: string
+  /** 全部便签共用的色板。单张便签可以在自己的 frontmatter 里覆盖 */
+  quickNoteTheme: QuickNoteThemeId
+  /** 全部便签共用的深浅。system 跟随系统,不跟主应用的 theme 绑死 */
+  quickNoteShade: QuickNoteShade
+  /** 全部便签共用的不透明度。0.45–1,没有单张覆盖 */
+  quickNoteOpacity: number
   // ── 安全 ──
   authCacheMin: number
   confirmDangerous: boolean
@@ -213,6 +237,13 @@ export const DEFAULT_SETTINGS: LauncherSettings = {
   notesTableBorder: 'thin',
   // 空串 = 跟主题
   notesTableBorderColor: '',
+  // 快速便签
+  quickNoteEnabled: true,
+  quickNoteShortcut: 'CommandOrControl+Alt+N',
+  quickNoteDir: '便签',
+  quickNoteTheme: 'violet',
+  quickNoteShade: 'system',
+  quickNoteOpacity: QUICK_NOTE_OPACITY_DEFAULT,
   authCacheMin: 5,
   confirmDangerous: true,
   // ⚠ schema 里唯一的引用型默认值:normalizeServiceOverrides 始终返回新对象,
@@ -276,6 +307,16 @@ const HEADER_NAME_MAX = 64
 const HEADER_VALUE_MAX = 400
 /** 笔记目录路径上限:防损坏文件塞进超长串(正常路径数十字符) */
 const NOTES_DIR_MAX = 500
+/** 快捷键串上限:accelerator 正常只有十几个字符 */
+const QUICK_NOTE_SHORTCUT_MAX = 40
+
+/** 目录 / 模板这类相对 note id:非法输入回默认;allowRoot 时空串 = 根层 */
+function noteIdOr(v: unknown, fallback: string, allowRoot = false): string {
+  if (typeof v !== 'string') return fallback
+  const s = v.trim()
+  if (s === '') return allowRoot ? '' : fallback
+  return isSafeNoteId(s) ? s : fallback
+}
 
 function boolOr(v: unknown, fallback: boolean): boolean {
   return typeof v === 'boolean' ? v : fallback
@@ -435,6 +476,18 @@ export function normalizeSettings(raw: unknown): LauncherSettings {
       typeof r.notesTableBorderColor === 'string' && TABLE_COLOR_RE.test(r.notesTableBorderColor.trim())
         ? r.notesTableBorderColor.trim()
         : d.notesTableBorderColor,
+    // 快速便签(快捷键空串 = 不注册;目录空串 = 根层)
+    quickNoteEnabled: boolOr(r.quickNoteEnabled, d.quickNoteEnabled),
+    quickNoteShortcut:
+      typeof r.quickNoteShortcut === 'string'
+        ? r.quickNoteShortcut.trim().slice(0, QUICK_NOTE_SHORTCUT_MAX)
+        : d.quickNoteShortcut,
+    quickNoteDir: noteIdOr(r.quickNoteDir, d.quickNoteDir, true),
+    quickNoteTheme: enumOr(r.quickNoteTheme, QUICK_NOTE_THEMES, d.quickNoteTheme),
+    quickNoteShade: enumOr(r.quickNoteShade, QUICK_NOTE_SHADES, d.quickNoteShade),
+    quickNoteOpacity: clampQuickNoteOpacity(
+      typeof r.quickNoteOpacity === 'number' ? r.quickNoteOpacity : d.quickNoteOpacity
+    ),
     // 安全
     authCacheMin: enumNumberOr(r.authCacheMin, AUTH_CACHE_VALUES, d.authCacheMin),
     confirmDangerous: boolOr(r.confirmDangerous, d.confirmDangerous),

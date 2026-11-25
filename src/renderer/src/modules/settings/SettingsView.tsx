@@ -66,6 +66,18 @@ function NotesDirInput({
   )
 }
 
+/** Electron accelerator → macOS 键帽写法(纯展示;编辑在 config.json 里) */
+function shortcutLabel(accelerator: string): string {
+  if (accelerator.trim() === '') return '—'
+  return accelerator
+    .replace(/CommandOrControl|CmdOrCtrl/gi, '⌘')
+    .replace(/Command|Cmd/gi, '⌘')
+    .replace(/Control|Ctrl/gi, '⌃')
+    .replace(/Alt|Option/gi, '⌥')
+    .replace(/Shift/gi, '⇧')
+    .replace(/\+/g, '')
+}
+
 export function SettingsView(): React.JSX.Element {
   const t = useT()
   const info = useAppInfo()
@@ -469,6 +481,39 @@ export function SettingsView(): React.JSX.Element {
                       </button>
                     </>
                   }
+                />
+              </SettingsSection>
+              <SettingsSection
+                icon="fa-solid fa-bolt"
+                title={t('settings.notes.quickNote.sectionTitle')}
+                desc={t('settings.notes.quickNote.sectionDesc')}
+              >
+                <SettingsRow
+                  title={t('settings.notes.quickNote.enabled')}
+                  descKey="settings.notes.quickNote.enabledDesc"
+                  control={
+                    <span data-setting="quickNoteEnabled">
+                      <Toggle
+                        checked={settings.quickNoteEnabled}
+                        onChange={(v) => {
+                          set({ quickNoteEnabled: v })
+                          savedToast()
+                        }}
+                      />
+                    </span>
+                  }
+                />
+                <SettingsRow
+                  title={t('settings.notes.quickNote.shortcut')}
+                  descKey="settings.notes.quickNote.shortcutDesc"
+                  control={<span className="tag">{shortcutLabel(settings.quickNoteShortcut)}</span>}
+                />
+                <SettingsRow
+                  title={t('settings.notes.quickNote.dir')}
+                  desc={t('settings.notes.quickNote.dirDesc').replace(
+                    '{DIR}',
+                    settings.quickNoteDir === '' ? '—' : settings.quickNoteDir
+                  )}
                 />
               </SettingsSection>
               <NotesSyncPane />

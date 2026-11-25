@@ -30,6 +30,15 @@ import type {
   AiTestResult,
   NoteExportMarkdownInput,
   NoteExportMarkdownResult,
+  QuickNoteChrome,
+  QuickNoteFrameInput,
+  QuickNoteFrameState,
+  QuickNotePinPayload,
+  QuickNoteMoveInput,
+  QuickNoteResizeInput,
+  QuickNotePinResult,
+  QuickNoteSaveInput,
+  QuickNoteSaveResult,
   SavePdfInput,
   SaveTextFileInput
 } from './ipc'
@@ -292,6 +301,36 @@ export interface LauncherApi {
     createFile: (input: NoteFileCreateInput) => Promise<NoteFileCreateOutcome>
     /** 重命名文件(完整新文件名,含扩展名) */
     renameFile: (input: NoteFileRenameInput) => Promise<NoteFileRenameOutcome>
+  }
+  /** 快速便签:独立置顶小窗,不启动完整应用引导 */
+  quickNote: {
+    open: () => Promise<void>
+    /** all 为真时收起全部(主窗口收尾)。否则只收调用方那一张 */
+    hide: (all?: boolean) => Promise<void>
+    /** 还有没有一张便签正显示在桌面上 */
+    isOpen: () => Promise<boolean>
+    /** 正显示在桌面上的张数。隐藏的草稿不算 */
+    openCount: () => Promise<number>
+    /** 正显示在桌面上、并且已经落盘的笔记 id。变化时走 quickNote:desktop */
+    openIds: () => Promise<string[]>
+    /** 把便签目录里已有的一篇钉到桌面。已经开着则聚焦那一张 */
+    pin: (id: string) => Promise<QuickNotePinResult>
+    /** 从卡片墙取消钉住:关掉展示这一篇的小窗,文件保留 */
+    unpin: (id: string) => Promise<QuickNotePinResult>
+    /** 这张窗若是从列表钉上来的,返回要填进输入框的内容;否则 null */
+    pending: () => Promise<QuickNotePinPayload | null>
+    /** 第一行是标题,其余是正文;目录由设置决定。成功后窗口不收起 */
+    save: (input: QuickNoteSaveInput) => Promise<QuickNoteSaveResult>
+    /** 只改调用方那一张窗的不透明度。高频单向消息,发完即走 */
+    setChrome: (chrome: QuickNoteChrome) => void
+    /** 当前内容尺寸。没有传参是查询;传了就收起或展开这一张 */
+    frame: (input?: QuickNoteFrameInput) => Promise<QuickNoteFrameState>
+    /** 从边或角拖一段,返回拖完后的内容尺寸 */
+    resize: (input: QuickNoteResizeInput) => Promise<QuickNoteFrameState>
+    /** 按住标题条空白处拖动这一张窗。发完即走,不等回执 */
+    move: (input: QuickNoteMoveInput) => void
+    /** 指针进出这一张窗。收起条据此在静置半透明和设置透明度之间切换 */
+    hover: (hovered: boolean) => void
   }
   /** 笔记目录同步。秘密明文只在设置页点眼睛时取一次 */
   notesSync: {

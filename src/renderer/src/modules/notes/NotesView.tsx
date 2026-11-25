@@ -50,6 +50,7 @@ import { useNoteRefPickerStore } from '../../state/note-ref-picker-store'
 import { useLightboxStore } from '../../state/lightbox-store'
 import { DiagramDialog, type DiagramDialogTarget } from './DiagramDialog'
 import { EmbedDialog } from './EmbedDialog'
+import { MathBlock } from './MathBlock'
 import { MermaidBlock } from './MermaidBlock'
 import { NoteEditor, type NoteEditorHandle } from './NoteEditor'
 import { Skeleton } from '../../components/ui/Skeleton'
@@ -65,6 +66,7 @@ import { locatorOf, type BlockLocator } from '../../lib/block-move'
 import { NoteRefChips } from './NoteRefChips'
 import { NoteRefPicker } from './NoteRefPicker'
 import { NotesRail } from './NotesRail'
+import { StickyWall } from './StickyWall'
 import { NoteToolbar } from './NoteToolbar'
 import { NotesFooter } from './NotesFooter'
 import { FileView } from './FileView'
@@ -106,6 +108,10 @@ export function NotesView(): React.JSX.Element {
   // 表格边框的全局默认(单表可覆盖)。订阅整份 settings 而不是两个字段 ——
   // 两次 `useSettingsStore` 选择器在语言/主题切换时会各跑一遍,不划算
   const settings = useSettingsStore((s) => s.settings)
+  const selectedFolder = useNotesStore((s) => s.selectedFolder)
+  const stickyDir = (settings?.quickNoteDir ?? '便签').trim()
+  // 点便签目录时主区是卡片墙。编辑器先让出来，这一页不改正文
+  const showStickyWall = selectedFolder === stickyDir && draft === null
 
   const editorRef = useRef<NoteEditorHandle | null>(null)
   const previewRef = useRef<HTMLDivElement | null>(null)
@@ -392,6 +398,12 @@ export function NotesView(): React.JSX.Element {
     []
   )
 
+  // 公式走回调注入:markdown.tsx 不知道 katex 的存在,HTML 注入关在 MathBlock 里。
+  const renderMath = useCallback(
+    (tex: string, display: boolean): ReactNode => <MathBlock tex={tex} display={display} />,
+    []
+  )
+
   // 提示块默认标题走 i18n。做成 useCallback 是因为它是 NotePreview 的 memo 依赖 ——
   // 每次新建函数会让整篇重新解析。
   const calloutLabel = useCallback((kind: CalloutKind): string => t(`notes.callout.${kind}`), [t])
@@ -636,6 +648,21 @@ export function NotesView(): React.JSX.Element {
       <div id="view-notes" className="notes-view">
         {!railCollapsed && <NotesRail />}
         <FileView />
+      </div>
+    )
+  }
+
+  if (showStickyWall) {
+    return (
+      <div id="view-notes" className="notes-view">
+        {!railCollapsed && <NotesRail />}
+        <div className="notes-main notes-main-empty">
+          <div className="notes-empty-body sticky-wall-host">
+            <StickyWall dir={stickyDir} />
+          </div>
+          <NotesFooter />
+        </div>
+        <NoteRefPicker />
       </div>
     )
   }
@@ -991,6 +1018,7 @@ export function NotesView(): React.JSX.Element {
                   resolveImage={resolvePreviewSrc}
                   onToggleTask={onToggleTask}
                   renderDiagram={renderDiagram}
+                  renderMath={renderMath}
                   calloutLabel={calloutLabel}
                   resolveEmbed={resolvePreviewSrc}
                   onResizeMedia={onResizeMedia}
@@ -1151,6 +1179,7 @@ function NotePreview({
   resolveImage,
   onToggleTask,
   renderDiagram,
+  renderMath,
   calloutLabel,
   resolveEmbed,
   onResizeMedia,
@@ -1167,6 +1196,7 @@ function NotePreview({
   resolveImage: (src: string) => string | null
   onToggleTask: (line: number, next: boolean) => void
   renderDiagram: (b: DiagramBlock) => ReactNode
+  renderMath: (tex: string, display: boolean) => ReactNode
   calloutLabel: (kind: CalloutKind) => string
   resolveEmbed: (url: string) => string | null
   onResizeMedia: (target: MediaTarget, size: MediaSize) => void
@@ -1190,6 +1220,7 @@ function NotePreview({
         resolveImage,
         onToggleTask,
         renderDiagram,
+        renderMath,
         highlight: HIGHLIGHT,
         calloutLabel,
         resolveEmbed,
@@ -1211,6 +1242,7 @@ function NotePreview({
       resolveImage,
       onToggleTask,
       renderDiagram,
+      renderMath,
       calloutLabel,
       resolveEmbed,
       onResizeMedia,
@@ -1220,7 +1252,8 @@ function NotePreview({
       tableLabels,
       resolveWiki,
       onWikiClick,
-      wikiLabels
+      wikiLabels,
+      renderMath
     ]
   )
 
