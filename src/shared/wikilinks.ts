@@ -5,7 +5,7 @@
 // 同目录 → 短 id → 字典序兜底,避免同一篇库在不同机器上跳到不同笔记。
 
 import { maskInlineLiterals } from './inline-scan'
-import { baseNameOf, parentOf, type NoteMeta } from './notes'
+import { baseNameOf, parentOf, type NoteLink, type NoteMeta } from './notes'
 
 export const WIKILINK_MAX_TARGET = 200
 export const WIKILINK_MAX_HEADING = 128
@@ -77,6 +77,54 @@ export function scanWikilinksInLine(line: string): Array<{ from: number; to: num
     const link = parseWikilink(text.slice(open, text.length - 2), embed)
     if (link !== null) out.push({ from: m.index, to: m.index + m[0].length, link })
     if (out.length >= WIKILINK_MAX_PER_LINE) break
+  }
+  return out
+}
+
+/** 一篇笔记里最多收录这么多条出站链接,防病态输入与列表负载膨胀 */
+export const NOTE_LINK_MAX = 50
+/** 来源列表里一行摘要的上限 */
+export const NOTE_LINK_SNIPPET_MAX = 120
+
+/** 摘要:整行去首尾空白、折叠连续空白,再截断 */
+function snippetOf(line: string): string {
+  const text = line.trim().replace(/\s+/g, ' ')
+  const chars = Array.from(text)
+  return chars.length > NOTE_LINK_SNIPPET_MAX ? chars.slice(0, NOTE_LINK_SNIPPET_MAX).join('') : text
+}
+
+/**
+ * 扫一遍正文,抽出出站 `[[wikilink]]`(去重、限量)。
+ *
+ * 用途是反向链接的反查:主进程解析笔记时顺手把它放进 `NoteMeta.links`,
+ * 渲染层就不必为了「谁链接到我」再去读全库正文。
+ *
+ * 跳过围栏代码块里的整行 —— `scanWikilinksInLine` 只屏蔽行内代码,管不了整段;
+ * 同一篇里按 target 忽略大小写去重,摘要保留首次出现的那一行。
+ */
+export function extractNoteLinks(body: string): NoteLink[] {
+  if (!body.includes('[[')) return []
+  const out: NoteLink[] = []
+  const seen = new Set<string>()
+  // 围栏:记住开栏的符号与长度,只有同符号且不短于开栏的一行才能关上
+  let fence: { char: string; len: number } | null = null
+  for (const line of body.split('\n')) {
+    const opened = /^\s{0,3}(`{3,}|~{3,})/.exec(line)
+    if (opened !== null) {
+      const run = opened[1]!
+      const char = run[0]!
+      if (fence === null) fence = { char, len: run.length }
+      else if (char === fence.char && run.length >= fence.len) fence = null
+      continue
+    }
+    if (fence !== null || !line.includes('[[')) continue
+    for (const hit of scanWikilinksInLine(line)) {
+      const key = hit.link.target.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push({ target: hit.link.target, snippet: snippetOf(line) })
+      if (out.length >= NOTE_LINK_MAX) return out
+    }
   }
   return out
 }

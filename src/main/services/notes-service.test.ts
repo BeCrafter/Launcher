@@ -59,6 +59,25 @@ describe('create / list / read', () => {
     expect(got?.revision).toBe(note.revision)
   })
 
+  it('列表 meta 带上出站 wikilink,保存后跟着更新', async () => {
+    const svc = makeService()
+    await svc.create({ title: '中心', body: '# 中心' })
+    const source = await svc.create({
+      title: '来源',
+      body: ['见 [[中心]]', '', '```', '[[围栏里的不算]]', '```'].join('\n')
+    })
+
+    const byTitle = async (title: string) =>
+      (await svc.list()).notes.find((note) => note.title === title)
+    // 没有链接的笔记不写 links 字段,列表负载不为空数组买单
+    expect((await byTitle('中心'))?.links).toBeUndefined()
+    expect((await byTitle('来源'))?.links).toEqual([{ target: '中心', snippet: '见 [[中心]]' }])
+
+    const current = await svc.read(source.id)
+    await svc.save({ id: source.id, body: '不再链接', expectedRevision: current!.revision })
+    expect((await byTitle('来源'))?.links).toBeUndefined()
+  })
+
   it('中文标题得到中文文件名,空白原样保留', async () => {
     const svc = makeService()
     const note = await svc.create({ title: '为什么 nginx 起不来' })

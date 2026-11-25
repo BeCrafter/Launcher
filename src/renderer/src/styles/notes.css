@@ -2952,6 +2952,75 @@ body.cm-block-dragging {
   color: var(--text);
 }
 
+/* 文末「链接到这篇」。放在 .notes-preview 里、正文 body 之外:
+   折叠与大纲只操作正文 DOM,这块是附属信息,不该被当成正文的一部分。 */
+.note-backlinks {
+  margin-top: 32px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.note-backlinks-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--dim);
+}
+.note-backlinks-head b {
+  color: var(--accent2);
+  font-size: 11px;
+}
+.note-backlinks-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.note-backlink {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 6px 4px 2px;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.note-backlink:hover {
+  background: var(--hover);
+}
+.note-backlink-arr {
+  flex: none;
+  color: var(--accent2);
+  font-size: 11px;
+}
+.note-backlink-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.note-backlink-snippet {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--dim);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* 预览里的代码块:全局 .md-code 是给 AI 消息那种窄栏用的(10.5px / break-all / 220px 上限),
    笔记正文是整幅宽度,照搬会显得又小又挤。这里按「长文里的代码」重新定一档。 */
 .notes-preview-body .md-code {

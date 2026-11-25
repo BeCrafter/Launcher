@@ -77,6 +77,7 @@ import {
   type NotesListPayload
 } from '../../shared/notes'
 import { decodeTextBytes, encodeTextBytes, normalizeEol } from '../../shared/text-file'
+import { extractNoteLinks } from '../../shared/wikilinks'
 import { resolveContainedFile } from '../domains/note-file'
 import { importPathsIntoNotes, resolveNoteFile as resolveFileInNotes } from './note-import'
 import {
@@ -452,6 +453,8 @@ export function createNotesService(opts: {
     const split = splitFrontmatter(text)
     const { fields, issues, refsUnparsed } = readFrontmatter(split)
     const body = bodyText(split)
+    // 出站链接顺手抽出来,供渲染层反查「链接到这篇」。只存限量快照,没有链接就不写字段。
+    const links = extractNoteLinks(body)
     return {
       split,
       body,
@@ -482,6 +485,7 @@ export function createNotesService(opts: {
         ...(fields.stickyTheme !== undefined ? { stickyTheme: fields.stickyTheme } : {}),
         ...(fields.stickyShade !== undefined ? { stickyShade: fields.stickyShade } : {}),
         excerpt: excerptOf(body),
+        ...(links.length > 0 ? { links } : {}),
         mtimeMs,
         size,
         frontmatterIssues: issues,

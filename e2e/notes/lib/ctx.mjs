@@ -211,6 +211,26 @@ export class NoteE2EContext {
     await sleep(120)
   }
 
+  /**
+   * 整篇替换**当前打开**的笔记正文。与 reset 的区别:不回到主笔记、不重置视图模式与预览滚动。
+   * 用于「打开另一篇 → 编辑 → 保存 → 切回来验证」的用例。
+   */
+  async replaceBody(body) {
+    const text = body.endsWith('\n') ? body : `${body}\n`
+    const okDispatch = await this.cdp.eval(`(() => {
+      const v = ${VIEW}
+      if (v === null) return false
+      v.dispatch({
+        changes: { from: 0, to: v.state.doc.length, insert: ${JSON.stringify(text)} },
+        selection: { anchor: 0 }
+      })
+      v.focus()
+      return true
+    })()`)
+    if (okDispatch !== true) throw new Error('编辑器尚未挂载,无法替换正文')
+    await this.waitForNode(async () => (await this.body()) === text, '正文替换成功')
+  }
+
   async focus() {
     await this.cdp.eval(`(() => { const v = ${VIEW}; if (v === null) return false; v.focus(); return true })()`)
   }

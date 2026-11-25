@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import type { NoteMeta } from './notes'
 import {
   buildWikiIndex,
+  extractNoteLinks,
+  NOTE_LINK_MAX,
+  NOTE_LINK_SNIPPET_MAX,
   parseWikilink,
   resolveWikiTarget,
   scanWikilinksInLine
@@ -124,5 +127,57 @@ describe('resolveWikiTarget', () => {
 
   it('找不到返回 null', () => {
     expect(resolveWikiTarget(index, 'Missing', '')).toBeNull()
+  })
+})
+
+describe('extractNoteLinks', () => {
+  it('没有链接的正文直接返回空', () => {
+    expect(extractNoteLinks('# 标题\n\n普通正文。')).toEqual([])
+    expect(extractNoteLinks('[[]] 不是链接')).toEqual([])
+  })
+
+  it('抽出目标与包含链接的那一行摘要', () => {
+    const body = '# 甲\n\n见 [[乙]] 与 [[丙|别名]]。\n'
+    expect(extractNoteLinks(body)).toEqual([
+      { target: '乙', snippet: '见 [[乙]] 与 [[丙|别名]]。' },
+      { target: '丙', snippet: '见 [[乙]] 与 [[丙|别名]]。' }
+    ])
+  })
+
+  it('#标题 只取笔记部分', () => {
+    expect(extractNoteLinks('跳去看 [[乙#小节]]')).toEqual([
+      { target: '乙', snippet: '跳去看 [[乙#小节]]' }
+    ])
+  })
+
+  it('围栏代码块里的不算', () => {
+    const body = ['```md', '[[乙]]', '```', '', '~~~', '[[丙]]', '~~~~', '', '[[丁]]'].join('\n')
+    expect(extractNoteLinks(body).map((link) => link.target)).toEqual(['丁'])
+  })
+
+  it('行内代码与转义里的不算', () => {
+    expect(extractNoteLinks('`[[乙]]` 和 \\[[丙]]')).toEqual([])
+  })
+
+  it('嵌入也算一条出站链接', () => {
+    expect(extractNoteLinks('![[乙]]').map((link) => link.target)).toEqual(['乙'])
+  })
+
+  it('同一目标忽略大小写去重,保留第一次的摘要', () => {
+    expect(extractNoteLinks('[[Note]]\n\n再说一次 [[note|别名]]')).toEqual([
+      { target: 'Note', snippet: '[[Note]]' }
+    ])
+  })
+
+  it('摘要折叠空白并限长', () => {
+    const long = `前面   ${'甲'.repeat(NOTE_LINK_SNIPPET_MAX)} [[乙]]`
+    const [link] = extractNoteLinks(long)
+    expect(link?.snippet).not.toContain('  ')
+    expect(Array.from(link.snippet)).toHaveLength(NOTE_LINK_SNIPPET_MAX)
+  })
+
+  it('最多收录 NOTE_LINK_MAX 条', () => {
+    const body = Array.from({ length: NOTE_LINK_MAX + 10 }, (_, i) => `[[笔记${i}]]`).join('\n')
+    expect(extractNoteLinks(body)).toHaveLength(NOTE_LINK_MAX)
   })
 })

@@ -56,6 +56,8 @@ import { NoteEditor, type NoteEditorHandle } from './NoteEditor'
 import { Skeleton } from '../../components/ui/Skeleton'
 import type { WikiTarget } from './note-completions'
 import { NoteBlockMenu, NoteInsertMenu, type InsertMenuMode } from './NoteBlockMenus'
+import { NoteBacklinks } from './NoteBacklinks'
+import { collectBacklinks } from '../../lib/note-backlinks'
 import { NoteMovePicker } from './NoteMovePicker'
 import { NoteFindBar } from './NoteFindBar'
 import { parseMarkdownBlocks, type MarkdownBlock } from '../../lib/markdown-blocks'
@@ -431,6 +433,16 @@ export function NotesView(): React.JSX.Element {
     [t]
   )
 
+  // 反向链接:只按列表里的出站链接快照反查,不读正文。依赖只到 draft.id,
+  // 正文每敲一个字都重算一遍没有意义。
+  const backlinks = useMemo(
+    () =>
+      draft === null
+        ? { total: 0, sources: [] }
+        : collectBacklinks(notes, draft.id),
+    [notes, draft?.id]
+  )
+
   /** 点 `[[笔记#标题]]` 后要滚到哪;等目标笔记的预览提交后再消费 */
   const pendingAnchor = useRef<{ id: string; slug: string } | null>(null)
   const [anchorTick, setAnchorTick] = useState(0)
@@ -462,6 +474,11 @@ export function NotesView(): React.JSX.Element {
     },
     [t]
   )
+
+  // 打开来源笔记:store.open 自带「先保存当前这篇再切换」,这里不重复
+  const openBacklink = useCallback((id: string) => {
+    void useNotesStore.getState().open(id)
+  }, [])
 
   // 目标笔记渲染完成后滚动到标题。按 id 找,不用 textContent 重算 ——
   // 标题里带行内标记时,源码与渲染文本的 slug 会不一致。
@@ -1031,6 +1048,7 @@ export function NotesView(): React.JSX.Element {
                   onWikiClick={onWikiClick}
                   wikiLabels={wikiLabels}
                 />
+                <NoteBacklinks listing={backlinks} onOpen={openBacklink} />
               </div>
               <PreviewOutlineRail
                 key={draft.id}

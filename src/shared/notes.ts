@@ -197,6 +197,20 @@ export interface NoteRef {
 
 // ── 领域模型 ──
 
+/**
+ * 正文里的一条出站 `[[wikilink]]`。
+ *
+ * 存的是**扫库时的快照**,不是持久引用:目标按标题/路径在打开时重新解析
+ * (见 shared/wikilinks 的 resolveWikiTarget),所以改名/移动后链接自动失效或改指向,
+ * 这里只负责回答「这篇笔记链接过谁」,供反向链接反查。
+ */
+export interface NoteLink {
+  /** `[[` 与 `]]` 之间去掉 `#标题`/`|别名` 后的原文 */
+  target: string
+  /** 包含这条链接的那一行(空白折叠、截断),用于来源列表里的一行摘要 */
+  snippet: string
+}
+
 /** 列表项:不含正文(正文只在 read 时取,列表不该拖着全部内容) */
 export interface NoteMeta {
   /** = 文件名去扩展名;不往 frontmatter 里塞 id 字段 */
@@ -212,6 +226,11 @@ export interface NoteMeta {
   /** 这篇便签自己的深浅。没有 = 跟着共用默认 */
   stickyShade?: string
   excerpt: string
+  /**
+   * 正文里的出站 wikilink(去重、限量)。没有链接时**不写这个字段** ——
+   * 列表 payload 会带全部笔记,绝大多数笔记没有链接,空数组也占位置。
+   */
+  links?: NoteLink[]
   mtimeMs: number
   size: number
   /** frontmatter 里认得但形态无法解析的键(原样保留,写时跳过) */
