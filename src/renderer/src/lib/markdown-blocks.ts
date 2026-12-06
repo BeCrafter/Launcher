@@ -20,6 +20,8 @@ export type MarkdownBlockKind =
   | 'diagram'
   /** ```embed 围栏：是一个网页嵌入 */
   | 'embed'
+  /** `$$…$$` 或 ```math：是一块公式，不是段落也不是代码 */
+  | 'math'
   /** 整段就是一张图 / 一段视频 / 音频 / PDF */
   | 'media'
   /** `<div align="center">…</div>` 这类对齐包裹块(标签名不限) */
@@ -128,7 +130,16 @@ function consumeFence(
   const open = lines[start].slice(baseIndent)
   const info = open.slice(open.indexOf(fence.char) + fence.length).trim().toLowerCase()
   const lang = info.split(/\s+/)[0] ?? ''
-  const kind = lang === 'mermaid' ? 'diagram' : lang === 'embed' ? 'embed' : 'fence'
+  const kind =
+    lang === 'mermaid'
+      ? 'diagram'
+      : lang === 'embed'
+        ? 'embed'
+        : lang === 'table'
+          ? 'table'
+          : lang === 'math'
+            ? 'math'
+            : 'fence'
   return { kind, contentTo: i, to: withTrailingBlanks(lines, i, limit) }
 }
 
@@ -355,6 +366,32 @@ function emitItemRun(
   }
 }
 
+/** 单行写完的块级公式：`$$ tex $$`。空的 `$$` 不算，那是多行的开头或结尾 */
+function singleLineMath(line: string): boolean {
+  return /^\s*\$\$(.*\S)\$\$\s*$/.test(line)
+}
+
+/** 多行公式的开 / 闭行：整行只有 `$$` */
+function mathFenceLine(line: string): boolean {
+  return /^\s*\$\$\s*$/.test(line)
+}
+
+/**
+ * 块级公式。没闭合就返回 null，交给段落 —— 不能把后半篇算进公式里。
+ * 口径与预览的 `MATH_BLOCK_RE` 一致，否则手柄会落在「文本段落」上。
+ */
+function consumeMath(lines: string[], start: number, limit: number): ConsumedBlock | null {
+  if (singleLineMath(lines[start])) {
+    return { kind: 'math', contentTo: start + 1, to: withTrailingBlanks(lines, start + 1, limit) }
+  }
+  if (!mathFenceLine(lines[start])) return null
+  let i = start + 1
+  while (i < limit && !mathFenceLine(lines[i])) i += 1
+  if (i >= limit) return null
+  i += 1
+  return { kind: 'math', contentTo: i, to: withTrailingBlanks(lines, i, limit) }
+}
+
 function consumeTable(lines: string[], start: number, limit: number): ConsumedBlock {
   let i = start
   while (i < limit && tableRow(lines[i]) && !headingOf(lines[i])) i += 1
@@ -415,6 +452,8 @@ function consumeBlock(lines: string[], start: number, limit: number): ConsumedBl
   if (THEMATIC_BREAK_RE.test(lines[start])) {
     return { kind: 'thematicBreak', contentTo: start + 1, to: withTrailingBlanks(lines, start + 1, limit) }
   }
+  const math = consumeMath(lines, start, limit)
+  if (math !== null) return math
   // 整段只有一个媒体引用 → 它是「一张图 / 一段视频 / 音频 / PDF」，不是一段文字
   const media = mediaKindOfLine(lines[start])
   const paragraph = consumeParagraph(lines, start, limit)
@@ -566,6 +605,7 @@ export function isMarkdownBlockFoldable(block: MarkdownBlock): boolean {
     block.kind === 'fence' ||
     block.kind === 'diagram' ||
     block.kind === 'embed' ||
+    block.kind === 'math' ||
     block.kind === 'table' ||
     block.kind === 'align'
   )

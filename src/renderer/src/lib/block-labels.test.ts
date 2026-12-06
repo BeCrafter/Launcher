@@ -23,6 +23,7 @@ describe('blockTypeLabelKey', () => {
     expect(blockTypeLabelKey(block({ kind: 'heading', level: 3 }))).toBe('notes.blockMenu.type.heading')
     expect(blockTypeLabelKey(block({ kind: 'table' }))).toBe('notes.blockMenu.type.table')
     expect(blockTypeLabelKey(block({ kind: 'diagram' }))).toBe('notes.blockMenu.type.diagram')
+    expect(blockTypeLabelKey(block({ kind: 'math' }))).toBe('notes.blockMenu.type.math')
     expect(blockTypeLabelKey(block({ kind: 'fence' }))).toBe('notes.blockMenu.type.fence')
     expect(blockTypeLabelKey(block({ kind: 'callout', callout: 'note' }))).toBe('notes.blockMenu.type.callout')
   })

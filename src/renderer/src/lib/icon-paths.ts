@@ -1,5 +1,5 @@
 // ⚠ 本文件由 scripts/gen-icons.mjs 生成，不要手改 —— 改脚本里的名单后重跑。
-// 生成时间：2026-11-08，来源 lucide-static@1.57.0
+// 生成时间：2026-11-23，来源 lucide-static@1.57.0
 //
 // 图标来自 Lucide（https://lucide.dev），ISC 许可：
 //   Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of
@@ -132,6 +132,9 @@ export const ICON_SHAPES: Record<string, readonly IconShape[]> = {
     { tag: 'rect', attrs: {"width":"8","height":"8","x":"3","y":"3","rx":"2"} },
     { tag: 'path', attrs: {"d":"M7 11v4a2 2 0 0 0 2 2h4"} },
     { tag: 'rect', attrs: {"width":"8","height":"8","x":"13","y":"13","rx":"2"} }
+  ],
+  'sigma': [
+    { tag: 'path', attrs: {"d":"M18 7V5a1 1 0 0 0-1-1H6.5a.5.5 0 0 0-.4.8l4.5 6a2 2 0 0 1 0 2.4l-4.5 6a.5.5 0 0 0 .4.8H17a1 1 0 0 0 1-1v-2"} }
   ],
   'globe': [
     { tag: 'circle', attrs: {"cx":"12","cy":"12","r":"10"} },

@@ -19,7 +19,8 @@ const BLOCK_ICON: Record<string, IconName> = {
   thematicBreak: 'minus',
   // 围栏的两种特例：它们是图 / 网页嵌入，不是代码 —— 与工具栏那两个按钮同图标
   diagram: 'workflow',
-  embed: 'globe'
+  embed: 'globe',
+  math: 'sigma'
 }
 
 /** 媒体按类型分开：图 / 视频 / 音频 / PDF 各一张，别都当成图片。 */

@@ -1437,6 +1437,32 @@ export default [
   },
 
   {
+    id: 'markdown/math-block-kind',
+    area: 'markdown',
+    title: '块手柄把 $$ 和 math 围栏认成公式,不是段落也不是代码块',
+    tags: ['render', 'math', 'menu'],
+    fixture: ['# 公式块', '', '$$', 'E = mc^2', '$$', '', '```math', 'y^2', '```'].join('\n'),
+    async run(ctx) {
+      await ctx.openBlockMenu('E = mc^2')
+      eq(
+        await ctx.cdp.eval(`document.querySelector('.notes-block-menu')?.dataset.blockKind ?? ''`),
+        'math',
+        '$$ 块的菜单类型是公式'
+      )
+      await ctx.cdp.eval(`document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`)
+      await ctx.cdp.waitFor(`document.querySelector('.notes-block-menu') === null`, {
+        message: '关掉块菜单'
+      })
+      await ctx.openBlockMenu('y^2')
+      eq(
+        await ctx.cdp.eval(`document.querySelector('.notes-block-menu')?.dataset.blockKind ?? ''`),
+        'math',
+        'math 围栏的菜单类型是公式'
+      )
+    }
+  },
+
+  {
     id: 'markdown/math-code-stays-code',
     area: 'markdown',
     title: '代码里的 $ 不当公式:行内代码与代码块保持原样',
@@ -1493,6 +1519,28 @@ export default [
       eq(err.color, err.red, '错误态用 --red')
       eq(err.align, 'left', '错误态左对齐,不跟成功公式一起居中')
       eq(err.display, 'block', '块级错误态独占一行')
+    }
+  },
+
+  {
+    id: 'markdown/math-insert-from-toolbar',
+    area: 'markdown',
+    title: '新建时就能插公式:底栏按钮写入 $$ 块,预览渲染出来',
+    tags: ['render', 'math'],
+    fixture: '# 空公式\n',
+    async run(ctx) {
+      await ctx.cdp.eval(
+        `document.querySelector('.notes-toolbar button[aria-label="插入公式（$$…$$）"]')?.click()`
+      )
+      await ctx.cdp.waitFor(`document.body.textContent.includes('$$')`, {
+        message: '底栏按钮写入公式块'
+      })
+      // 光标落在两个 $$ 之间,直接键入公式
+      await ctx.typeText('a^2')
+      await ctx.cdp.waitFor(`document.querySelector('.notes-preview-body .katex') !== null`, {
+        timeout: 15_000,
+        message: '键入后预览渲染出公式'
+      })
     }
   }
 ]

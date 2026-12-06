@@ -495,6 +495,7 @@ export function NoteBlockMenu({
       className={'notes-block-menu' + (tableMenu ? ' notes-block-menu-table' : '')}
       style={menuStyle(anchor, tableMenu ? 312 : 250, tableMenu ? 760 : 520)}
       role="menu"
+      data-block-kind={block.kind}
     >
       <div className="notes-block-menu-head">
         <span className="notes-block-menu-type">
@@ -663,6 +664,14 @@ export function NoteBlockMenu({
         <Icon name="globe" />
         <span>{t('notes.blockMenu.embed')}</span>
       </button>
+      <button
+        type="button"
+        className="notes-block-menu-item"
+        onClick={() => action(() => handleRef.current?.insertBlockBefore(block.to, '$$\n\n$$', 3))}
+      >
+        <Icon name="sigma" />
+        <span>{t('notes.insert.math')}</span>
+      </button>
     </div>
   )
 }
@@ -730,6 +739,7 @@ export function NoteInsertMenu({
       text: tableSkeleton(3, 3, (i) => t('notes.table.col').replace('{N}', String(i)))
     },
     { id: 'image', icon: 'image', label: t('notes.fmt.image'), text: '![]()', caret: 3 },
+    { id: 'math', icon: 'sigma', label: t('notes.insert.math'), text: '$$\n\n$$', caret: 3 },
     { id: 'rule', icon: 'minus', label: t('notes.fmt.rule'), rule: true },
     {
       id: 'details',

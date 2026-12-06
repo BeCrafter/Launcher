@@ -15,5 +15,6 @@ describe('blockIconName · 列表项', () => {
   it('别的块不受影响', () => {
     expect(blockIconName({ kind: 'paragraph' })).toBe('pilcrow')
     expect(blockIconName({ kind: 'table' })).toBe('table')
+    expect(blockIconName({ kind: 'math' })).toBe('sigma')
   })
 })

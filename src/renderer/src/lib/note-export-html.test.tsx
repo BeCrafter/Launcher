@@ -80,6 +80,29 @@ describe('buildMarkdownHtml', () => {
     expect(out.indexOf('丙')).toBeGreaterThan(out.indexOf('</ul>'))
   })
 
+  it('公式导出成 MathML,不再保留 $$ 源码', async () => {
+    const out = await buildMarkdownHtml({
+      title: 't',
+      source: '行内 $a^2$ 与\n\n$$\nb^2\n$$\n'
+    })
+    expect(out).toContain('<math')
+    expect(out).toContain('md-math-inline')
+    expect(out).toContain('md-math-block')
+    expect(out).not.toContain('$$')
+    // 导出样式与预览同一套布局:块级居中可横滑,行内与正文中线对齐
+    expect(out).toContain('.md-export .md-math-block { margin: 1em 0; overflow-x: auto; text-align: center; }')
+    expect(out).toContain('.md-export .md-math-inline { display: inline-block; vertical-align: middle; }')
+  })
+
+  it('非法公式导出为转义后的原文', async () => {
+    const out = await buildMarkdownHtml({
+      title: 't',
+      source: '$$\n\\frac{\n$$\n'
+    })
+    expect(out).not.toContain('<math')
+    expect(out).toContain('\\frac{')
+  })
+
   it('本地图片内联成 data: URL', async () => {    stubAssets(async () => ({
       ok: true,
       data: new Uint8Array([1, 2, 3]),

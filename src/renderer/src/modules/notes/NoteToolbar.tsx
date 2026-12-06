@@ -62,7 +62,15 @@ const FORMATS: FormatAction[] = [
     live: { kind: 'details' }
   },
   { id: 'sub', icon: 'subscript', labelKey: 'notes.fmt.sub', groupStart: true, run: (h) => h.wrapSelection('~'), live: { kind: 'wrap', before: '~' } },
-  { id: 'sup', icon: 'superscript', labelKey: 'notes.fmt.sup', run: (h) => h.wrapSelection('^'), live: { kind: 'wrap', before: '^' } }
+  { id: 'sup', icon: 'superscript', labelKey: 'notes.fmt.sup', run: (h) => h.wrapSelection('^'), live: { kind: 'wrap', before: '^' } },
+  {
+    id: 'math',
+    icon: 'sigma',
+    labelKey: 'notes.fmt.math',
+    // 插到文末并与上文隔开:光标可能停在标题行,直接插会把 $$ 粘进行首。
+    // 实时档没有单独的公式命令,落到藏着的源码编辑器。
+    run: (h) => h.insertBlockBefore(Number.MAX_SAFE_INTEGER, '$$\n\n$$', 3)
+  }
 ]
 
 /**

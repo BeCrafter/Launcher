@@ -44,6 +44,7 @@ const ICONS = [
   'align-right',
   'table',
   'workflow',
+  'sigma',
   'globe',
   // 块类型徽标
   'pilcrow',

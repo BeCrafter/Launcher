@@ -11,6 +11,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { noteAssetMime } from '@shared/notes'
 import { renderMarkdown } from './markdown'
+import { renderMathMl } from './math-render'
 import { resolveNoteAssetSrc, resolvePreviewSrc } from './note-asset'
 
 /** 单张附件内联上限 */
@@ -194,6 +195,9 @@ body {
   white-space: pre-wrap; word-break: break-word; background: transparent;
   font-size: .92em; line-height: 1.55;
 }
+.md-export .md-math-block { margin: 1em 0; overflow-x: auto; text-align: center; }
+.md-export .md-math-inline { display: inline-block; vertical-align: middle; }
+.md-export .md-math-literal { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 @page { margin: 16mm; }
 @media print {
   body { padding: 0; font-size: 12pt; }
@@ -227,15 +231,53 @@ function documentShell(title: string, bodyHtml: string): string {
  * Markdown 正文 → 独立 HTML。两遍渲染:第一遍收集本地图片,读成 data URL 后第二遍替换。
  * 笔记正文有 1 MiB 上限,两遍渲染的成本可以忽略。
  */
+/**
+ * 公式 → MathML。
+ *
+ * 导出没有 DOMPurify,所以不把 katex 的字符串交给 React:渲染器回调只返回一个
+ * 占位文本节点,`renderToStaticMarkup` 之后按编号换成 MathML。
+ * 只放行 katex 的 `<math>` 片段 —— 别的标记一律当普通文本转义。
+ * MathML 不依赖 KaTeX 的字体与 CSS,独立打开也能看;非法公式退回转义后的原文。
+ */
+/** 占位文本。导出里不会出现的私用字符,按出现顺序回填 MathML */
+const MATH_SLOT = 'MATH'
+const KATEX_MATH_RE = /^<span class="katex"><math xmlns="http:\/\/www\.w3\.org\/1998\/Math\/MathML"[\s\S]*<\/math><\/span>$/
+
+async function mathSlots(source: string): Promise<string[]> {
+  const slots: { tex: string; display: boolean }[] = []
+  renderToStaticMarkup(
+    <>
+      {renderMarkdown(source, 'math', {
+        extended: true,
+        renderMath: (tex, display) => {
+          slots.push({ tex, display })
+          return MATH_SLOT
+        }
+      })}
+    </>
+  )
+  return Promise.all(
+    slots.map(async ({ tex, display }) => {
+      const ml = await renderMathMl(tex, display)
+      const fallback = escapeHtml(display ? `$$${tex}$$` : `$${tex}$`)
+      if (ml === null || !KATEX_MATH_RE.test(ml)) return fallback
+      const cls = display ? 'md-math-block' : 'md-math-inline'
+      return `<span class="${cls}">${ml}</span>`
+    })
+  )
+}
+
 export async function buildMarkdownHtml(opts: {
   title: string
   source: string
 }): Promise<string> {
-  const assets = await inlineLocalAssets(opts.source)
+  const [assets, slots] = await Promise.all([inlineLocalAssets(opts.source), mathSlots(opts.source)])
   const body = renderToStaticMarkup(
     <>
       {renderMarkdown(opts.source, 'export', {
         extended: true,
+        // 回调只放占位文本;真正的 MathML 在字符串阶段按出现顺序回填
+        renderMath: () => MATH_SLOT,
         resolveImage: (src) => {
           const rel = localAssetRel(src)
           if (rel !== null) {
@@ -248,7 +290,9 @@ export async function buildMarkdownHtml(opts: {
       })}
     </>
   )
-  return documentShell(opts.title, body)
+  const parts = body.split(MATH_SLOT)
+  const filled = parts.map((part, i) => part + (i < parts.length - 1 ? (slots[i] ?? '') : '')).join('')
+  return documentShell(opts.title, filled)
 }
 
 /** 纯文本 / 代码 / CSV → 独立 HTML(内容整体转义,保留换行) */

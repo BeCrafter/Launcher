@@ -344,6 +344,15 @@ describe('block flavours', () => {
     ])
   })
 
+  it('recognizes a math fence and a $$ block, and leaves an unclosed $$ as a paragraph', () => {
+    const text = '$$E = mc^2$$\n\n$$\na^2\n$$\n\n```math\nx^2\n```\n\n$$\n未闭合\n\n后面还有\n'
+    const blocks = parseMarkdownBlocks(text)
+    expect(blocks.map((b) => b.kind)).toEqual(['math', 'math', 'math', 'paragraph', 'paragraph'])
+    expect(isMarkdownBlockFoldable(blocks[0])).toBe(false)
+    expect(isMarkdownBlockFoldable(blocks[1])).toBe(true)
+    expect(text.split('\n')[blocks[4].from]).toBe('后面还有')
+  })
+
   it('makes a whole-line media reference its own kind, by extension', () => {
     const text = [
       '![](assets/a.png)',

@@ -55,15 +55,16 @@ export default [
   {
     id: 'block-ui/menu-items',
     area: 'block-ui',
-    title: '点击手柄:块菜单打开,包含移动到…等 8 个行操作',
+    // 2026-11:块菜单在图表后面加了「公式」,行操作从 8 个变成 9 个。
+    title: '点击手柄:块菜单打开,包含移动到…等 9 个行操作',
     tags: ['menu', 'smoke'],
     fixture: BASIC,
     async run(ctx, t) {
       const items = await ctx.openBlockMenu('第一节第一段。')
-      eq(items.length, 8, '块菜单有 8 个行操作')
+      eq(items.length, 9, '块菜单有 9 个行操作')
       eq(
         items.map((item) => item.danger),
-        [false, false, false, false, false, true, false, false],
+        [false, false, false, false, false, true, false, false, false],
         '只有「删除」是危险样式'
       )
       // 关闭:点菜单外
@@ -344,6 +345,25 @@ export default [
       })
       includes(await ctx.body(), '```embed assets/report.html', '插入 embed 围栏')
       includes(await ctx.body(), '```\n## 一小节 甲一', '嵌入块独立成块,没有粘住下一个标题')
+    }
+  },
+
+  {
+    id: 'block-ui/menu-insert-math',
+    area: 'block-ui',
+    title: '块菜单「公式」:在下一块之前插入独立的 $$ 块',
+    tags: ['menu', 'math'],
+    fixture: BASIC,
+    async run(ctx) {
+      await ctx.openBlockMenu('第一节第二段。')
+      // 2026-11:公式排在图表、嵌入之后,是第 9 个行操作(下标 8)
+      await ctx.clickBlockMenuItem(8)
+      await ctx.cdp.waitFor(`document.body.textContent.includes('$$')`, {
+        message: '正文写入公式块'
+      })
+      const body = await ctx.body()
+      includes(body, '$$\n\n$$', '插入的是空公式块,光标留在中间')
+      includes(body, '$$\n## 一小节 甲一', '公式块独立成块,没有粘住下一个标题')
     }
   }
 ]
