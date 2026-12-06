@@ -13,6 +13,7 @@ import { createApplierRegistry } from './settings/appliers'
 import { launchdWatchDirs } from './services/dir-watcher'
 import { createAgentLogRotation } from './services/agent-log-rotation'
 import { createAgentRuntimeWatch, type AgentRuntimeWatch } from './services/agent-runtime'
+import { resolveLogoDir } from './services/logo-dir'
 import { createQuickNoteWindow } from './services/quick-note-window'
 import { createShellRunner } from './services/shell-runner'
 import { createElevationExecutor } from './services/elevation'
@@ -145,11 +146,8 @@ function seedSampleAssets(notesDir: string): void {
 }
 
 function logoDir(): string {
-  // dev：项目根 resources/；打包后：extraResources 释放到 Contents/Resources/logo
-  const base = app.isPackaged
-    ? join(process.resourcesPath, 'logo')
-    : join(__dirname, '../../resources/logo')
-  return base
+  // 开发态图标在 resources/logo/rocketOrbit2。打包时 electron-builder 把该目录摊平到 Contents/Resources/logo
+  return resolveLogoDir(app.isPackaged, process.resourcesPath, __dirname)
 }
 
 // main → renderer 推送(applier 事件与 settings:changed 共用;renderer 侧经 preload 白名单订阅)
