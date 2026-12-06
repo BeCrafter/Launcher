@@ -77,6 +77,9 @@ import { NotesRail } from './NotesRail'
 import { StickyWall } from './StickyWall'
 import { NoteToolbar } from './NoteToolbar'
 import { NotesFooter } from './NotesFooter'
+import { NotesCalendar } from './NotesCalendar'
+import { DailyContextBar } from './DailyContextBar'
+import { DailyPendingView } from './DailyPendingView'
 import { LiveScopeProvider, liveLineAt, renderLiveSlot, type LiveBlock } from './LiveNote'
 import { MilkNote } from './MilkNote'
 import type { MilkdownHost } from './milkdown/host'
@@ -85,6 +88,8 @@ import { blankInsertLine, blankParagraphAt, LIVE_GAP, liveBlockAt, type LiveBloc
 import { caretOffsetAt } from '../../lib/live-caret'
 import { FileView } from './FileView'
 import { useActiveDocKind } from './doc-actions'
+import { dateOfNoteId } from '@shared/note-date'
+import { isDailyNote, resolveDailyDir } from '../../lib/note-template'
 
 /** 渲染器引用必须是稳定的:预览的 memo 依赖它,每次新建函数会让整篇重解析 */
 const HIGHLIGHT = highlightCodeNodes
@@ -143,6 +148,10 @@ export function NotesView(): React.JSX.Element {
   const conflict = useNotesStore((s) => s.conflict)
   const externalChanged = useNotesStore((s) => s.externalChanged)
   const viewMode = useNotesStore((s) => s.viewMode)
+  const dailyViewMode = useNotesStore((s) => s.dailyViewMode)
+  const setDailyViewMode = useNotesStore((s) => s.setDailyViewMode)
+  const calendarOpen = useNotesStore((s) => s.calendarOpen)
+  const pendingDay = useNotesStore((s) => s.pendingDay)
   const splitRatio = useNotesStore((s) => s.splitRatio)
   const setViewMode = useNotesStore((s) => s.setViewMode)
   const setSplitRatio = useNotesStore((s) => s.setSplitRatio)
@@ -160,6 +169,13 @@ export function NotesView(): React.JSX.Element {
   const stickyDir = (settings?.quickNoteDir ?? '便签').trim()
   // 点便签目录时主区是卡片墙。编辑器先让出来，这一页不改正文
   const showStickyWall = selectedFolder === stickyDir && draft === null
+  const dailyDir = resolveDailyDir(settings?.dailyNoteDir)
+  const dailyDate = draft === null ? null : dateOfNoteId(draft.id)
+  const isDaily = draft !== null && dailyDate !== null && isDailyNote(draft.id, dailyDir)
+  // 普通笔记走主干的实时 / 源码 / 分栏。日记没有分栏,实时同样是 Milkdown,另有只读预览。
+  const surface: 'live' | 'edit' | 'split' | 'preview' = isDaily ? dailyViewMode : viewMode
+  const isDailyRef = useRef(false)
+  isDailyRef.current = isDaily
 
   const editorRef = useRef<NoteEditorHandle | null>(null)
   // 实时档的编辑器。底栏用它发命令，源码档不读。换笔记时 MilkNote 会先交 null 再交新的。
@@ -209,9 +225,9 @@ export function NotesView(): React.JSX.Element {
   const pendingGapRef = useRef<number | null>(null)
   useEffect(() => {
     setLiveFrom(null)
-  }, [docSession, viewMode])
+  }, [docSession, surface])
   const found: LiveBlockSource | null =
-    viewMode === 'live' && liveFrom !== null && draft !== null ? liveBlockAt(draft.body, liveFrom) : null
+    surface === 'live' && liveFrom !== null && draft !== null ? liveBlockAt(draft.body, liveFrom) : null
   const liveBlock: LiveBlock | null =
     found === null ? null : { ...found, caret: liveCaretRef.current, point: livePointRef.current }
   liveBlockRef.current = liveBlock
@@ -366,7 +382,7 @@ export function NotesView(): React.JSX.Element {
   const previewOutline = useMemo(() => buildPreviewOutline(draft?.body ?? ''), [draft?.body])
   const liveFoldRef = useRef<LiveFold | null>(null)
   liveFoldRef.current =
-    viewMode === 'live'
+    surface === 'live'
       ? {
           headings: previewOutline.headings,
           folded: foldedKeys,
@@ -377,13 +393,20 @@ export function NotesView(): React.JSX.Element {
   const closeFind = useCallback(() => {
     setFindOpen(false)
     setFindReplace(false)
-    const mode = useNotesStore.getState().viewMode
+    const state = useNotesStore.getState()
+    const id = state.draft?.id ?? null
+    const settingsNow = useSettingsStore.getState().settings
+    const daily =
+      id !== null &&
+      dateOfNoteId(id) !== null &&
+      isDailyNote(id, resolveDailyDir(settingsNow?.dailyNoteDir))
+    const mode = daily ? state.dailyViewMode : state.viewMode
     if (mode === 'edit' || mode === 'split') {
       editorRef.current?.focus()
       return
     }
     // 实时档焦点回到排好版的正文，撤销才落在源码上。
-    // 纯预览没有可编辑的正文，不把焦点塞进藏起来的编辑器。
+    // 日记的纯预览没有可编辑的正文，不把焦点塞进藏起来的编辑器。
     if (mode === 'live') {
       const prose = document.querySelector('.notes-milk .ProseMirror')
       if (prose instanceof HTMLElement) prose.focus()
@@ -393,6 +416,12 @@ export function NotesView(): React.JSX.Element {
   const openFind = useCallback((withReplace: boolean) => {
     const state = useNotesStore.getState()
     if (state.draft === null) return
+    const settingsNow = useSettingsStore.getState().settings
+    const daily =
+      dateOfNoteId(state.draft.id) !== null &&
+      isDailyNote(state.draft.id, resolveDailyDir(settingsNow?.dailyNoteDir))
+    // 日记的纯预览藏着源码区,先回到实时档,查找才有落点。普通笔记不改当前档。
+    if (daily && state.dailyViewMode === 'preview') state.setDailyViewMode('live')
     setFindOpen(true)
     setFindReplace((current) => current || withReplace)
     setFindFocus((nonce) => nonce + 1)
@@ -403,12 +432,12 @@ export function NotesView(): React.JSX.Element {
   const findSurface = useMemo(
     () =>
       createFindSurface({
-        mode: viewMode,
+        mode: surface,
         handleRef: editorRef,
         root: () => {
           const pane = previewRef.current
           if (pane === null) return null
-          if (viewMode === 'live') {
+          if (surface === 'live') {
             const prose = pane.querySelector('.notes-milk .ProseMirror')
             return prose instanceof HTMLElement ? prose : null
           }
@@ -417,7 +446,7 @@ export function NotesView(): React.JSX.Element {
         },
         host: () => milkHost
       }),
-    [viewMode, milkHost]
+    [surface, milkHost]
   )
 
   // ⌘F 查找 / ⌘⌥F 展开替换 / Esc 关闭。块菜单、插入菜单、移动选择器、模态打开时
@@ -438,7 +467,7 @@ export function NotesView(): React.JSX.Element {
           undoTarget.isContentEditable &&
           undoTarget.closest('.notes-milk .ProseMirror') === null)
       if (
-        viewMode === 'live' &&
+        surface === 'live' &&
         (event.metaKey || event.ctrlKey) &&
         event.code === 'KeyZ' &&
         undoTarget?.closest('.cm-content') === null &&
@@ -464,7 +493,7 @@ export function NotesView(): React.JSX.Element {
       if (event.defaultPrevented || overlayOpen) return
       // 实时档的块移动走源码档同一条命令。Option 上下是相邻块，焦点留在预览里。
       if (
-        viewMode === 'live' &&
+        surface === 'live' &&
         event.altKey &&
         (event.code === 'ArrowUp' || event.code === 'ArrowDown')
       ) {
@@ -506,7 +535,7 @@ export function NotesView(): React.JSX.Element {
     }
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [closeFind, findOpen, hasDraft, openFind, viewMode])
+  }, [closeFind, findOpen, hasDraft, openFind, surface])
 
   // 换笔记就关掉「移动到…」—— 源定位器属于上一篇的正文
   useEffect(() => {
@@ -517,7 +546,7 @@ export function NotesView(): React.JSX.Element {
   // 但不改正文、不清空 CodeMirror history,所以 Cmd+Z 仍只对应用户编辑。
   useEffect(() => {
     editorRef.current?.resetFolds()
-  }, [draft?.id, viewMode])
+  }, [draft?.id, surface])
 
   const openBlockMenu = useCallback((block: MarkdownBlock, anchor: DOMRect, line: number) => {
     setInsertMenu(null)
@@ -586,6 +615,7 @@ export function NotesView(): React.JSX.Element {
      * 从实时切回分栏后这里仍记着旧模式,源码区一滚就直接 return,右栏不再跟着走。
      * 反过来,从分栏切到实时时旧回调仍以为自己在分栏,藏起来的源码区一滚就把右栏推回顶部。
      */
+    if (isDailyRef.current) return
     const { viewMode: mode, scrollSync: linked } = useNotesStore.getState()
     if (mode !== 'split') return
     if (!linked) return
@@ -624,6 +654,7 @@ export function NotesView(): React.JSX.Element {
     }
 
     // 与编辑侧同一条:模式在滚动发生时读。切回分栏后这边也认得当前视图。
+    if (isDailyRef.current) return
     const { viewMode: mode, scrollSync: linked } = useNotesStore.getState()
     if (mode !== 'split') return
     if (!linked) return
@@ -639,7 +670,7 @@ export function NotesView(): React.JSX.Element {
   useEffect(() => {
     anchorCache.current = { sig: '', anchors: [] }
     syncLock.current = { preview: -1, editor: -1 }
-  }, [draft?.id, viewMode, splitRatio])
+  }, [draft?.id, surface, splitRatio])
 
   // 换笔记:预览的滚动位置归零 —— 编辑器那边已经回到顶部,预览停在上一篇的位置会很怪。
   // 必须排在下面「正文变化后恢复预览滚动」之前:否则会先把上一篇的 top 恢复回来。
@@ -676,9 +707,10 @@ export function NotesView(): React.JSX.Element {
   // 放 layout effect 里是为了不闪:用户改一个字,预览不会先整段展开再收起。
   useLayoutEffect(() => {
     const pv = previewRef.current
-    if (pv === null || viewMode === 'edit') return
+    if (pv === null || surface === 'edit') return
     // 实时档的折叠按钮是编辑器自己的装饰。塞进标题 DOM 会被当成正文。
-    if (viewMode === 'live') return
+    // 日记的只读预览和分栏一样,折叠画在预览 DOM 上。
+    if (surface === 'live') return
     const body = previewFoldRoot(pv)
     if (body === null) return
     applyPreviewFoldDom(
@@ -688,13 +720,13 @@ export function NotesView(): React.JSX.Element {
       { fold: t('notes.outline.fold'), unfold: t('notes.outline.unfold') },
       toggleHeadingFold
     )
-  }, [draft?.id, draft?.body, viewMode, foldedKeys, previewOutline, toggleHeadingFold, t])
+  }, [draft?.id, draft?.body, surface, foldedKeys, previewOutline, toggleHeadingFold, t])
 
   // 折叠集合变了，文档没变。通知编辑器重算装饰，按钮和隐藏区间才跟着换。
   useLayoutEffect(() => {
-    if (viewMode !== 'live' || milkHost === null) return
+    if (surface !== 'live' || milkHost === null) return
     milkHost.touch()
-  }, [viewMode, milkHost, foldedKeys, previewOutline])
+  }, [surface, milkHost, foldedKeys, previewOutline])
 
   const renderDiagram = useCallback(
     (b: DiagramBlock): ReactNode => (
@@ -792,7 +824,7 @@ export function NotesView(): React.JSX.Element {
   // 标题里带行内标记时,源码与渲染文本的 slug 会不一致。
   useEffect(() => {
     const pending = pendingAnchor.current
-    if (pending === null || draft?.id !== pending.id || viewMode === 'edit') return
+    if (pending === null || draft?.id !== pending.id || surface === 'edit') return
     const pv = previewRef.current
     if (pv === null) return
     if (pending.slug === '') {
@@ -805,7 +837,7 @@ export function NotesView(): React.JSX.Element {
       pendingAnchor.current = null
     })
     return () => cancelAnimationFrame(raf)
-  }, [draft?.id, draft?.body, viewMode, anchorTick])
+  }, [draft?.id, draft?.body, surface, anchorTick])
 
   /**
    * 表格边框的全局默认,以 CSS 变量下发到预览区。
@@ -1015,6 +1047,25 @@ export function NotesView(): React.JSX.Element {
     )
   }
 
+  // 日历:主区整块月历。放在文件页之后、便签墙之前 ——
+  // 日历打开时即使还有草稿在后台收尾,也应该显示日历。
+  if (calendarOpen && activeDocKind === 'note') {
+    return (
+      <div id="view-notes" className="notes-view">
+        {!railCollapsed && <NotesRail />}
+        <div className="notes-main notes-main-empty">
+          <div className="notes-empty-body notes-calendar-host">
+            <NotesCalendar
+              railCollapsed={railCollapsed}
+              onToggleRail={() => setRailCollapsed(!railCollapsed)}
+            />
+          </div>
+          <NotesFooter />
+        </div>
+      </div>
+    )
+  }
+
   if (showStickyWall) {
     return (
       <div id="view-notes" className="notes-view">
@@ -1025,6 +1076,21 @@ export function NotesView(): React.JSX.Element {
           </div>
           <NotesFooter />
         </div>
+      </div>
+    )
+  }
+
+  // 待定的一天:相邻日没有日记文件。不要求 draft === null,
+  // 否则旧日记后台保存期间会闪回上一篇。
+  if (pendingDay !== null && activeDocKind === 'note') {
+    return (
+      <div id="view-notes" className="notes-view">
+        {!railCollapsed && <NotesRail />}
+        <DailyPendingView
+          date={pendingDay}
+          railCollapsed={railCollapsed}
+          onToggleRail={() => setRailCollapsed(!railCollapsed)}
+        />
       </div>
     )
   }
@@ -1161,6 +1227,32 @@ export function NotesView(): React.JSX.Element {
             点一下只换图标,按钮宽高不变。竖线之后是一枚关联按钮和标签,这一行放不下才换行。
             分栏和联动滚动在底栏。 */}
         <div className="notes-meta">
+          {isDaily ? (
+            <div className="notes-modes" role="group">
+              {(['live', 'edit', 'preview'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  data-mode={m}
+                  className={'notes-mode-btn' + (dailyViewMode === m ? ' active' : '')}
+                  title={t(`notes.mode.${m}`)}
+                  aria-label={t(`notes.mode.${m}`)}
+                  aria-pressed={dailyViewMode === m}
+                  onClick={() => setDailyViewMode(m)}
+                >
+                  <i
+                    className={
+                      m === 'live'
+                        ? 'fa-solid fa-bolt'
+                        : m === 'edit'
+                          ? 'fa-solid fa-pen'
+                          : 'fa-solid fa-eye'
+                    }
+                  />
+                </button>
+              ))}
+            </div>
+          ) : (
           <div className="notes-modes">
             <button
               type="button"
@@ -1172,6 +1264,7 @@ export function NotesView(): React.JSX.Element {
               <NoteViewSwitchGlyph to={viewMode === 'live' ? 'edit' : 'live'} />
             </button>
           </div>
+          )}
           <span className="notes-meta-sep" aria-hidden="true" />
           {(linkedCount > 0 || !linkReadonly) && (
             <button
@@ -1295,14 +1388,16 @@ export function NotesView(): React.JSX.Element {
           </div>
         )}
 
+        {isDaily && dailyDate !== null && <DailyContextBar date={dailyDate} />}
+
         <div className="notes-shell" ref={shellRef}>
           {/* 纯预览与实时档都不卸载编辑器:重建 CodeMirror 会丢滚动位置、撤销栈与选区。
               实时档的源码区藏起来,改动仍写回它,撤销栈才是同一份。 */}
           <div
             className="notes-pane notes-editor-pane"
             style={{
-              display: viewMode === 'live' ? 'none' : 'flex',
-              flex: viewMode === 'split' ? `${splitRatio} 1 0` : '1 1 0'
+              display: surface === 'live' || surface === 'preview' ? 'none' : 'flex',
+              flex: surface === 'split' ? `${splitRatio} 1 0` : '1 1 0'
             }}
           >
             <NoteEditor
@@ -1317,8 +1412,9 @@ export function NotesView(): React.JSX.Element {
               // 菜单开着时把块手柄钉在那一行（按钮与弹框一起消失，一起留下）
               pinnedLine={blockMenu?.line ?? null}
               wikiTargets={wikiTargets}
+              live={false}
             />
-            {findOpen && viewMode !== 'live' && (
+            {findOpen && (surface === 'edit' || surface === 'split') && (
               <NoteFindBar
                 surface={findSurface}
                 body={draft.body}
@@ -1330,7 +1426,7 @@ export function NotesView(): React.JSX.Element {
               />
             )}
           </div>
-          {viewMode === 'split' && (
+          {surface === 'split' && (
             <div
               className="notes-divider"
               role="separator"
@@ -1340,18 +1436,18 @@ export function NotesView(): React.JSX.Element {
               }}
             />
           )}
-          {viewMode !== 'edit' && (
+          {surface !== 'edit' && (
             <div
               className="notes-pane notes-preview-pane"
-              style={{ flex: viewMode === 'split' ? `${1 - splitRatio} 1 0` : '1 1 0' }}
+              style={{ flex: surface === 'split' ? `${1 - splitRatio} 1 0` : '1 1 0' }}
             >
               <div
                 className="notes-preview"
                 ref={previewRef}
                 onScroll={onPreviewScroll}
-                onClickCapture={viewMode === 'live' ? onLiveClick : undefined}
+                onClickCapture={surface === 'live' ? onLiveClick : undefined}
               >
-                {viewMode === 'live' ? (
+                {surface === 'live' ? (
                   <MilkNote
                     body={draft.body}
                     noteId={draft.id}
@@ -1422,7 +1518,7 @@ export function NotesView(): React.JSX.Element {
                 )}
                 <NoteBacklinks listing={backlinks} onOpen={openBacklink} />
               </div>
-              {findOpen && viewMode === 'live' && (
+              {findOpen && surface === 'live' && (
                 <NoteFindBar
                   surface={findSurface}
                   body={draft.body}
@@ -1455,13 +1551,17 @@ export function NotesView(): React.JSX.Element {
 
         {/* 实时、源码、分栏都能改字,底栏一直是排版工具条。
             通用底栏只留给空态和文件页。 */}
+        {surface === 'preview' ? (
+          <NotesFooter />
+        ) : (
         <NoteToolbar
           handleRef={editorRef}
           body={draft.body}
-          liveHost={viewMode === 'live' ? milkHost : null}
+          liveHost={surface === 'live' ? milkHost : null}
           onDiagram={() => openDiagramAt(null)}
           onEmbed={() => openEmbedAt(null)}
         />
+        )}
       {blockMenu !== null && (
         <NoteBlockMenu
           key={`${blockMenu.block.from}:${blockMenu.line}`}
@@ -1524,7 +1624,7 @@ export function NotesView(): React.JSX.Element {
         onInsert={(source) => {
           const at = insertLineRef.current
           // 实时档:底栏打开、没有指定行时插到编辑器当前光标/选区,和其余工具一致。
-          if (at === null && viewMode === 'live' && milkHost !== null) {
+          if (at === null && surface === 'live' && milkHost !== null) {
             milkHost.run({ kind: 'fence', lang: 'mermaid', body: source })
             return
           }
@@ -1583,7 +1683,7 @@ export function NotesView(): React.JSX.Element {
           }
           const body = height === null ? url : `${url}\nheight: ${height}`
           const at = insertLineRef.current
-          if (at === null && viewMode === 'live' && milkHost !== null) {
+          if (at === null && surface === 'live' && milkHost !== null) {
             milkHost.run({ kind: 'fence', lang: 'embed', body })
             return
           }

@@ -47,6 +47,7 @@ vi.mock('./files-store', () => ({
 }))
 
 import { useNotesStore } from './notes-store'
+import { todayDate } from '../lib/notes-calendar'
 
 /** files-store 被桩掉了,移动用例用这个对象模拟「当前打开的文件」。 */
 const filesState: { file: NoteFileTextDoc | null } = { file: null }
@@ -811,3 +812,128 @@ describe('notes-store:历史占位残片自愈', () => {
     expect(useNotesStore.getState().draft?.body).toBe('> [!TIP] 标题、==代码块==、图片')
   })
 })
+
+describe('notes-store:日记视图模式与待定的一天', () => {
+  it('日记默认实时;两个视图模式的 key 互不影响', () => {
+    expect(useNotesStore.getState().dailyViewMode).toBe('live')
+    const viewBefore = useNotesStore.getState().viewMode
+    const mem = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => mem.get(key) ?? null,
+      setItem: (key: string, value: string) => mem.set(key, value)
+    })
+    try {
+      useNotesStore.getState().setDailyViewMode('edit')
+      expect(mem.get('launcherNotesDailyViewMode')).toBe('edit')
+      expect(mem.has('launcherNotesViewMode')).toBe(false)
+      // 普通笔记的偏好完全不动。主干默认是实时,不假定旧的分栏默认值。
+      expect(useNotesStore.getState().viewMode).toBe(viewBefore)
+    } finally {
+      vi.unstubAllGlobals()
+      useNotesStore.getState().setDailyViewMode('live')
+    }
+  })
+
+  it('openPendingDay:清掉日历与目录选中,保留日期本身', () => {
+    useNotesStore.setState({
+      pendingDay: null,
+      calendarOpen: true,
+      calendarMonth: '2026-11',
+      calendarSelected: '2026-11-24',
+      selectedFolder: '工作',
+      currentId: null,
+      draft: null,
+      dirty: false,
+      saving: false
+    })
+    useNotesStore.getState().openPendingDay('2026-11-25')
+    const s = useNotesStore.getState()
+    expect(s.pendingDay).toBe('2026-11-25')
+    expect(s.calendarOpen).toBe(false)
+    expect(s.selectedFolder).toBe('')
+    // 日历自己记住的月/选中不被待定日改写
+    expect(s.calendarMonth).toBe('2026-11')
+    expect(s.calendarSelected).toBe('2026-11-24')
+  })
+
+  it('打开笔记(包括点回当前这篇)立即退出待定日', async () => {
+    useNotesStore.setState({ pendingDay: '2026-11-25', currentId: 'a', openingId: null })
+    await useNotesStore.getState().open('a')
+    expect(useNotesStore.getState().pendingDay).toBeNull()
+  })
+
+  it('进日历、点目录、关笔记都会清掉待定日', async () => {
+    useNotesStore.setState({ pendingDay: '2026-11-25' })
+    useNotesStore.getState().setSelectedFolder('工作')
+    expect(useNotesStore.getState().pendingDay).toBeNull()
+
+    useNotesStore.setState({ pendingDay: '2026-11-25', currentId: null, draft: null })
+    useNotesStore.getState().openCalendar()
+    expect(useNotesStore.getState().pendingDay).toBeNull()
+
+    useNotesStore.setState({ pendingDay: '2026-11-25', currentId: null, draft: null })
+    await useNotesStore.getState().close()
+    expect(useNotesStore.getState().pendingDay).toBeNull()
+
+    useNotesStore.setState({ pendingDay: '2026-11-25' })
+    useNotesStore.getState().clearPendingDay()
+    expect(useNotesStore.getState().pendingDay).toBeNull()
+  })
+
+  it('普通笔记也能选实时:写自己的 key,不影响日记的偏好', () => {
+    const mem = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => mem.get(key) ?? null,
+      setItem: (key: string, value: string) => mem.set(key, value)
+    })
+    try {
+      useNotesStore.setState({ dailyViewMode: 'edit' })
+      useNotesStore.getState().setViewMode('live')
+      expect(mem.get('launcherNotesViewMode')).toBe('live')
+      expect(mem.has('launcherNotesDailyViewMode')).toBe(false)
+      expect(useNotesStore.getState().dailyViewMode).toBe('edit')
+    } finally {
+      vi.unstubAllGlobals()
+      useNotesStore.setState({ dailyViewMode: 'live' })
+      useNotesStore.getState().setViewMode('split')
+    }
+  })
+
+  it('openCalendar:首次打开选中今天;同月保留上次选中;跨月清掉选中', () => {
+    const today = todayDate(new Date())
+    const month = today.slice(0, 7)
+    // 挑一个肯定不是今天的日子来验证「保留上次选中」
+    const otherDay = today.endsWith('-01') ? `${month}-02` : `${month}-01`
+
+    useNotesStore.setState({
+      calendarOpen: false,
+      calendarMonth: '',
+      calendarSelected: '',
+      currentId: null,
+      draft: null
+    })
+    useNotesStore.getState().openCalendar()
+    expect(useNotesStore.getState().calendarMonth).toBe(month)
+    expect(useNotesStore.getState().calendarSelected).toBe(today)
+
+    useNotesStore.setState({ calendarOpen: false, calendarSelected: otherDay })
+    useNotesStore.getState().openCalendar()
+    expect(useNotesStore.getState().calendarSelected).toBe(otherDay)
+
+    // 停在上个月:打开时月份与选中都保留,不跳回今天
+    useNotesStore.setState({
+      calendarOpen: false,
+      calendarMonth: '2000-01',
+      calendarSelected: '2000-01-15'
+    })
+    useNotesStore.getState().openCalendar()
+    expect(useNotesStore.getState().calendarMonth).toBe('2000-01')
+    expect(useNotesStore.getState().calendarSelected).toBe('2000-01-15')
+
+    // 月份不是今天所在月、也没有选中:不替用户选一天
+    useNotesStore.setState({ calendarOpen: false, calendarMonth: '2000-01', calendarSelected: '' })
+    useNotesStore.getState().openCalendar()
+    expect(useNotesStore.getState().calendarSelected).toBe('')
+  })
+})
+

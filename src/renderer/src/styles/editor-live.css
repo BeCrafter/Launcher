@@ -1,0 +1,240 @@
+/* 实时编辑（Markdown 行内排版）的共用样式。
+ *
+ * 服务两处：快速便签的小窗、日记的主编辑器。所有排版规则都必须在 `.md-live`
+ * 作用域内 —— 普通笔记的源码模式（编辑 / 分栏）仍是 13px 等宽、逐行等高的契约，
+ * 见 src/main/styles.contract.test.ts。
+ *
+ * 尺寸通过变量区分：便签用默认的小窗字号；主编辑器在 notes.css 里覆盖变量。
+ */
+
+.md-live {
+  --live-h1-size: 18px;
+  --live-h2-size: 16px;
+  --live-h3-size: 15px;
+  --live-code-block-size: 12px;
+  --live-code-block-line: 1.5;
+  --live-body-font: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', 'Noto Sans SC', sans-serif;
+}
+
+.md-live .qn-h1 { font-size: var(--live-h1-size); font-weight: 650; }
+.md-live .qn-h2 { font-size: var(--live-h2-size); font-weight: 650; }
+.md-live .qn-h3 { font-size: var(--live-h3-size); font-weight: 600; }
+.md-live .qn-h4,
+.md-live .qn-h5,
+.md-live .qn-h6 { font-weight: 600; }
+.md-live .qn-strong { font-weight: 650; }
+.md-live .qn-em { font-style: italic; }
+.md-live .qn-bi { font-weight: 650; font-style: italic; }
+.md-live .qn-strike { text-decoration: line-through; }
+.md-live .qn-hl { background: color-mix(in srgb, var(--accent2) 22%, transparent); border-radius: 3px; }
+.md-live .qn-code {
+  padding: 0 3px;
+  border-radius: 4px;
+  background: var(--surface3);
+  font-family: 'SF Mono', Menlo, monospace;
+  font-size: 0.92em;
+}
+.md-live .qn-link { color: var(--accent); text-decoration: underline; }
+.md-live .qn-quote { color: var(--muted); }
+/*
+ * 任务项复选框:不再用 ☐ / ☑ 字形 —— 字体不同、大小不齐,而且点不动。
+ * 原生 checkbox + accent-color,与预览里的任务框同一套外观;点击直接翻转源码。
+ */
+.md-live .qn-task-box {
+  width: 13px;
+  height: 13px;
+  margin: 0 7px 0 0;
+  vertical-align: -2px;
+  accent-color: var(--accent2);
+  cursor: pointer;
+}
+.md-live .qn-sub { font-size: 0.75em; vertical-align: sub; }
+.md-live .qn-sup { font-size: 0.75em; vertical-align: super; }
+.md-live .qn-wiki { color: var(--accent); }
+
+/* ── 行内图片 / 媒体 / 公式 ── */
+.md-live .qn-media {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: -2px;
+}
+.md-live img.qn-media { height: auto; border-radius: 4px; }
+.md-live video.qn-media,
+.md-live audio.qn-media { max-width: 100%; border-radius: 6px; }
+.md-live iframe.qn-media {
+  width: 320px;
+  max-width: 100%;
+  height: 200px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface2);
+}
+.md-live .qn-media-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface3);
+  color: var(--muted);
+  font-size: 0.85em;
+  cursor: pointer;
+}
+.md-live .qn-math { white-space: normal; }
+.md-live .qn-math-display { display: block; margin: 0.2em 0; }
+.md-live .qn-math-error { color: var(--red); font-family: ui-monospace, 'SF Mono', Menlo, monospace; }
+
+/* ── 整块预览:表格 / 引用 / 提示块 / 公式块 / 图表 / 网页嵌入 ──
+ * 这里只做「实时作用域里的尺寸约束」;表格、提示块、媒体等具体外观复用
+ * 笔记预览的 .md-* 样式(两个窗口都加载了 app-chrome.css / notes.css)。
+ */
+.md-live .qn-block {
+  display: block;
+  margin: 0.45em 0;
+  font-size: 15px;
+  line-height: 1.75;
+}
+.md-live .qn-block > .qn-md-body > :first-child { margin-top: 0; }
+.md-live .qn-block > .qn-md-body > :last-child { margin-bottom: 0; }
+.md-live .qn-block .md-h1 { font-size: var(--live-h1-size); }
+.md-live .qn-block .md-h2 { font-size: var(--live-h2-size); }
+.md-live .qn-block .md-h3 { font-size: var(--live-h3-size); }
+.md-live .qn-block .md-h { margin: 0.6em 0 0.25em; }
+.md-live .qn-block .md-hr { margin: 0.8em 0; }
+.md-live .qn-block .md-code { max-height: none; }
+.md-live .qn-block .md-img,
+.md-live .qn-block .md-media { max-width: 100%; height: auto; }
+.md-live .qn-block .md-mermaid-tools { display: none; }
+.md-live .qn-block .md-table-block { max-width: 100%; }
+.md-live .qn-block .md-embed { margin: 0.3em 0; }
+.md-live .qn-details-body > .qn-md-body { white-space: normal; }
+.md-live .qn-details-body .md-p { white-space: pre-wrap; }
+
+.md-live .qn-hr {
+  display: block;
+  height: 0;
+  margin: 0.7em 0;
+  border: none;
+  border-top: 1px solid var(--border2);
+}
+.md-live .qn-code-block {
+  position: relative;
+  display: block;
+  margin: 0.3em 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--surface3);
+  color: var(--text);
+  font-family: 'SF Mono', Menlo, monospace;
+  font-size: var(--live-code-block-size);
+  line-height: var(--live-code-block-line);
+  white-space: pre-wrap;
+}
+.md-live .qn-code-bar {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  opacity: 0.5;
+}
+.md-live .qn-code-block:hover .qn-code-bar,
+.md-live .qn-code-bar:focus-within {
+  opacity: 1;
+}
+.md-live .qn-code-lang {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--code-bar);
+  color: var(--dim);
+  font-family: 'SF Mono', Menlo, monospace;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: lowercase;
+}
+.md-live .qn-code-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: var(--code-bar);
+  color: var(--dim);
+  cursor: pointer;
+}
+.md-live .qn-code-copy:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.md-live .qn-code-copy.done {
+  color: var(--green);
+}
+.md-live .tk-comment { color: var(--syn-comment); font-style: italic; }
+.md-live .tk-keyword { color: var(--syn-keyword); }
+.md-live .tk-string { color: var(--syn-string); }
+.md-live .tk-number { color: var(--syn-number); }
+.md-live .tk-atom,
+.md-live .tk-regexp { color: var(--syn-atom); }
+.md-live .tk-escape { color: var(--syn-number); }
+.md-live .tk-constant { color: var(--syn-constant); }
+.md-live .tk-url,
+.md-live .tk-prop { color: var(--syn-prop); }
+.md-live .tk-attr,
+.md-live .tk-type { color: var(--syn-type); }
+.md-live .tk-tag { color: var(--syn-tag); }
+.md-live .tk-label { color: var(--syn-keyword); }
+.md-live .tk-op { color: var(--syn-op); }
+.md-live .tk-meta { color: var(--syn-meta); }
+.md-live .tk-fn { color: var(--syn-fn); }
+.md-live .tk-builtin { color: var(--syn-type); }
+.md-live .tk-name,
+.md-live .tk-local { color: var(--text); }
+.md-live .tk-invalid { color: var(--red); text-decoration: underline wavy var(--red); }
+
+.md-live .qn-details { display: block; margin: 0.2em 0; }
+.md-live .qn-summary {
+  cursor: pointer;
+  color: var(--text);
+}
+.md-live .qn-details-body {
+  margin: 0.15em 0 0.3em 1em;
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+
+/* ── 日记主编辑器 ──
+ *
+ * 非活动行用正文排版（比例字体、放大标题），活动行退回源码：等宽 13px / 1.6，
+ * 与 MD_THEME 完全一致。这样「正在改的那一行」永远看得见 Markdown 记号。
+ * 选择器带 `.note-editor-host.md-live` 是为了压过 CodeMirror 主题的 `.ͼN .cm-*`。
+ */
+.note-editor-host.md-live {
+  --live-h1-size: 22px;
+  --live-h2-size: 18px;
+  --live-h3-size: 16px;
+  --live-code-block-size: 13px;
+  --live-code-block-line: 1.6;
+}
+.note-editor-host.md-live .cm-content {
+  font-family: var(--live-body-font);
+}
+.note-editor-host.md-live .cm-line {
+  font-size: 15px;
+  line-height: 1.75;
+}
+.note-editor-host.md-live .cm-line.cm-activeLine {
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, 'Noto Sans SC', monospace;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+/* 便签小窗更窄更小:整块预览跟着小一号 */
+.quick-note-editor.md-live .qn-block {
+  font-size: 13.5px;
+  line-height: 1.65;
+}

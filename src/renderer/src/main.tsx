@@ -21,6 +21,7 @@ import 'katex/dist/katex.min.css'
 // padding / margin，所以把 Crepe 放前面，notes.css 覆盖它。
 import '@milkdown/crepe/theme/common/style.css'
 import './styles/notes.css'
+import './styles/editor-live.css'
 import App from './App'
 import { AppErrorBoundary } from './boot/ErrorBoundary'
 

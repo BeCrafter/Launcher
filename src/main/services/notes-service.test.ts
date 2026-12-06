@@ -59,6 +59,40 @@ describe('create / list / read', () => {
     expect(got?.revision).toBe(note.revision)
   })
 
+  it('列表 meta 带只读 date 与任务统计;保存不会改写 date', async () => {
+    const svc = makeService()
+    writeFileSync(
+      join(svc.dir(), '行程.md'),
+      [
+        '---',
+        'title: 行程',
+        'date: 2026-11-24',
+        'custom: keep',
+        '---',
+        '- [x] 订票',
+        '- [ ] 打包',
+        '```',
+        '- [ ] 围栏里的不算',
+        '```'
+      ].join('\n')
+    )
+    await svc.create({ title: '无任务', body: '只有正文' })
+
+    const list = await svc.list()
+    const trip = list.notes.find((note) => note.id === '行程')
+    expect(trip?.date).toBe('2026-11-24')
+    expect(trip?.tasks).toEqual({ done: 1, total: 2 })
+    // 没有任务时不写这个字段
+    expect(list.notes.find((note) => note.id === '无任务')?.tasks).toBeUndefined()
+
+    const current = await svc.read('行程')
+    await svc.save({ id: '行程', body: '改过的正文', expectedRevision: current!.revision })
+    const text = read(svc.dir(), '行程.md')
+    expect(text).toContain('date: 2026-11-24')
+    expect(text).toContain('custom: keep')
+    expect((await svc.list()).notes.find((note) => note.id === '行程')?.date).toBe('2026-11-24')
+  })
+
   it('列表 meta 带上出站 wikilink,保存后跟着更新', async () => {
     const svc = makeService()
     await svc.create({ title: '中心', body: '# 中心' })

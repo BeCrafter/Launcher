@@ -86,4 +86,28 @@ describe('createSettingsStore', () => {
     store.save({ theme: 'light' })
     expect(cb).toHaveBeenCalledTimes(1)
   })
+
+  it('旧配置写死的日记模板 `模板/日记` 加载时迁移成「不使用模板」', () => {
+    writeFileSync(file, JSON.stringify({ dailyNoteTemplate: '模板/日记' }), 'utf8')
+    const store = createSettingsStore(file)
+    expect(store.get().dailyNoteTemplate).toBe('')
+  })
+
+  it('迁移只在加载时做:之后显式保存 `模板/日记` 能保留', () => {
+    writeFileSync(file, JSON.stringify({ dailyNoteTemplate: '模板/日记' }), 'utf8')
+    const store = createSettingsStore(file)
+    const saved = store.save({ dailyNoteTemplate: '模板/日记' })
+    expect(saved.dailyNoteTemplate).toBe('模板/日记')
+    // 重新起一个 store(从盘上再读)也保留:盘上已带当前 settingsVersion,不再当成旧配置迁移
+    expect(createSettingsStore(file).get().dailyNoteTemplate).toBe('模板/日记')
+  })
+
+  it('版本已是最新的配置不做迁移', () => {
+    writeFileSync(
+      file,
+      JSON.stringify({ settingsVersion: 2, dailyNoteTemplate: '模板/日记' }),
+      'utf8'
+    )
+    expect(createSettingsStore(file).get().dailyNoteTemplate).toBe('模板/日记')
+  })
 })

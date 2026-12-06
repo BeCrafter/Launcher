@@ -1680,7 +1680,7 @@ export default [
     id: 'basics/rail-new-menu',
     area: 'basics',
     title:
-      '左侧目录只有一颗「新增」:二级菜单列出笔记/白板/图表/快速便签/文件夹,portal 定位、键盘与关闭都对',
+      '左侧目录只有一颗「新增」:二级菜单列出笔记/白板/图表/快速便签/今天的日记/文件夹,portal 定位、键盘与关闭都对',
     tags: ['rail', 'menu'],
     fixture: BASIC,
     async run(ctx) {
@@ -1729,8 +1729,9 @@ export default [
       ok(fit.full, '窄栏下「新增」没有被省略号裁掉')
       ok(fit.inside, '窄栏下「新增」没有溢出按钮')
 
-      // 2) 打开菜单:5 项、顺序与文案、分隔线、portal 与几何
-      // 2026-11:菜单在图表与文件夹之间加了「快速便签」(独立小窗),分隔线仍在文件夹之前。
+      // 2) 打开菜单:6 项、顺序与文案、分隔线、portal 与几何
+      // 2026-11:菜单在图表与文件夹之间加了「快速便签」「今天的日记」(独立小窗 / 日记入口),
+      // 分隔线仍在文件夹之前。
       const anchor = await ctx.cdp.json(`(() => {
         const r = document.querySelector('[data-new-menu="root"]').getBoundingClientRect()
         return { left: r.left, top: r.top, bottom: r.bottom, width: r.width }
@@ -1757,8 +1758,8 @@ export default [
           top: r.top,
           viewport: { w: innerWidth, h: innerHeight },
           items,
-          sepBetween: sep !== null && sep.getBoundingClientRect().top > items[3]?.top
-            && sep.getBoundingClientRect().top < items[4]?.top,
+          sepBetween: sep !== null && sep.getBoundingClientRect().top > items[4]?.top
+            && sep.getBoundingClientRect().top < items[5]?.top,
           role: el.getAttribute('role'),
           focus: document.activeElement?.dataset?.newItem ?? null,
           expanded: document.querySelector('[data-new-menu="root"]')?.getAttribute('aria-expanded')
@@ -1766,10 +1767,10 @@ export default [
       })()`)
       ok(menu !== null, '菜单已渲染')
       eq(menu.role, 'menu', '浮层 role=menu')
-      eq(menu.items.length, 5, '菜单有 5 项')
+      eq(menu.items.length, 6, '菜单有 6 项')
       eq(
         menu.items.map((i) => i.kind).join(','),
-        'note,canvas,drawio,quick-note,folder',
+        'note,canvas,drawio,quick-note,daily,folder',
         '顺序固定'
       )
       eq(menu.items[0].label, '笔记', '第一项是笔记')
@@ -1780,9 +1781,10 @@ export default [
       eq(menu.items[2].hint, 'draw.io', '图表提示')
       eq(menu.items[3].label, '快速便签', '第四项是快速便签')
       eq(menu.items[3].hint, '置顶小窗', '快速便签提示')
-      eq(menu.items[4].label, '文件夹', '最后一项是文件夹')
+      eq(menu.items[4].label, '今天的日记', '第五项是今天的日记')
+      eq(menu.items[5].label, '文件夹', '最后一项是文件夹')
       for (const item of menu.items) eq(item.role, 'menuitem', `${item.kind} role=menuitem`)
-      ok(menu.sepBetween, '分隔线在快速便签与文件夹之间')
+      ok(menu.sepBetween, '分隔线在今天的日记与文件夹之间')
       ok(!menu.inRow, '浮层没有挂在列表行里')
       ok(menu.inBody, '浮层 portal 到 body')
       eq(Math.round(menu.width), 190, '菜单宽度 190')
@@ -1899,7 +1901,7 @@ export default [
       )
       eq(
         menuKinds.join(','),
-        'note,canvas,drawio,quick-note,folder',
+        'note,canvas,drawio,quick-note,daily,folder',
         '目录行与根层共用同一份菜单'
       )
       await ctx.pickNew('note')

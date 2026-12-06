@@ -17,6 +17,7 @@ import {
 } from '../../shared/notes'
 import { type FrontmatterSplit } from '../../shared/frontmatter-split'
 import { isQuickNoteShade, isQuickNoteTheme } from '../../shared/quick-note-appearance'
+import { normalizeNoteDate } from '../../shared/note-date'
 import { normalizeRefs, normalizeTags } from './note-ref'
 
 export { splitFrontmatter, type FrontmatterSplit } from '../../shared/frontmatter-split'
@@ -51,6 +52,11 @@ export interface FrontmatterFields {
   stickyTheme?: string
   /** 这篇便签自己的深浅。缺省 = 跟着全部便签的共用默认 */
   stickyShade?: string
+  /**
+   * 只读的 `date:`(YYYY-MM-DD)。**不在 OWNED_KEYS 里** —— 保存/改名/移动都逐字节透传,
+   * 这里只把它读出来供日历聚合。
+   */
+  date?: string
 }
 
 export interface FrontmatterReadResult {
@@ -122,13 +128,34 @@ function bodyLinesOf(lines: string[], b: KeyBlock): string[] {
   return lines.slice(b.head + 1, b.end).filter((l) => !isBlankOrComment(l))
 }
 
+/**
+ * 只读的顶层标量(本应用不拥有的键)。
+ * 写路径只认 OWNED_KEYS / scanBlocks,所以这里读到的值永远不会被改写。
+ * 列 0 才算是顶层键:块标量 / 嵌套 map 里的同名行不认。
+ */
+function readForeignScalar(lines: string[], key: string): string | undefined {
+  for (const line of lines) {
+    const m = KEY_RE.exec(line)
+    if (m === null || m[1] !== key) continue
+    return parseScalar(m[2]) ?? undefined
+  }
+  return undefined
+}
+
+/**
+ * 日记 / 日历用的 `date:`。只收合法日历日(ISO 日期时间取日期前缀);
+ * 非法值当作没有日期 —— 它不是本应用拥有的键,不值得记进 frontmatterIssues。
+ */
+function readNoteDate(lines: string[]): string | undefined {
+  return normalizeNoteDate(readForeignScalar(lines, 'date')) ?? undefined
+}
+
 function readScalarKey(
   lines: string[],
   b: KeyBlock | undefined,
   issues: string[],
   key: string
-): string | undefined {
-  if (!b) return undefined
+): string | undefined {  if (!b) return undefined
   if (bodyLinesOf(lines, b).length > 0) {
     // 值另起多行(块标量 / 嵌套 map):不是我们写的形态 → 读作缺失,写时跳过
     issues.push(key)
@@ -297,6 +324,10 @@ export function readFrontmatter(split: FrontmatterSplit): FrontmatterReadResult 
   if (stickyTheme !== undefined && isQuickNoteTheme(stickyTheme)) fields.stickyTheme = stickyTheme
   const stickyShade = readScalarKey(lines, blocks.get('stickyShade'), issues, 'stickyShade')
   if (stickyShade !== undefined && isQuickNoteShade(stickyShade)) fields.stickyShade = stickyShade
+
+  // 只读:日历按它聚合。写路径完全看不到这个键(不在 OWNED_KEYS 里)
+  const date = readNoteDate(lines)
+  if (date !== undefined) fields.date = date
 
   return { fields, issues, refsUnparsed: unparsed }
 }

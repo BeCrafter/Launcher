@@ -227,6 +227,13 @@ export interface NoteMeta {
   stickyShade?: string
   excerpt: string
   /**
+   * frontmatter 顶层 `date:` 的合法值(`YYYY-MM-DD`)。
+   * **只读**:本应用不写这个键;日历聚合时文件名里的日期优先(见 lib/notes-calendar)。
+   */
+  date?: string
+  /** 正文任务清单的完成/总数。没有任务时不写这个字段(同 links 的考虑) */
+  tasks?: { done: number; total: number }
+  /**
    * 正文里的出站 wikilink(去重、限量)。没有链接时**不写这个字段** ——
    * 列表 payload 会带全部笔记,绝大多数笔记没有链接,空数组也占位置。
    */

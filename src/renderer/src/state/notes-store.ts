@@ -23,6 +23,7 @@ import { dataSource } from '../data'
 import { getCurrentLang, makeT } from '../i18n'
 import { cleanIpcErrorMessage } from '../lib/ipc-error'
 import { ancestorsOf, sortNotes } from '../lib/note-tree'
+import { todayDate } from '../lib/notes-calendar'
 import {
   dropPinnedTokenFolder,
   movePinnedFile,
@@ -45,6 +46,11 @@ const t = (): ((k: string) => string) => makeT(getCurrentLang())
 const SAVE_DEBOUNCE_MS = 900
 
 const VIEW_MODE_LS_KEY = 'launcherNotesViewMode'
+/**
+ * 日记的视图模式。和普通笔记分开存:普通笔记仍是「分栏 / 编辑 / 预览」,
+ * 日记多一个「实时」并且默认就落在那里。两个偏好互不覆盖。
+ */
+const DAILY_VIEW_MODE_LS_KEY = 'launcherNotesDailyViewMode'
 const RAIL_LS_KEY = 'launcherNotesRailCollapsed'
 /** 编辑区与预览区是否联动滚动。默认开 —— 分栏的全部意义就是「同一处」 */
 const SCROLL_SYNC_LS_KEY = 'launcherNotesScrollSync'
@@ -143,6 +149,8 @@ function readExpanded(): Set<string> {
  * 只读排版不再单独成一档。
  */
 export type NotesViewMode = 'live' | 'edit' | 'split'
+/** 日记没有「分栏」:光标行显示源码、其余行排版,叫「实时」,且默认就是实时 */
+export type DailyViewMode = 'live' | 'edit' | 'preview'
 
 /** 编辑缓冲:与 Note 的区别是它没有 body 之外的派生字段,且 revision 会被保存回写 */
 export interface NoteDraft {
@@ -253,6 +261,17 @@ interface NotesState {
   expanded: Set<string>
   /** 当前选中的目录(「新建笔记」建在这里;'' = 根层) */
   selectedFolder: string
+  /** 日历视图开着(主区整块月历,左栏目录树仍在) */
+  calendarOpen: boolean
+  /** 日历正在看的月份 `YYYY-MM`;'' = 还没打开过 */
+  calendarMonth: string
+  /** 日历选中的日期 `YYYY-MM-DD`;'' = 没有选中(切月后清空) */
+  calendarSelected: string
+  /**
+   * 「待定的一天」:`YYYY-MM-DD` = 主区显示「这一天还没有日记」,
+   * 等用户确认后才落盘。它只是视图状态,不是文档/草稿。
+   */
+  pendingDay: string | null
   dir: string
   loaded: boolean
   error: string | null
@@ -284,6 +303,8 @@ interface NotesState {
   /** 保存时撞上外部改动 → 交给用户裁决 */
   conflict: Note | null
   viewMode: NotesViewMode
+  /** 日记的模式(live/edit/preview);与普通笔记的 viewMode 分开存 */
+  dailyViewMode: DailyViewMode
   splitRatio: number
   /** 编辑区 ↔ 预览区联动滚动 */
   scrollSync: boolean
@@ -325,6 +346,21 @@ interface NotesState {
   toggleFolder(path: string): void
   setExpanded(path: string, open: boolean): void
   setSelectedFolder(path: string): void
+  /**
+   * 打开日历(主区月历)。先把开着的笔记交给后台保存,日历分支立刻渲染,
+   * 首帧就用草稿覆盖标题/摘要/任务数 —— 不等自动保存。
+   */
+  openCalendar(): void
+  closeCalendar(): void
+  /** 切月清空选中,避免详情停在看不见的日期上 */
+  setCalendarMonth(month: string): void
+  selectCalendarDay(date: string): void
+  /**
+   * 进入「待定的一天」:相邻日没有日记文件时,先显示新建入口,不自动落盘。
+   * 会先把开着的笔记交给后台保存(与 openCalendar 同一套路)。
+   */
+  openPendingDay(date: string): void
+  clearPendingDay(): void
   remove(id: string): Promise<void>
   /** 一次移动还没结束:目录顶部出不确定进度,期间不再接第二次拖拽 */
   moving: boolean
@@ -368,6 +404,7 @@ interface NotesState {
   setTagFilter(tag: string | null): void
   setRailCollapsed(v: boolean): void
   setViewMode(m: NotesViewMode): void
+  setDailyViewMode(m: DailyViewMode): void
   setSplitRatio(r: number): void
   toggleScrollSync(): void
 }
@@ -487,6 +524,10 @@ export const useNotesStore = create<NotesState>((set, get) => {
     pinnedOrder: [],
     expanded: readExpanded(),
     selectedFolder: '',
+    calendarOpen: false,
+    calendarMonth: '',
+    calendarSelected: '',
+    pendingDay: null,
     dir: '',
     loaded: false,
     error: null,
@@ -510,6 +551,7 @@ export const useNotesStore = create<NotesState>((set, get) => {
     moving: false,
     moveLand: null,
     viewMode: readViewMode(),
+    dailyViewMode: readLs(DAILY_VIEW_MODE_LS_KEY, ['live', 'edit', 'preview'] as const, 'live'),
     splitRatio: 0.5,
     scrollSync: lsGet(SCROLL_SYNC_LS_KEY) !== '0',
 
@@ -522,6 +564,11 @@ export const useNotesStore = create<NotesState>((set, get) => {
     },
 
     async open(id) {
+      // 任何路径打开笔记都先退出日历/待定日:两个分支都在视图最前面,否则会盖住编辑器
+      // (反向链接、新建等直接调 store.open 的路径也要有这一层兜底)
+      if (get().calendarOpen || get().pendingDay !== null) {
+        set({ calendarOpen: false, pendingDay: null })
+      }
       if (get().currentId === id) {
         // 正在打开别的笔记时点回当前这篇 = 取消挂起的打开
         if (get().openingId !== null) {
@@ -599,7 +646,14 @@ export const useNotesStore = create<NotesState>((set, get) => {
       set({ openingId: null })
       await get().flush() // 已有保存在飞时,等它落盘再清缓冲
       clearTimer()
-      set({ currentId: null, draft: null, dirty: false, conflict: null, externalChanged: false })
+      set({
+        currentId: null,
+        draft: null,
+        dirty: false,
+        conflict: null,
+        externalChanged: false,
+        pendingDay: null
+      })
     },
 
     async leave() {
@@ -757,7 +811,7 @@ export const useNotesStore = create<NotesState>((set, get) => {
         for (const a of ancestorsOf(id)) next.add(a)
         next.add(id)
         persistExpanded(next)
-        set({ expanded: next, selectedFolder: id })
+        set({ expanded: next, selectedFolder: id, calendarOpen: false })
         await reload()
         showToast(t()('toast.folderCreated'), '#4ade80', 'fa-folder-plus')
       } catch (err) {
@@ -783,7 +837,7 @@ export const useNotesStore = create<NotesState>((set, get) => {
           next.add(target)
         }
         persistExpanded(next)
-        set({ expanded: next, selectedFolder: target })
+        set({ expanded: next, selectedFolder: target, calendarOpen: false })
         await reload()
 
         if (out.files === 0 && out.folders === 0) {
@@ -843,7 +897,7 @@ export const useNotesStore = create<NotesState>((set, get) => {
           set({ currentId: null, draft: null, dirty: false, conflict: null, externalChanged: false })
         }
         if (get().selectedFolder === id || get().selectedFolder.startsWith(`${id}/`)) {
-          set({ selectedFolder: '' })
+          set({ selectedFolder: '', calendarOpen: false })
         }
         applyPinnedOrder(dropPinnedTokenFolder(get().pinnedOrder, id))
         await reload()
@@ -872,7 +926,7 @@ export const useNotesStore = create<NotesState>((set, get) => {
           const stat = await dataSource().notes.statFile(nextPath)
           if (stat !== null) useFilesStore.getState().repath(fileNow.path, stat)
         }
-        if (get().selectedFolder === id) set({ selectedFolder: next })
+        if (get().selectedFolder === id) set({ selectedFolder: next, calendarOpen: false })
         await reload()
         await reloadRetargeted(retargeted)
         showToast(t()('toast.folderRenamed'), '#4ade80', 'fa-check')
@@ -898,12 +952,54 @@ export const useNotesStore = create<NotesState>((set, get) => {
     },
 
     setSelectedFolder(path) {
-      set({ selectedFolder: path })
+      // 点任何目录都离开日历/待定日 —— 两者和目录选中不会同时存在
+      set({ selectedFolder: path, calendarOpen: false, pendingDay: null })
       // 便签目录是卡片墙，不是某一篇。点它时把开着的编辑器让出来
       const sticky = (useSettingsStore.getState().settings?.quickNoteDir ?? '便签').trim()
       if (path !== '' && path === sticky && (get().draft !== null || get().currentId !== null)) {
         void get().leave()
       }
+    },
+
+    openCalendar() {
+      const today = todayDate(new Date())
+      const todayMonth = today.slice(0, 7)
+      const month = get().calendarMonth === '' ? todayMonth : get().calendarMonth
+      const kept = get().calendarSelected
+      // 首次打开选中今天;之后保留用户选的那天,切过月就等用户再选
+      const selected = kept !== '' && kept.slice(0, 7) === month ? kept : month === todayMonth ? today : ''
+      set({
+        calendarOpen: true,
+        calendarMonth: month,
+        calendarSelected: selected,
+        selectedFolder: '',
+        pendingDay: null
+      })
+      // 先把开着的笔记交给后台保存;日历分支会立刻渲染,首帧用草稿覆盖,不等保存
+      if (get().draft !== null || get().currentId !== null) void get().leave()
+    },
+
+    closeCalendar() {
+      set({ calendarOpen: false })
+    },
+
+    setCalendarMonth(month) {
+      set({ calendarMonth: month, calendarSelected: '' })
+    },
+
+    selectCalendarDay(date) {
+      set({ calendarSelected: date })
+    },
+
+    openPendingDay(date) {
+      set({ pendingDay: date, calendarOpen: false, selectedFolder: '' })
+      // 无条件 leave:除了保存旧草稿,它还会 ++openSeq 作废挂起的 open ——
+      // 否则上一篇读盘晚到会把待定视图盖掉。leave() 本身不清 pendingDay。
+      void get().leave()
+    },
+
+    clearPendingDay() {
+      set({ pendingDay: null })
     },
 
     async remove(id) {
@@ -1417,6 +1513,10 @@ export const useNotesStore = create<NotesState>((set, get) => {
     setViewMode(m) {
       lsSet(VIEW_MODE_LS_KEY, m)
       set({ viewMode: m })
+    },
+    setDailyViewMode(m) {
+      lsSet(DAILY_VIEW_MODE_LS_KEY, m)
+      set({ dailyViewMode: m })
     },
     setSplitRatio(r) {
       set({ splitRatio: Math.min(0.75, Math.max(0.25, r)) })

@@ -1,6 +1,7 @@
 // 设置页(六 pane + tab 导航 + 页脚)
 import { useEffect, useState } from 'react'
 import { UPGRADE_COMMAND } from '@shared/ipc'
+import { baseNameOf } from '@shared/notes'
 import { TABLE_BORDERS, type TableBorder } from '@shared/note-table-style'
 import { useT } from '../../hooks/useT'
 import { useAppInfo } from '../../hooks/useAppInfo'
@@ -14,6 +15,7 @@ import { UpdatePanel } from './UpdatePanel'
 import { ThemeCards } from './ThemeCards'
 import { AiPane } from './AiPane'
 import { NotesSyncPane } from './NotesSyncPane'
+import { DailyTemplatePicker } from './DailyTemplatePicker'
 import { useSettingsNav } from '../../state/settings-nav-store'
 import { Toggle } from '../../components/ui/Toggle'
 import { GITHUB_REPO_URL } from '@shared/constants'
@@ -92,6 +94,8 @@ export function SettingsView(): React.JSX.Element {
   // 生效目录(设置里为空时是默认路径):由 main 算,渲染层不自己拼 —— 两边算法必须同源
   const notesDir = useNotesStore((s) => s.dir)
   const set = useSettingsStore((s) => s.set)
+  // 日记模板选择器:打开时按需拉一次笔记列表(见 DailyTemplatePicker)
+  const [templatePickerOpen, setTemplatePickerOpen] = useState(false)
 
   if (!settings) return <div className="settings-layout" />
 
@@ -514,6 +518,79 @@ export function SettingsView(): React.JSX.Element {
                     '{DIR}',
                     settings.quickNoteDir === '' ? '—' : settings.quickNoteDir
                   )}
+                />
+              </SettingsSection>
+              <SettingsSection
+                icon="fa-regular fa-calendar"
+                title={t('settings.notes.daily.sectionTitle')}
+                desc={t('settings.notes.daily.sectionDesc')}
+              >
+                <SettingsRow
+                  title={t('settings.notes.daily.dir')}
+                  descKey="settings.notes.daily.dirDesc"
+                  control={
+                    <span data-setting="dailyNoteDir">
+                      <NotesDirInput
+                        value={settings.dailyNoteDir}
+                        placeholder={t('settings.notes.daily.dirPlaceholder')}
+                        onApply={(v) => {
+                          set({ dailyNoteDir: v })
+                          savedToast()
+                        }}
+                      />
+                    </span>
+                  }
+                />
+                <SettingsRow
+                  title={t('settings.notes.daily.template')}
+                  desc={
+                    settings.dailyNoteTemplate === ''
+                      ? t('settings.notes.daily.templateDescEmpty')
+                      : t('settings.notes.daily.templateDesc')
+                  }
+                  control={
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span
+                        className="tag"
+                        data-setting="dailyNoteTemplate"
+                        title={settings.dailyNoteTemplate}
+                      >
+                        {settings.dailyNoteTemplate === ''
+                          ? t('settings.notes.daily.none')
+                          : baseNameOf(settings.dailyNoteTemplate)}
+                      </span>
+                      <button
+                        className="d-btn"
+                        type="button"
+                        data-daily-template-pick=""
+                        onClick={() => setTemplatePickerOpen(true)}
+                      >
+                        <span>{t('settings.notes.daily.pick')}</span>
+                      </button>
+                      {settings.dailyNoteTemplate !== '' && (
+                        <button
+                          className="d-btn"
+                          type="button"
+                          data-daily-template-clear=""
+                          onClick={() => {
+                            set({ dailyNoteTemplate: '' })
+                            savedToast()
+                          }}
+                        >
+                          <span>{t('settings.notes.daily.clear')}</span>
+                        </button>
+                      )}
+                    </div>
+                  }
+                />
+                <DailyTemplatePicker
+                  open={templatePickerOpen}
+                  current={settings.dailyNoteTemplate}
+                  onPick={(id) => {
+                    set({ dailyNoteTemplate: id })
+                    savedToast()
+                  }}
+                  onClose={() => setTemplatePickerOpen(false)}
                 />
               </SettingsSection>
               <NotesSyncPane />

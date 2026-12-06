@@ -185,14 +185,16 @@ in live, visible hits are painted on the typeset text; in source and split they 
 Hits that live only in notation, link destinations or HTML tags still count and can be jumped to, but there is no glyph to paint.
 **⌘Z** inside the find field undoes only what you typed there; press Esc to close the panel, then **⌘Z** undoes the replacement in the note.
 
+A daily note keeps its own switcher (live / edit-only / preview-only, live by default); see "Today's note" below.
+
 At the right end of the title row sit this note's actions:
 **reference in AI** (✨, see "Referencing notes in the AI"), **export**, delete. Pinning stays on the rail row
 (the thumbtack that appears on hover); the title row does not repeat it. Export can write this note as
 **Markdown** (a full `.md`, frontmatter included), **HTML**, or **PDF**. Export uses **what is currently in the
 editor** (unsaved edits included) and always opens the system save dialog. For other text files (`.txt`, code, CSV)
 the same button offers "original / HTML / PDF"; HTML files have no export — the in-app preview is already the final
-result, so just view it. The list shows names only and is always sorted by most recently updated — no sort control
-to set each time. Tags are no longer listed as a row of their own (they get
+result, so just view it. The list shows names only and is always sorted by **creation time** — not by
+"last updated", which autosave keeps refreshing (the list would reorder every few seconds). Tags are no longer listed as a row of their own (they get
 numerous and unreadable). Instead they work **through the search box**: if what you type matches a tag, notes carrying
 that tag are **ranked first** and marked `#tag` at the end of the row so you can see why they matched. When nothing
 matches a tag, you get the ordinary content results in exactly the same order as before.
@@ -203,25 +205,31 @@ folders and a flat list is easier to scan. The row's tooltip still shows the ful
 ### Folders
 
 **A folder is a real directory on disk** and the notes sit directly inside it, so the hierarchy you see in Finder or
-Obsidian is exactly this one. Hovering a folder reveals four small buttons: new note here, new subfolder here, rename,
-and delete (notes inside go to the Trash with it and can be recovered).
+Obsidian is exactly this one. Hovering a folder reveals three small buttons: **New here**, rename, and delete (notes
+inside go to the Trash with it and can be recovered).
 The Notebook page has no top bar: everything you need is in the left column, so the whole strip goes to the text.
 
-There are exactly two creation entry points, each with one job:
-- **the buttons on a folder row** → create **inside that folder** (a note or a subfolder)
-- **the pair at the bottom of the list, "New note / New folder"** → create at the **top level**
+There are exactly two creation entry points, both opening the same **New** menu (note, canvas, diagram, quick note,
+today's note, folder):
+- **the + on a folder row** → note / canvas / diagram / subfolder are created **inside that folder** (quick notes and
+  today's note still go to the folders configured in Settings)
+- **New at the bottom of the list** → the same types are created at the **top level**
 
-So: use the row when you want it inside a folder, the bottom pair when you want it at the outermost level.
+So: use the row when you want it inside a folder, the bottom button when you want it at the outermost level.
 
 **Drag** a note or a folder to move it: drop it on a folder to move it inside, or on the empty area to move it back to
 the top level. A folder cannot be dropped into itself (that would detach the whole subtree) — the app refuses.
 
-Hover any row and two buttons appear on the right: **pin** and **delete**. Deleting goes to the system Trash as well.
-Pinning does not touch the "updated" time — otherwise unpinning would make the note jump to the top of the
-most-recently-updated order.
+Hover a **note or file** row and the buttons on the right are **rename / pin / delete** (sticky rows also offer
+"Pin to desktop"); a folder row shows **New here / rename / delete**. Deleting goes to the system Trash as well.
+Pinning is written to that note's frontmatter but **does not touch its "updated" time**; the tree is ordered by
+creation time, so pinning and unpinning never reshuffle its place there.
 
-**Pinned notes always sit at the very top** of the list regardless of the sort order, and are not repeated inside the
-folder tree — they live in the "Pinned" section. Click that row to collapse it (the state is remembered).
+**Pinned notes / files always sit at the very top** of the list regardless of the sort order, and keep their original
+place in the folder tree as well — one copy in "Pinned" and one in the tree; both open, rename, drag and pin. Text,
+image, canvas and diagram files can be pinned too. The pinned area is **one mixed order**: drag any entry above or
+below another to interleave them; the order is stored locally, and dropping onto a folder row still moves it. Click
+the Pinned row to collapse it (the state is remembered); the copy in the tree stays.
 
 Drop an existing folder (an entire Obsidian vault, say) into the notes folder, or create directories and `.md` files
 there directly: the app notices and refreshes on its own, no restart needed.
@@ -247,12 +255,16 @@ link | heading / list / task / quote | code block / image / **table** / **page e
 character count — or a short hint while the note is empty. `⌘B` / `⌘I` / `⌘K` map to bold, italic and link.
 Live, source and split can all edit, so the formatting bar stays. The plain footer only appears when no note is open, or when a non-note file is open.
 
-The editor is a **source editor**: monospace, every line exactly the same height. Headings do not grow, code
+Source mode is monospace, every line exactly the same height. Headings do not grow, code
 blocks get no background panel, quotes get no bar — it does two things only: **colour** (markers dimmed,
 keywords / strings / comments / links coloured, table delimiters dimmed, header row bold, task `[ ]` coloured,
-callout markers coloured by type) and **glyph shape** (bold really looks bold, italic really slants). For
-typeset output, look at the preview pane. Code colours are **the same set** on both sides — a `const` is one
-colour either way.
+callout markers coloured by type) and **glyph shape** (bold really looks bold, italic really slants).
+Code colours are **the same set** in source and in the typeset pane — a `const` is one colour either way.
+Opening a note does not start here. The default is live, described above: you edit the typeset text, the source
+pane stays mounted but hidden, and edits and undo share that one source. To compare, switch to source and turn on
+Split in the bottom bar.
+A daily note defaults to that same live editor, not "source on the caret line". It also has edit-only and
+preview-only, remembered separately from a normal note's live / source / split.
 
 In split view the two panes **scroll together** — scroll either one and the other follows. That works off "which
 source line is this block", not off height ratios (the two panes are almost never the same height, and ratios drift
@@ -260,9 +272,10 @@ further apart the longer the note). The 🔗 button on the metadata row turns it
 
 A column of small ticks sits in the top-right corner of the preview, one per heading, with the current section
 highlighted. Hover it (or tab to it) and the outline opens 1px to the left of the ticks, with child headings indented by level; the current
-entry carries a marker in the same color as the highlighted tick, so the two are easy to match. The outline is for
-locating only: click a heading to scroll straight to it; when the outline is long it scrolls inside the card, and the
-current section is kept in view. Nothing sits in front of a heading until you hover it: then an italic `H` and its level number appear. Move onto that mark and only the caret remains, which collapses / expands that section's body. A section that is already folded keeps its caret.
+entry carries a marker in the same color as the highlighted tick, so the two are easy to match. The outline both locates
+and accepts drops: click a heading to scroll straight to it, or drag a block from the body onto an entry to move it
+before that section — dropping on the top / bottom edge puts it at the start / end of the note. When the outline is
+long it scrolls inside the card, and the current section is kept in view. Nothing sits in front of a heading until you hover it: then an italic `H` and its level number appear. Move onto that mark and only the caret remains, which collapses / expands that section's body. A section that is already folded keeps its caret.
 Folding only affects reading — **the source is untouched** — and resets when you open another note.
 
 Saving happens about a second after you stop typing — there is no save button. **Renaming the title renames the
@@ -426,6 +439,143 @@ blocked in the protocol handler.
 ### Task lists
 
 `- [ ]` / `- [x]` are checkable in the preview, and toggling one edits the source file — **⌘Z undoes it**.
+
+### Quick notes (floating window)
+
+**New → Quick note**, the sticky button at the bottom of the left rail, the menu bar icon's menu, or **⌘⌥N**
+anywhere while the app is running (the default shortcut) opens a separate little window. The first line is the title and the rest is the
+body; about 0.6 seconds after you stop typing it saves itself — there is no save button — and empty content is
+not written. After saving the window stays on the desktop so you can keep writing.
+
+- **Opening it again**: if the previous note is still empty the same window is reused; once it has content, a new empty one opens.
+- **The thumbtack means unpin**: clicking it hides the window but **keeps the file**. Closing a sticky never deletes it.
+- **The pill**: hover the top edge or the top-right corner and a pill fades in — six-dot grip plus **Appearance / Collapse / Pin**.
+  Drag by the grip or the top sensor strip; drag the edges or corners to resize the content (a collapsed strip cannot be resized).
+- **Collapse** squeezes it to a 300×26 strip; click the title to expand. The strip still drags the window, and when idle it
+  dims to 40% of the configured opacity, returning on hover.
+- **The body** shows source on the cursor line, hides the markup and lays out the rest (headings, lists, quotes…);
+  code fences, tables and formulas stay as source. Task items get a **real checkbox**: clicking one toggles the source
+  `[ ]` / `[x]` in place, leaving the text and spacing untouched. The file stays Markdown. Tab / Shift+Tab indent as in the main editor.
+- **Appearance** has two levels: the shared default for **all notes** (palette Violet / Paper / Sea / Ink, shade, opacity 0.45–1
+  in steps of 0.01) and **this note** (palette and shade only, written to its frontmatter; it stops following the shared default).
+
+Click the **Sticky** folder in the rail and the main pane becomes a **read-only card wall**: one card per note, title plus
+rendered body, packed into columns (the next card goes into the shorter column) and drawn as you scroll. **New** at the top
+opens another sticky. On a card you can:
+
+- **Pin / Unpin**: fix its position on the wall (stored locally, not in the file);
+- **Pin to desktop**: bring that note back into its floating window (same note, no copy);
+- **Delete** (with confirmation), and drag cards to reorder.
+
+The wall never edits bodies — use "Pin to desktop" to open the window. Notes currently on the desktop float to the front
+with their pin shown as pressed.
+
+### Today's note
+
+**New → Today's note** opens (creating it if needed) today's `<daily folder>/YYYY-MM-DD.md`. The daily folder is set in
+**Settings → Notes → Today's daily note**; it defaults to `日记`, and leaving it empty puts daily notes in the notes root.
+The title is the date; clicking it again opens the same note and never overwrites what you wrote.
+
+Daily notes are **not listed one by one** in the left rail: the `日记` folder row behaves like the sticky-note folder —
+it does not expand, and clicking the folder name goes straight to the calendar. Daily notes still turn up in search,
+tags and wiki links; a dated note opened from the search results goes to the editor as usual.
+
+Once a daily note is open, a date bar sits above the editor: `‹` / date / `›` move to the previous or next day, and the
+calendar button on the right goes back to the calendar with that day selected. When the adjacent day has no note yet,
+nothing is created automatically — you get an empty "undecided day" view with **Create journal for this day**, and the
+file is written with the folder and template from Settings only when you click it.
+
+A daily note's view switcher is **live / edit-only / preview-only**, and live is the default.
+Live is the same editor as a normal note: you edit the typeset text, the source pane is hidden, and the file stays
+Markdown. Edit-only shows source alone. Preview-only is a read-only typeset pane and swaps the formatting bar for the
+plain footer. Task items there are checkboxes — clicking one flips `[ ]` / `[x]` in the source, and `⌘Z` undoes it.
+A normal note is live / source, with Split opened from the bottom bar while in source, live by default. The two
+preferences are remembered separately.
+
+To give every day a skeleton, pick any existing note as the template in Settings (default: **No template**). When today's
+note is created, the template's `{{title}}`, `{{date}}` and `{{time}}` become the date (`YYYY-MM-DD`) and local time
+(`HH:mm`), everything else stays as written, and its tags and links come along. The template can live inside the daily
+folder itself — no extra folder needed. If the template is deleted or renamed, the new daily note starts empty and you get
+one prompt.
+
+### Calendar
+
+The **Calendar** entry at the bottom of the left rail collects every dated note into a month view, so you don't have to
+hunt for them one by one. The `日记` folder name in the left rail opens the same view.
+
+- **Which notes have a date**: notes whose filename is `YYYY-MM-DD` (in any folder), or notes with a valid top-level
+  `date: YYYY-MM-DD` in their frontmatter. The filename wins when both exist; invalid dates (such as February 30, or
+  `tomorrow`) are ignored. `date:` is read-only: the app never adds, edits or removes it, and changes made in an external
+  editor show up in the calendar automatically.
+- **What each day cell shows**: every date shows that day's content directly — the daily note's body excerpt (with a
+  small dot next to the date), or the most recently updated note when there is no daily note. The top-right corner
+  shows the day's task count, and `+N` in the bottom-right means there are N more notes on that day. Days from the
+  neighbouring months are grey filler: they can't be clicked and don't take part in the aggregation.
+- **Today and selection**: today's date number is a filled circle, the selected day has an outline and a light fill, and
+  days with notes look like a quiet card while empty days keep just their number.
+- **Pick a day**: click a date in the grid; the right side (below it in a narrow window) lists all notes for that day —
+  the daily note comes first, and each row shows its title, folder, excerpt and task count.
+- **Keyboard**: after clicking a date, the arrow keys move by day or week and turn the page when crossing a month
+  boundary; Home / End jump to the first / last day of the month, and PageUp / PageDown change months while keeping the
+  day of the month. Focus follows the selection.
+- **Open and create**: click a row to open the normal editor. If the day has no daily note yet, the detail pane offers
+  **Create journal for this day**, which uses the daily folder and template from Settings. Once the note exists, the
+  button becomes **Open journal for this day**.
+- **Live while typing**: coming back to the calendar doesn't wait for autosave — the title, excerpt and task counts on
+  the next frame are what you just typed.
+- **Switch months**: `‹` / `›` move to the previous / next month and keep the selection on the same day (clamped to the
+  end of shorter months); **Today** jumps back to the current month with today selected. The collapse button at the
+  left of the calendar header hides or shows the left rail.
+
+The daily folder and template are shared with **Today's note**; changing the folder only affects notes created or opened
+afterwards, and existing notes are never moved.
+
+
+### Canvases and diagrams
+
+**New** offers two kinds of canvas:
+
+- **Canvas** (`未命名.excal`) is Excalidraw: draw, add shapes, text and images; changes are written back to the file.
+  Zoom, the minimap (collapsed by default, the toggle is remembered) and our help button sit in the bottom-right corner.
+- **Diagram** (`.drawio` / `.dio`) opens an embedded draw.io editor; edits autosave to the file.
+
+"More tools → Embed" at the end of the canvas toolbar places notes, images, PDFs, web pages, other canvases or whole files
+on the board. Embedded note / file cards have an **Edit** button in their top-right corner that opens the matching editor;
+selecting a card also shows whether it comes from a note, inside the vault, or outside it. A canvas embedded in another
+canvas is a read-only preview, so nesting cannot run away.
+
+### Other files, and bulk import
+
+The notes folder holds more than `.md`. Drop files — or a whole folder — from Finder onto the rail to import them with
+their directory structure; duplicate names get `-2` instead of being overwritten. Click a file to open it:
+
+| Type | What you can do |
+|---|---|
+| Code / text / CSV | Edit directly with autosave; CSV/TSV shows as a table |
+| HTML | Source / preview / split; the preview runs scripts in a sandbox |
+| Images | Zoom, double-click toggles 1× ↔ 2.5× |
+| PDF / audio / video | Read or play in-app |
+| Office (docx / xlsx / pptx) | Read-only preview; legacy formats, archives, 3D and anything unsupported show a placeholder with "Open in default app" |
+
+File rows rename, pin and delete like note rows. **Renaming includes the extension**: changing `.md` to another suffix
+turns the note into a file (body untouched), and changing it back to `.md` turns it into a note again. Text, code and CSV
+files can be exported as "original / HTML / PDF" from the top-right of the page.
+
+### Syncing the notes folder (optional)
+
+Settings › Notebook › Sync can mirror the notes folder to GitHub / GitLab / WebDAV (Nutstore, Nextcloud…) / SMB / S3
+(including MinIO); only one provider is active at a time. Fill in the repo or address and credentials, hit **Test
+connection**, then turn on **Enable sync**. Changes sync as needed, and **Sync now** runs it immediately. Secrets live in
+the system keychain, not in the settings file; SMB only takes a path already mounted in Finder, so its password never
+passes through the app. **Skip these** is one pattern per line in gitignore syntax. Files changed on both sides are listed
+for you to choose **Keep local / Keep remote** per file. Empty directories cannot survive in Git, so no placeholder files
+are added.
+
+### Main-pane footer
+
+Preview-only, the empty state, file pages and canvases all end in the same 38px footer with the project link on the right
+(GitHub icon + `BeCrafter/Launcher`). Edit and split still use the formatting toolbar plus character count; the two never
+appear together.
 
 ### Letting the AI write notes
 
@@ -594,6 +744,83 @@ highlight markup — paste it straight into a terminal.
 `swift` `ruby` `lua` `perl` `diff` `dockerfile` `nginx` `powershell` … Anything unrecognised is
 shown as plain text rather than mis-coloured.
 
+### Formulas (KaTeX)
+
+Preview renders formulas with KaTeX. Four forms:
+
+| Write | Result |
+|---|---|
+| `$E=mc^2$` | inline, flowing with the text |
+| `$$ E=mc^2 $$` on its own line | a centred display block |
+| a `$$` line, the formula, then a closing `$$` line | same; without the closing line it falls back to a normal paragraph instead of swallowing the rest |
+| ` ```math ` fence | same, a display block |
+
+Inline `$` has two small rules: no space right after the opening `$`, no space before the closing `$`, and the closing
+`$` must not be followed by a digit — so `$5` stays a price. Write `\$` for a literal dollar sign; `$` inside code
+blocks and inline code is never touched.
+
+To insert one, the **σ** button on the bottom toolbar appends an empty `$$` block and puts the cursor inside; the **+**
+on the left of an empty line → "Insert block → Formula", or **Formula** in the block menu, inserts after that block.
+
+A syntax error does not vanish: the preview keeps the source and marks it in red. HTML / PDF export turns formulas into
+MathML so they display without the app's fonts; Markdown export keeps the TeX source.
+
+### Find and replace
+
+**⌘F** opens the find bar, **⌘⌥F** opens it with the replace row. The count updates as you type ("current / total");
+Enter / Shift+Enter (or the buttons) jump to the next / previous hit, which is highlighted in the editor.
+
+- **Aa** matches case, **Whole word** matches only whole words, **.* ** uses a regular expression; an invalid pattern turns the field red.
+- **Replace** replaces the current hit, **All** replaces every hit; both only change the body, and **one ⌘Z undoes the whole operation**.
+- **Esc** closes the bar and returns focus to the body. In preview-only, ⌘F first switches back to split so the highlights are visible.
+- While a block menu, insert menu, "Move to…" picker or a dialog is open, ⌘F leaves the keyboard to it.
+
+### Blocks: handle, menu and moving
+
+Hover the left of any line and a pill appears (a type badge plus six dots); an empty line shows **+** instead.
+
+- **Click the pill** to open the block menu: heading level, list / quote style, indent, inline formats; tables add row /
+  column and border settings. Below that: "Insert below / Rule / Duplicate block / Move to… / Copy / Delete", then diagram,
+  page embed and formula.
+- **Drag the pill** to move the whole block. Paragraphs, lists, tables and fences move as one unit and are never split;
+  illegal targets such as dropping a block inside itself or a table into a table are refused.
+- **Click the caret to the right of the pill** (headings only) to fold / unfold that section; the caret beside a preview heading controls the same state.
+- The **+** on an empty line opens "Insert block" for formulas, tables, callouts and so on at that line.
+
+"Move to…" opens a list picker: search, ↑↓ to choose, Enter to move, Esc to cancel; nested blocks can only move among
+their siblings.
+
+In a note's **live** mode, tables, formulas, diagrams, embeds, quotes and callouts, collapsible blocks and fenced code
+are all replaced by their previews, so there is no source line on the left to hover; a table cannot be edited cell by
+cell or resized, and media has no resize handles. To use the block menu, drag, or edit in place, click into the block to
+return to its source line, or switch to **edit-only**.
+
+The keyboard works too: **Alt+↑ / Alt+↓** swaps with the adjacent sibling; **Shift+Alt+↑ / ↓** moves the whole section
+up / down. At the edges the key is consumed rather than falling back to "move by line", which would break tables and
+fences. The cursor follows the block and ⌘Z undoes it.
+
+### Wiki links
+
+`[[Note title]]` points at the note with that unique title; `[[Note title#Heading]]` opens it and scrolls to that
+section; when titles collide, `[[path/note|text]]` pins the target. Clicking an existing link opens it; when the
+target does not exist, **clicking creates a note with that name in the current folder**. `![[image.png]]` embeds an
+image / video / audio / PDF from the vault as media (read-only — its size cannot be dragged and rewritten like
+`![]()`).
+
+### Typing automation
+
+- **Tab / Shift+Tab**: list items and code blocks gain or lose one indent level, and the bullet follows the parent
+  (`-` → `+` → `*`, back to `-` after two blank lines); a normal paragraph adds or removes two spaces at the cursor.
+  Focus never leaves the editor.
+- **Continuing**: Enter continues `-`, `1.`, task boxes and `>`; a second Enter on an empty quote line exits the innermost quote.
+- **Fences**: three backticks at the start of a line add the closing fence; with a selection, pressing backticks wraps it
+  as inline code first and upgrades it to a fence on further presses.
+- **Wiki links**: type `[[` to complete notes in the vault by title (including `![[` embeds); when titles collide the path
+  is written into the link to pin the target.
+- **Callouts**: type `> [` for the five types.
+- **Column selection / multi-cursor**: Option (Alt) drag is a rectangular selection; **⌘⌥C** adds a cursor at the same
+  column on every selected line.
+
 ### Callouts
 
 `> [!TYPE]`, five of them: `NOTE` (blue) `TIP` (green) `IMPORTANT` (purple) `WARNING` (amber)
@@ -640,6 +867,7 @@ on the metadata row turns it off.
 | Video / audio / PDF | `![](assets/a.mp4)` (the extension picks the control) |
 | Page embed | ` ```embed ` plus a line with the address |
 | Diagram | ` ```mermaid ` |
+| Formula | `$a^2$` or `$$ … $$` (or a ` ```math ` fence) |
 | Horizontal rule | `---` |
 
 ---
@@ -729,11 +957,16 @@ The top of the dialog shows the real state of the PATH link (installed / not ins
 | | History files to keep | Keep `.1…N` after rotation; the oldest file is deleted |
 | **Plist editor** | New task label prefix | Default Label prefix when creating an Agent (`com.user.` by default) |
 | | XML indentation | Indentation used when saving/formatting plists (2 spaces / 4 spaces / Tab) |
+| **Notebook** | Notes folder | Where notes live; blank uses the default, and it can point at an existing Obsidian vault |
+| | Table style | Default border weight and colour in the preview (a single table can override it in a `table` fence) |
+| | Quick note | Enable / shortcut (⌘⌥N by default) / folder (default `便签`) |
+| | Sync | Mirror the notes folder to GitHub / GitLab / WebDAV / SMB / S3 — see [§6](#6-notebook) |
 | **Security** | Quiet period | Don't ask again for this long after authorizing (aligned with macOS's ~5 minute authorization cache) |
 | | Confirm dangerous actions | When off, deletes and similar stop asking twice (on by default) |
 | **AI assistant** | Protocol / endpoint / key / model | See [§8](#8-ai-assistant) |
 | | Runtime options | Tool-call limit, streaming, request timeout; MCP permission mode (read-only / full) |
 | **About** | Version / architecture / install source | The "install source" decides which upgrade command the update check gives you |
+| | Automatic update check | Runs at startup and every 10 minutes; a new version shows a banner in the bottom-right with Download or Later |
 | **Login items** | — | Read-only explainer: how macOS login items relate to this app |
 
 ---
@@ -801,6 +1034,9 @@ Only conversations you start go to the model endpoint you configured; the app it
 | Path | Contents |
 |---|---|
 | `~/.config/launcher/config.json` | All settings (theme, language, timeouts, service aliases/overrides…) |
+| `<notes folder>/便签/` | Quick notes as `.md` (the default folder; changeable in Settings) |
+| `<notes folder>/日记/` | "Today's note" files, one per date (the default folder; changeable in Settings) |
+| `<notes folder>/assets/` | Pasted / dropped images, audio, video and PDFs |
 | `~/Library/Application Support/becrafter-launcher/` | AI sessions (`ai-sessions.json`) and the key file (`ai-keys.json`, encrypted via the system keychain) |
 | `~/Library/Logs/BeCrafter-Launcher/cron/` | Scheduled task logs (split by hour) |
 | `~/Library/LaunchAgents/`, `/Library/LaunchAgents/`, `/Library/LaunchDaemons/` | Your Agents (the app manages these files directly) |

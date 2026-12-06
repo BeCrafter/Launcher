@@ -8561,3 +8561,600 @@ button.file-pdf-outline-item:hover {
     animation: none;
   }
 }
+
+/* ── 日历 ── */
+/* 月历铺满主区;折叠按钮就在日历头部,不再浮在月历上 */
+.notes-calendar-host {
+  align-items: stretch;
+  justify-content: flex-start;
+  padding: 14px 22px 12px;
+  overflow: hidden;
+}
+.notes-calendar {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  /* 主体窄时详情从右侧改为月历下方(见文件末尾 container query) */
+  container-type: inline-size;
+}
+.notes-cal-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 2px;
+}
+.notes-cal-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.notes-cal-railtoggle {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+/* 折叠按钮和月份导航之间一条细线:两件事,不挤成一排箭头 */
+.notes-cal-sep {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  margin: 0 1px;
+  background: var(--dim);
+  opacity: 0.4;
+}
+.notes-cal-nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.notes-cal-navbtn {
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10px;
+  cursor: pointer;
+}
+.notes-cal-navbtn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.notes-cal-month {
+  min-width: 112px;
+  padding: 0 6px;
+  text-align: left;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.notes-cal-today {
+  height: 27px;
+  padding: 0 12px;
+  border: 1px solid var(--border2);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.notes-cal-today:hover {
+  border-color: var(--accent2);
+  background: var(--wash-accent);
+  color: var(--accent2);
+}
+.notes-cal-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 300px);
+  gap: 16px;
+}
+/* 月历本身不再是一整块灰底:只有「有笔记的日期」才是一张卡片,
+   空日期回到主区底色上,整月才不会糊成一片 */
+.notes-cal-monthwrap {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+.notes-cal-weekdays {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  padding: 0 2px 7px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 7px;
+}
+.notes-cal-weekday {
+  text-align: center;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--dim);
+}
+.notes-cal-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-auto-rows: minmax(54px, 1fr);
+  gap: 6px;
+}
+.notes-cal-day {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 7px 8px 6px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  transition:
+    background 0.12s ease,
+    border-color 0.12s ease;
+}
+.notes-cal-day:hover {
+  background: var(--hover);
+}
+.notes-cal-day[data-has-notes='true'] {
+  background: var(--surface3);
+}
+.notes-cal-day[data-has-notes='true']:hover {
+  background: var(--surface4);
+}
+.notes-cal-day[data-selected='true'],
+.notes-cal-day[data-selected='true']:hover {
+  background: var(--wash-accent);
+  border-color: var(--accent2);
+}
+.notes-cal-day:focus-visible {
+  outline: 2px solid var(--accent2);
+  outline-offset: 1px;
+}
+/* 邻月日期只作填充,不参与点击 */
+.notes-cal-outside {
+  pointer-events: none;
+  cursor: default;
+}
+.notes-cal-outside .notes-cal-daynum {
+  color: var(--dim);
+  opacity: 0.55;
+}
+.notes-cal-daytop {
+  flex: none;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.notes-cal-daynum {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.notes-cal-day[data-has-notes='true'] .notes-cal-daynum {
+  color: var(--text);
+  font-weight: 600;
+}
+.notes-cal-day[data-selected='true'] .notes-cal-daynum {
+  color: var(--accent2);
+  font-weight: 600;
+}
+/* 今天:日期数字变成实心圆点(深色主题下用底色字,浅色主题下用白字),
+   和选中日的整格描边区分开 */
+.notes-cal-day[data-today='true'] .notes-cal-daynum {
+  background: var(--accent2);
+  color: var(--bg);
+  font-weight: 600;
+}
+/* 当天有日记:日期旁一个小圆点;没有日记但仍有笔记的日期不加点 */
+.notes-cal-daydaily {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent2);
+}
+.notes-cal-daytasks {
+  flex: none;
+  margin-left: auto;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--wash-accent);
+  color: var(--accent2);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+/* 格里展示这一天的内容摘要 —— 格子的高度才不会被空着浪费 */
+.notes-cal-daytext {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.notes-cal-day[data-selected='true'] .notes-cal-daytext {
+  color: var(--text);
+}
+.notes-cal-daymore {
+  margin-top: auto;
+  align-self: flex-end;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--surface4);
+  color: var(--muted);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+.notes-cal-day[data-selected='true'] .notes-cal-daymore {
+  background: var(--surface3);
+}
+.notes-cal-detail {
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface4);
+}
+.notes-cal-hint {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+.notes-cal-detail-top {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.notes-cal-detail-head {
+  flex: none;
+}
+.notes-cal-detail-day {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.notes-cal-detail-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.notes-cal-taskstat {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent2);
+}
+.notes-cal-actions {
+  flex: none;
+}
+.notes-cal-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--accent2);
+  border-radius: 7px;
+  background: var(--wash-accent);
+  color: var(--accent2);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
+}
+.notes-cal-action:hover {
+  background: var(--accent2);
+  color: var(--bg);
+}
+.notes-cal-action:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.notes-cal-empty {
+  padding: 8px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.notes-cal-entries {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.notes-cal-entry {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.12s ease,
+    background 0.12s ease;
+}
+.notes-cal-entry:hover {
+  border-color: var(--accent2);
+  background: var(--surface3);
+}
+.notes-cal-entry-top {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.notes-cal-entry-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.notes-cal-chip {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--surface3);
+  color: var(--dim);
+  font-size: 9.5px;
+}
+.notes-cal-chip-daily,
+.notes-cal-chip-tasks {
+  color: var(--accent2);
+  background: var(--wash-accent);
+}
+.notes-cal-entry-dir {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  color: var(--dim);
+}
+.notes-cal-entry-excerpt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.notes-rail-calendar[data-active='true'] {
+  background: var(--wash-accent);
+  color: var(--accent2);
+}
+@media (max-width: 900px) {
+  .notes-calendar-host {
+    padding: 12px 12px 8px;
+  }
+}
+/* 主区窄(常见 1200 宽窗口):详情变成月历下方的一条,不再占一列。
+   月历 7 列占满宽度,格子里才读得下摘要;详情条和月历共用一条分隔线。 */
+@container (max-width: 980px) {
+  .notes-cal-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+  .notes-cal-detail {
+    /* 百分比 max-height 会先在 auto 行里按内容高度算一遍再封顶(只剩 ~90px),
+       所以窄布局用固定上限 */
+    max-height: 210px;
+    padding: 10px 2px 2px;
+    border: 0;
+    border-top: 1px solid var(--border);
+    border-radius: 0;
+    background: transparent;
+  }
+  /* 日期与「打开当天日记」并排,条目横着排 —— 详情条只用两行 */
+  .notes-cal-detail-top {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+  .notes-cal-detail-stats {
+    margin-top: 3px;
+  }
+  .notes-cal-entries {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-content: flex-start;
+  }
+  .notes-cal-entry {
+    flex: 1 1 240px;
+    background: var(--surface3);
+  }
+  .notes-cal-entry:hover {
+    background: var(--surface4);
+  }
+  .notes-cal-daytext {
+    -webkit-line-clamp: 2;
+  }
+}
+@container (max-width: 620px) {
+  .notes-cal-detail {
+    max-height: 190px;
+  }
+  .notes-cal-entry {
+    flex-basis: 100%;
+  }
+  .notes-cal-daytext {
+    -webkit-line-clamp: 1;
+  }
+}
+
+/* ── 日记：左栏目录行 / 日期上下文条 / 待定的一天 ── */
+
+/* 日记目录像便签目录一样只有一行:不展开,点名字进日历 */
+.notes-folder-name i.notes-folder-daily {
+  color: var(--accent2);
+}
+.notes-folder-row.selected .notes-folder-name i.notes-folder-daily {
+  color: var(--accent);
+}
+
+/* 日期条是 .notes-main 的独立 flex 子项,不塞进 24px 的标题行 / 30px 的模式行 */
+.notes-daily-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 16px 0 18px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface2);
+  color: var(--muted);
+  font-size: 12px;
+}
+.notes-daily-bar .notes-rail-toggle {
+  margin-right: 2px;
+}
+.notes-daily-nav {
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10px;
+  cursor: pointer;
+}
+.notes-daily-nav:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.notes-daily-label {
+  padding: 0 2px;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.notes-daily-today {
+  height: 18px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--wash-accent);
+  color: var(--accent2);
+  font-size: 10.5px;
+  line-height: 18px;
+}
+.notes-daily-spacer {
+  flex: 1;
+}
+.notes-daily-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 12px;
+  border: 1px solid var(--border2);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.notes-daily-back:hover {
+  border-color: var(--accent2);
+  background: var(--wash-accent);
+  color: var(--accent2);
+}
+
+/* 待定的一天:居中空态 + 主按钮 */
+.notes-daily-pending {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: 420px;
+  padding: 0 24px;
+  text-align: center;
+}
+.notes-daily-pending .notes-firstrun-hint {
+  margin: 0;
+}
+.notes-daily-create {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  margin-top: 8px;
+  padding: 0 16px;
+  border: 1px solid var(--accent2);
+  border-radius: 999px;
+  background: var(--wash-accent);
+  color: var(--accent2);
+  font-size: 12.5px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.notes-daily-create:hover:not(:disabled) {
+  background: var(--accent2);
+  color: var(--bg);
+}
+.notes-daily-create:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

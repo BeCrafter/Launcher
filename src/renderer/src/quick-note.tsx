@@ -4,10 +4,17 @@
 
 import React from 'react'
 import ReactDOM from 'react-dom/client'
+import '@fortawesome/fontawesome-free/css/all.min.css'
 import '@fontsource/noto-sans-sc/400.css'
 import '@fontsource/noto-sans-sc/500.css'
+import 'katex/dist/katex.min.css'
 import './styles/base.css'
 import './styles/quick-note.css'
+// 实时模式里的整块渲染(表格 / 引用 / 提示块 / 图表 / 公式 / 嵌入)复用笔记预览的
+// 同一套 DOM 与类名。只加载笔记内容相关的那两份样式,不 import App.tsx。
+import './styles/app-chrome.css'
+import './styles/notes.css'
+import './styles/editor-live.css'
 import { initSettingsFromMain } from './state/settings-store'
 import { AppErrorBoundary } from './boot/ErrorBoundary'
 import { QuickNoteApp } from './modules/notes/QuickNoteApp'

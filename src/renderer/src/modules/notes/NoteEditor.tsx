@@ -49,11 +49,13 @@ import { encodeNoteAssetPath } from '../../lib/note-asset'
 import { languageFor } from '../../lib/code-langs'
 import { TOKEN_STYLE } from '../../lib/code-tokens'
 import { inCodeBlock } from '../../lib/editor-code-block'
+import { applyIndent, handleTab, installTabFocusGuard } from '../../lib/editor-tab'
+import { createLiveExtensions } from '../../lib/editor-live'
 import { markdownFenceInput } from '../../lib/editor-fence'
 import { setBlockAlign } from '../../lib/note-align'
 import { planMarkdownContinuation } from '../../lib/md-list-continuation'
 import { planQuoteExit } from '../../lib/md-quote-continuation'
-import { indentMarkdownLines, listMarkerOf, listSyntaxAt, parseListLine } from '../../lib/md-list-syntax'
+import { listMarkerOf, parseListLine } from '../../lib/md-list-syntax'
 import { minimalTextChange, type TextChange } from '../../lib/text-change'
 import { toggleTaskLine } from '../../lib/note-task'
 import { showToast } from '../../lib/utils'
@@ -209,95 +211,6 @@ function continueMarkdownMarkup(view: EditorView): boolean {
     userEvent: 'input'
   })
   return true
-}
-
-/**
- * 缩进一批行:每行做「整行纯函数 → 新行」,但只替换真正变化的那一段。
- * 整行替换会把行内光标映射到行首;最小 diff 让它留在原来的文字上。
- * 无序标记由**上一级列表项**决定(见 `indentMarkdownLines`);
- * 围栏 / 缩进代码块里的列表样文本只缩进、不换标记(那是代码,不是列表)。
- * 一次 dispatch:撤销只记一步,自动保存只触发一次。
- */
-function applyIndent(view: EditorView, lineNumbers: Iterable<number>, dir: 'in' | 'out'): void {
-  const doc = view.state.doc
-  const lines: string[] = []
-  for (let n = 1; n <= doc.lines; n += 1) lines.push(doc.line(n).text)
-
-  // 调用方给的是 1-based 文档行号;代码块里的目标行只缩进、不换标记
-  const targets = [...new Set(lineNumbers)].filter((n) => n >= 1 && n <= doc.lines)
-  const skipMarker = new Set<number>()
-  for (const n of targets) if (inCodeBlock(view, doc.line(n).from)) skipMarker.add(n - 1)
-
-  const next = indentMarkdownLines(lines, targets.map((n) => n - 1), dir, 2, { skipMarker })
-  if (next === null) return
-  const changes: TextChange[] = []
-  for (const [index, text] of next) {
-    const line = doc.line(index + 1)
-    const change = minimalTextChange(line.text, text, line.from)
-    if (change !== null) changes.push(change)
-  }
-  if (changes.length > 0) view.dispatch({ changes, userEvent: 'input' })
-}
-
-/** 有选区(单行或多行)就整批增减一级缩进;始终消费按键。 */
-function indentSelection(view: EditorView, dir: 'in' | 'out'): boolean {
-  const { doc, selection } = view.state
-  // 多光标时把每个光标覆盖的行并起来,同一行只改一次
-  const lineNumbers = new Set<number>()
-  for (const range of selection.ranges) {
-    const first = doc.lineAt(range.from).number
-    const last = doc.lineAt(range.to).number
-    for (let n = first; n <= last; n += 1) lineNumbers.add(n)
-  }
-  applyIndent(view, lineNumbers, dir)
-  return true
-}
-
-/** 普通段落:Tab 在光标处插入一级空格。 */
-function insertSpacesAtCursor(view: EditorView, width: number): boolean {
-  view.dispatch(view.state.replaceSelection(' '.repeat(width)), { userEvent: 'input' })
-  return true
-}
-
-/** 普通段落:Shift+Tab 删掉光标前最多一级的空格(或一个 Tab)。 */
-function removeSpacesBeforeCursor(view: EditorView, width: number): boolean {
-  let changed = false
-  const state = view.state
-  const tr = state.changeByRange((range) => {
-    if (!range.empty) return { range }
-    const before = state.sliceDoc(Math.max(0, range.head - width), range.head)
-    const match = /(?:\t| +)$/.exec(before)
-    if (match === null) return { range }
-    changed = true
-    const from = range.head - match[0].length
-    return {
-      changes: { from, to: range.head, insert: '' },
-      range: EditorSelection.cursor(from)
-    }
-  })
-  if (changed) view.dispatch({ ...tr, userEvent: 'input' })
-  return true
-}
-
-/**
- * Tab / Shift+Tab:编辑器内**始终消费**,焦点不再被移出到工具栏。
- * 列表项与代码块整行增减缩进(无序标记跟随上一级);普通段落改光标处的空格。
- * 输入法组合中与补全弹窗打开时不接管,避免抢掉它们的按键。
- */
-function handleTab(view: EditorView, dir: 'in' | 'out'): boolean {
-  if (view.composing) return false
-  if (completionStatus(view.state) === 'active') return false
-  const { doc, selection } = view.state
-  if (selection.ranges.some((range) => !range.empty)) return indentSelection(view, dir)
-  const head = selection.main.head
-  const headLine = doc.lineAt(head)
-  const docLines: string[] = []
-  for (let n = 1; n <= doc.lines; n += 1) docLines.push(doc.line(n).text)
-  // 顶格的 `a. 注意` 不是列表,Tab 插空格;缩进在字母档里的 `a.` 仍整行缩进
-  if (inCodeBlock(view, head) || listSyntaxAt(docLines, headLine.number - 1) !== null) {
-    return indentSelection(view, dir)
-  }
-  return dir === 'in' ? insertSpacesAtCursor(view, 2) : removeSpacesBeforeCursor(view, 2)
 }
 
 /**
@@ -557,7 +470,8 @@ export function NoteEditor({
   onBlockMenu,
   onEmptyMenu,
   pinnedLine,
-  wikiTargets
+  wikiTargets,
+  live
 }: {
   value: string
   /** 笔记 store 的 docSession:变化即「换了一篇文档」,复位滚动/选区/撤销栈 */
@@ -576,6 +490,8 @@ export function NoteEditor({
   pinnedLine?: number | null
   /** `[[` 补全的候选(笔记 id + 标题) */
   wikiTargets: readonly WikiTarget[]
+  /** 实时模式:光标行显示源码,其余行排版。只给日记用 */
+  live: boolean
 }): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const viewRef = useRef<EditorView | null>(null)
@@ -583,6 +499,11 @@ export function NoteEditor({
   const externalValue = useRef(value)
   // 撤销栈挂在 compartment 里:换笔记时把它摘掉再挂回,新文档从空栈开始
   const historyComp = useMemo(() => new Compartment(), [])
+  // 折叠与实时排版也走 compartment:同一实例里切换模式,不重建 CodeMirror
+  const foldComp = useMemo(() => new Compartment(), [])
+  const liveComp = useMemo(() => new Compartment(), [])
+  const liveExt = useMemo(() => createLiveExtensions(), [])
+  const lastLive = useRef(live)
   const lastSession = useRef(docSession)
   const onChangeRef = useRef(onChange)
   onChangeRef.current = onChange
@@ -1203,7 +1124,8 @@ export function NoteEditor({
             onBlockMenu: (block, anchor, line) => onBlockMenuRef.current?.(block, anchor, line),
             onEmptyMenu: (line, anchor) => onEmptyMenuRef.current?.(line, anchor)
           }),
-          markdownBlockFolding(),
+          foldComp.of(live ? [] : markdownBlockFolding()),
+          liveComp.of(live ? liveExt : []),
           // 选中文字时浮出的小工具条（有选区时块手柄自己让位）
           markdownSelectionBubble(),
           // 查找匹配的底色（面板派发 effect 才出现，平时是空集）
@@ -1290,19 +1212,12 @@ export function NoteEditor({
     })
     viewRef.current = view
 
-    // Escape 会让 CodeMirror 进入 2 秒「Tab 交给浏览器」的无障碍模式;它在 keymap
-    // **之前**就 return,于是列表里的 Tab 不缩进、焦点反而跑到工具栏。
-    // 在祖先节点(不是 contentDOM)的 capture 阶段退出该模式,让最高优先级的
-    // Tab keymap 拿到同一个事件;输入法组合中与补全弹窗打开时不干预。
-    const onTabKeyDownCapture = (event: KeyboardEvent): void => {
-      if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return
-      if (view.composing || completionStatus(view.state) === 'active') return
-      view.setTabFocusMode(false)
-    }
-    view.dom.addEventListener('keydown', onTabKeyDownCapture, true)
+    // Escape 会让 CodeMirror 进入 2 秒「Tab 交给浏览器」的无障碍模式。
+    // 守卫挂在编辑器 DOM 的 capture 阶段,让最高优先级的 Tab keymap 拿到同一个事件。
+    const removeTabGuard = installTabFocusGuard(view)
 
     return () => {
-      view.dom.removeEventListener('keydown', onTabKeyDownCapture, true)
+      removeTabGuard()
       view.destroy()
       viewRef.current = null
     }
@@ -1362,11 +1277,35 @@ export function NoteEditor({
     }
   }, [value, docSession, historyComp])
 
+  /*
+   * 实时 ↔ 编辑/预览:同一实例里换扩展。
+   * 进入实时先复位折叠 —— 折叠会隐藏若干行,而整块 replace widget 又覆盖同一段,
+   * 两者叠加会出现「看不见也编辑不到」的区段。实时下干脆不注册 folding。
+   */
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view || live === lastLive.current) return
+    lastLive.current = live
+    if (live) unfoldAll(view)
+    view.dispatch({
+      effects: [
+        foldComp.reconfigure(live ? [] : markdownBlockFolding()),
+        liveComp.reconfigure(live ? liveExt : [])
+      ]
+    })
+  }, [live, foldComp, liveComp, liveExt])
+
   // 块菜单开着 → 手柄钉在那一行（菜单不关，它就不收）
   useEffect(() => {
     const view = viewRef.current
     if (view !== null) setPinnedLine(view, pinnedLine ?? null)
   }, [pinnedLine])
 
-  return <div className="note-editor-host" ref={hostRef} />
+  return (
+    <div
+      className={'note-editor-host' + (live ? ' md-live' : '')}
+      data-live-mode={live ? 'true' : undefined}
+      ref={hostRef}
+    />
+  )
 }

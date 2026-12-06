@@ -301,12 +301,15 @@ describe('AI 协议配置:上下文窗口覆盖', () => {
   })
 })
 
-describe('快速便签设置', () => {
+describe('快速便签 / 日记设置', () => {
   it('默认值', () => {
     const s = normalizeSettings({})
     expect(s.quickNoteEnabled).toBe(true)
     expect(s.quickNoteShortcut).toBe('CommandOrControl+Alt+N')
     expect(s.quickNoteDir).toBe('便签')
+    expect(s.dailyNoteDir).toBe('日记')
+    // 模板默认不设置:不套模板,由用户在设置里选任意笔记
+    expect(s.dailyNoteTemplate).toBe('')
   })
 
   it('快捷键:截断、空串保留为不注册,非字符串回默认', () => {
@@ -325,6 +328,15 @@ describe('快速便签设置', () => {
     expect(normalizeSettings({ quickNoteDir: '' }).quickNoteDir).toBe('')
     expect(normalizeSettings({ quickNoteDir: '../escape' }).quickNoteDir).toBe('便签')
     expect(normalizeSettings({ quickNoteDir: '.hidden' }).quickNoteDir).toBe('便签')
+    expect(normalizeSettings({ dailyNoteDir: '/abs' }).dailyNoteDir).toBe('日记')
+    expect(normalizeSettings({ dailyNoteDir: '' }).dailyNoteDir).toBe('')
+    expect(normalizeSettings({ dailyNoteTemplate: '模板/日记/周' }).dailyNoteTemplate).toBe(
+      '模板/日记/周'
+    )
+    // 模板可空:空串 = 不套模板
+    expect(normalizeSettings({ dailyNoteTemplate: '' }).dailyNoteTemplate).toBe('')
+    expect(normalizeSettings({ dailyNoteTemplate: '../模板' }).dailyNoteTemplate).toBe('')
+    expect(normalizeSettings({ dailyNoteTemplate: 42 }).dailyNoteTemplate).toBe('')
   })
 
   it('开关只收布尔', () => {

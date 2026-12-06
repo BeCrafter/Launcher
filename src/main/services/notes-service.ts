@@ -22,7 +22,6 @@ import { extname, join } from 'node:path'
 import { resolveAssetRel } from '../domains/note-asset'
 import { resolveExternalPath } from './notes-protocol'
 import {
-  EXCERPT_MAX,
   MAX_ASSET_BYTES,
   MAX_ASSET_FOR_AI,
   MAX_BODY_FOR_AI,
@@ -79,6 +78,7 @@ import {
 import { decodeTextBytes, encodeTextBytes, normalizeEol } from '../../shared/text-file'
 import { extractNoteLinks } from '../../shared/wikilinks'
 import { repairSourceSentinels } from '../../shared/source-sentinel'
+import { countTasks, excerptOf } from '../../shared/note-text'
 import { resolveContainedFile } from '../domains/note-file'
 import { importPathsIntoNotes, resolveNoteFile as resolveFileInNotes } from './note-import'
 import {
@@ -424,22 +424,6 @@ export function createNotesService(opts: {
     return title.slice(title.lastIndexOf('/') + 1) === baseNameOf(id)
   }
 
-  function excerptOf(body: string): string {
-    let inFence = false
-    for (const raw of body.split('\n')) {
-      const line = raw.trim()
-      if (/^(?:```|~~~)/.test(line)) {
-        inFence = !inFence
-        continue
-      }
-      if (inFence || line === '' || line.startsWith('#')) continue
-      if (line.startsWith('![')) continue // 图片行当摘录没有意义
-      const stripped = line.replace(/^(?:>\s*)*(?:[-*+]\s+|\d+[.)]\s+)?/, '')
-      return stripped.slice(0, EXCERPT_MAX)
-    }
-    return ''
-  }
-
   interface Parsed {
     meta: NoteMeta
     body: string
@@ -458,6 +442,7 @@ export function createNotesService(opts: {
     const body = repairSourceSentinels(bodyText(split))
     // 出站链接顺手抽出来,供渲染层反查「链接到这篇」。只存限量快照,没有链接就不写字段。
     const links = extractNoteLinks(body)
+    const tasks = countTasks(body)
     return {
       split,
       body,
@@ -488,6 +473,8 @@ export function createNotesService(opts: {
         ...(fields.stickyTheme !== undefined ? { stickyTheme: fields.stickyTheme } : {}),
         ...(fields.stickyShade !== undefined ? { stickyShade: fields.stickyShade } : {}),
         excerpt: excerptOf(body),
+        ...(fields.date !== undefined ? { date: fields.date } : {}),
+        ...(tasks.total > 0 ? { tasks } : {}),
         ...(links.length > 0 ? { links } : {}),
         mtimeMs,
         size,

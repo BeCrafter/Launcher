@@ -2522,6 +2522,41 @@ export default [
       eq(stuck.resizable, false, '收起后不能拖边改尺寸')
       ok(Math.abs(stuck.width - 300) <= 2, `收起后宽度固定 300,实际 ${stuck.width}`)
     }
+  },
+  {
+    id: 'capture/live-task-toggle',
+    area: 'capture',
+    title: '便签实时排版里的任务项可点:勾上 / 取消直接改源码,窗口不收起',
+    tags: ['capture', 'live'],
+    fixture: BASIC,
+    async run(ctx) {
+      clearStickies(ctx.profileDir)
+      await ctx.openQuickNote()
+      const q = await ctx.quickNoteWindow()
+      await ctx.quickNoteType('- [ ] 买奶\n第二行')
+      await q.waitFor(`document.querySelector('.qn-task-box') !== null`, {
+        timeout: 5000,
+        message: '任务行渲染成复选框'
+      })
+
+      await q.eval(`document.querySelector('.qn-task-box')?.click()`)
+      await q.waitFor(
+        `document.querySelector('.quick-note-editor')?.quickNoteDoc?.().includes('- [x] 买奶') === true`,
+        { timeout: 5000, message: '勾上后源码改成 [x]' }
+      )
+      eq(
+        await q.eval(`document.querySelector('.qn-task-box')?.checked`),
+        true,
+        '复选框显示为勾上'
+      )
+
+      await q.eval(`document.querySelector('.qn-task-box')?.click()`)
+      await q.waitFor(
+        `document.querySelector('.quick-note-editor')?.quickNoteDoc?.().includes('- [ ] 买奶') === true`,
+        { timeout: 5000, message: '再点一次源码回到 [ ]' }
+      )
+      eq(await ctx.quickNoteShown(), true, '切换任务不会收起便签')
+    }
   }
 ]
 

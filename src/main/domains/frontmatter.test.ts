@@ -187,6 +187,41 @@ describe('读:refs', () => {
   })
 })
 
+describe('读:只读 date', () => {
+  it('合法日期与 ISO 日期时间前缀都取日期部分', () => {
+    expect(fields('---\ndate: 2026-11-24\n---\n').date).toBe('2026-11-24')
+    expect(fields('---\ndate: 2026-11-24T09:30:00+08:00\n---\n').date).toBe('2026-11-24')
+    expect(fields('---\ndate: 2026-11-24 09:30\n---\n').date).toBe('2026-11-24')
+    expect(fields('---\ndate: "2026-11-24"\n---\n').date).toBe('2026-11-24')
+  })
+
+  it('不存在的日历日与文本日期忽略', () => {
+    expect(fields('---\ndate: 2026-02-30\n---\n').date).toBeUndefined()
+    expect(fields('---\ndate: 明天\n---\n').date).toBeUndefined()
+    expect(fields('---\ndate: 2026-13-01\n---\n').date).toBeUndefined()
+  })
+
+  it('嵌套块与块标量里的 date 不算顶层属性', () => {
+    expect(fields('---\naliases:\n  date: 2026-11-24\n---\n').date).toBeUndefined()
+    expect(fields('---\ndate: |\n  2026-11-24\n---\n').date).toBeUndefined()
+  })
+
+  it('写路径从不产出、也不改写 date 行', () => {
+    const text = '---\ntitle: 标题\ndate: 2026-11-24\ncustom: keep\n---\nbody'
+    const out = apply(text, { title: '新标题', updated: '2026-11-24T10:00:00' })
+    expect(out).toContain('date: 2026-11-24')
+    expect(out.match(/^date:/gm)).toHaveLength(1) // 不重复
+    expect(out).toContain('custom: keep')
+    // 完全不带 date 的 patch 也不能凭空加上它
+    expect(apply('---\ntitle: 标题\n---\nbody', { title: '新' })).not.toContain('date:')
+  })
+
+  it('renderFrontmatter 不会把读到的 date 序列化出去', () => {
+    const out = renderFrontmatter({ title: '标题' })
+    expect(out.join('\n')).not.toContain('date:')
+  })
+})
+
 describe('写:只动拥有的行', () => {
   it('未知顶层键在 patch 后逐字节存活且位置不变', () => {
     const text = [

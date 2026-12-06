@@ -79,6 +79,11 @@ export interface AiProvidersConfig {
 }
 
 export interface LauncherSettings {
+  /**
+   * 设置 schema 版本:写盘时记录当前版本,main 加载旧配置时据此判断要不要迁移。
+   * 读取端一律当成当前版本,不做版本分支 —— 迁移只在 `settings/store.ts` 的 load() 里跑。
+   */
+  settingsVersion: number
   // ── 外观与语言 ──
   theme: ThemeMode
   language: Language
@@ -122,7 +127,7 @@ export interface LauncherSettings {
   notesTableBorder: TableBorder
   /** 表格边框颜色;**空串 = 跟主题**(用 --border) */
   notesTableBorderColor: string
-  // ── 快速便签 ──
+  // ── 快速便签 / 日记 ──
   /**
    * 快速便签窗口总开关。关掉只是不再注册全局快捷键,菜单入口仍在
    * (否则关掉之后就没有任何办法写便签了)。
@@ -132,6 +137,13 @@ export interface LauncherSettings {
   quickNoteShortcut: string
   /** 便签落点目录(相对笔记目录的安全 note id);空串 = 根层 */
   quickNoteDir: string
+  /** 日记落点目录(相对笔记目录的安全 note id);空串 = 根层 */
+  dailyNoteDir: string
+  /**
+   * 日记模板笔记的完整 note id;空串 = 不套模板(正文为空)。
+   * 在「设置 → 笔记 → 日记」里从现有笔记中选,不再有约定俗成的固定路径。
+   */
+  dailyNoteTemplate: string
   /** 全部便签共用的色板。单张便签可以在自己的 frontmatter 里覆盖 */
   quickNoteTheme: QuickNoteThemeId
   /** 全部便签共用的深浅。system 跟随系统,不跟主应用的 theme 绑死 */
@@ -214,7 +226,11 @@ export interface NotesSyncSettings {
   s3: NotesSyncS3Config
 }
 
+/** 当前设置 schema 版本,迁移按它判断新旧(见 LauncherSettings.settingsVersion) */
+export const SETTINGS_VERSION = 2
+
 export const DEFAULT_SETTINGS: LauncherSettings = {
+  settingsVersion: SETTINGS_VERSION,
   theme: 'system',
   language: 'zh-CN',
   sidebarCollapsed: false,
@@ -237,13 +253,16 @@ export const DEFAULT_SETTINGS: LauncherSettings = {
   notesTableBorder: 'thin',
   // 空串 = 跟主题
   notesTableBorderColor: '',
-  // 快速便签
+  // 快速便签 / 日记
   quickNoteEnabled: true,
   quickNoteShortcut: 'CommandOrControl+Alt+N',
   quickNoteDir: '便签',
   quickNoteTheme: 'violet',
   quickNoteShade: 'system',
   quickNoteOpacity: QUICK_NOTE_OPACITY_DEFAULT,
+  dailyNoteDir: '日记',
+  // 空串 = 不套模板。模板由用户在设置里选,不做路径约定
+  dailyNoteTemplate: '',
   authCacheMin: 5,
   confirmDangerous: true,
   // ⚠ schema 里唯一的引用型默认值:normalizeServiceOverrides 始终返回新对象,
@@ -447,6 +466,8 @@ export function normalizeSettings(raw: unknown): LauncherSettings {
   // 先定协议,再解析协议配置:老配置的全局 aiModelId 只迁给「当时生效的那个协议」
   const activeAiProviderId = enumOr(r.aiProviderId, AI_PROVIDER_VALUES, d.aiProviderId)
   return {
+    // 读到的旧配置一律视为当前版本:迁移已在 store.load() 里做完
+    settingsVersion: SETTINGS_VERSION,
     // 外观与语言
     theme: enumOr(r.theme, THEME_VALUES, d.theme),
     language: enumOr(r.language, LANGUAGE_VALUES, d.language),
@@ -476,13 +497,16 @@ export function normalizeSettings(raw: unknown): LauncherSettings {
       typeof r.notesTableBorderColor === 'string' && TABLE_COLOR_RE.test(r.notesTableBorderColor.trim())
         ? r.notesTableBorderColor.trim()
         : d.notesTableBorderColor,
-    // 快速便签(快捷键空串 = 不注册;目录空串 = 根层)
+    // 快速便签 / 日记(快捷键空串 = 不注册;目录空串 = 根层)
     quickNoteEnabled: boolOr(r.quickNoteEnabled, d.quickNoteEnabled),
     quickNoteShortcut:
       typeof r.quickNoteShortcut === 'string'
         ? r.quickNoteShortcut.trim().slice(0, QUICK_NOTE_SHORTCUT_MAX)
         : d.quickNoteShortcut,
     quickNoteDir: noteIdOr(r.quickNoteDir, d.quickNoteDir, true),
+    dailyNoteDir: noteIdOr(r.dailyNoteDir, d.dailyNoteDir, true),
+    // 模板可空:空串 = 不套模板
+    dailyNoteTemplate: noteIdOr(r.dailyNoteTemplate, '', true),
     quickNoteTheme: enumOr(r.quickNoteTheme, QUICK_NOTE_THEMES, d.quickNoteTheme),
     quickNoteShade: enumOr(r.quickNoteShade, QUICK_NOTE_SHADES, d.quickNoteShade),
     quickNoteOpacity: clampQuickNoteOpacity(

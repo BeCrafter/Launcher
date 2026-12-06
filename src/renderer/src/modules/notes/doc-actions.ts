@@ -11,6 +11,11 @@ import { create } from 'zustand'
 import { baseNameOf } from '@shared/notes'
 import { useFilesStore } from '../../state/files-store'
 import { useNotesStore } from '../../state/notes-store'
+import { useSettingsStore } from '../../state/settings-store'
+import { openOrCreateDaily, type DailyOpenResult } from '../../lib/daily-note'
+import { dailyNoteId, resolveDailyDir } from '../../lib/note-template'
+import { cleanIpcErrorMessage } from '../../lib/ipc-error'
+import { showToast } from '../../lib/utils'
 
 /**
  * 当前要显示的文档种类。**按用户最后一次点击同步切换**,而不是从两个 store 的状态反推:
@@ -53,18 +58,41 @@ function pushOrigin(from: DocOrigin | null): void {
   )
 }
 
+/**
+ * 相邻日导航的序号。点「前一天/后一天」要先读盘判断文件在不在,
+ * 连点时只认最后一次 —— 旧的读盘结果晚到不能把用户已经选的日期盖掉。
+ */
+let dailyNavSeq = 0
+
 export function openNoteDoc(id: string, from: DocOrigin | null = null): void {
+  dailyNavSeq += 1
   pushOrigin(from)
   useActiveDoc.setState({ kind: 'note' })
+  useNotesStore.getState().closeCalendar()
   void useFilesStore.getState().leave()
   void useNotesStore.getState().open(id)
 }
 
 export function openFileDoc(path: string, from: DocOrigin | null = null): void {
+  dailyNavSeq += 1
   pushOrigin(from)
   useActiveDoc.setState({ kind: 'file' })
+  // 文件页不会经过 notes.open(),待定日要在这里显式让位
+  useNotesStore.getState().clearPendingDay()
+  useNotesStore.getState().closeCalendar()
   void useNotesStore.getState().leave()
   void useFilesStore.getState().open(path)
+}
+
+/**
+ * 进日历:文件页开着也能进。日历不是文档,先把文件让出去;
+ * 笔记的草稿由 notes.openCalendar() 交给后台保存(日历首帧用草稿覆盖)。
+ */
+export function openCalendarView(): void {
+  pushOrigin(null)
+  useActiveDoc.setState({ kind: 'note' })
+  void useFilesStore.getState().leave()
+  useNotesStore.getState().openCalendar()
 }
 
 /**
@@ -75,11 +103,65 @@ export function returnToOrigin(): void {
   const origins = useDocOrigins.getState().origins
   const target = origins[origins.length - 1]
   if (target === undefined) return
+  dailyNavSeq += 1
   useDocOrigins.setState({ origins: origins.slice(0, -1) })
   useActiveDoc.setState({ kind: 'file' })
+  useNotesStore.getState().clearPendingDay()
+  useNotesStore.getState().closeCalendar()
   // 先让来源文档在后台保存并收起,再开目标;open() 会作废这次的收起结果,
   // 但 flush 已经把脏内容写下去了(和 openFileDoc 同序)。
   void useNotesStore.getState().leave()
   void useFilesStore.getState().leave()
   void useFilesStore.getState().open(target.path)
+}
+
+/** 日记目录(用户设置)下某一天的笔记 id */
+function dailyIdOf(date: string): string {
+  const dir = resolveDailyDir(useSettingsStore.getState().settings?.dailyNoteDir)
+  return dailyNoteId(dir, date)
+}
+
+/**
+ * 打开某一天的日记:先确认磁盘上是否真的存在(列表可能因为刚删/刚建而滞后),
+ * 存在则打开,不存在则进入「待定的一天」(不自动建文件)。
+ */
+export function openDailyDate(date: string): void {
+  const seq = ++dailyNavSeq
+  const id = dailyIdOf(date)
+  void (async () => {
+    try {
+      const note = await window.launcher.notes.read(id)
+      if (seq !== dailyNavSeq) return
+      if (note !== null) openNoteDoc(note.id)
+      else openPendingDayDoc(date)
+    } catch (err) {
+      if (seq !== dailyNavSeq) return
+      showToast(cleanIpcErrorMessage(err), '#f87171', 'fa-circle-exclamation')
+    }
+  })()
+}
+
+/** 主区切到「这一天还没有日记」占位视图;真正的文件等用户点创建 */
+export function openPendingDayDoc(date: string): void {
+  pushOrigin(null)
+  useActiveDoc.setState({ kind: 'note' })
+  void useFilesStore.getState().leave()
+  useNotesStore.getState().openPendingDay(date)
+}
+
+/** 返回日历并选中那一天。setCalendarMonth 会清空选中,所以必须先切月再选日 */
+export function returnToCalendar(date: string): void {
+  dailyNavSeq += 1
+  openCalendarView()
+  const notes = useNotesStore.getState()
+  notes.setCalendarMonth(date.slice(0, 7))
+  notes.selectCalendarDay(date)
+}
+
+/** 待定日里点「新建当天日记」:按设置里的目录与模板落盘,再正常打开 */
+export async function createDailyDoc(date: string): Promise<DailyOpenResult> {
+  dailyNavSeq += 1
+  const result = await openOrCreateDaily(date)
+  openNoteDoc(result.id)
+  return result
 }

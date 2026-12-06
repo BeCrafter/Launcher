@@ -439,7 +439,7 @@ export class NoteE2EContext {
 
   async openMovePicker(text) {
     await this.openBlockMenu(text)
-    // 固定顺序:插入到下方 / 分隔线 / 复制区块 / 移动到… / 复制 / 删除 / 图表 / 嵌入
+    // 固定顺序:插入到下方 / 分隔线 / 复制区块 / 移动到… / 复制 / 删除 / 图表 / 嵌入 / 公式
     await this.clickBlockMenuItem(3)
     await this.cdp.waitFor(`document.querySelector('.notes-move-picker') !== null`, {
       message: '「移动到…」面板打开'
@@ -777,6 +777,8 @@ export class NoteE2EContext {
       Escape: ['Escape', 'Escape', 27],
       Home: ['Home', 'Home', 36],
       End: ['End', 'End', 35],
+      PageUp: ['PageUp', 'PageUp', 33],
+      PageDown: ['PageDown', 'PageDown', 34],
       Tab: ['Tab', 'Tab', 9],
       Backspace: ['Backspace', 'Backspace', 8],
       Delete: ['Delete', 'Delete', 46]

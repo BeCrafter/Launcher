@@ -174,7 +174,7 @@ describe('CSS 契约:代码高亮词表两边对齐', () => {
   })
 })
 
-describe('CSS 契约:编辑区是源码模式,不是渲染视图', () => {
+describe('CSS 契约:源码模式（编辑 / 分栏）下编辑区不是渲染视图', () => {
   /**
    * 事故:编辑区曾经把标题放大到 19px、给代码块加整块底色、给引用加竖条、
    * 把正文限宽居中 —— 结果它读起来像「一份渲染过的文档」而不是源码,
@@ -222,7 +222,36 @@ describe('CSS 契约:编辑区是源码模式,不是渲染视图', () => {
   it('编辑器不注册行装饰(行装饰是「按语法树给某类行换外观」,必然破坏等高)', () => {
     // 要加回来的话,先读 notes.css 里那段注释:留白必须走 ::before/::after,
     // 直接给 .cm-line 加纵向 padding 会让 CodeMirror 的行高测量出偏差。
+    // 这条只约束源码模式(编辑/分栏);日记的实时排版住在 lib/editor-live.ts,
+    // 必须由 NoteEditor 的 liveComp 门控,且只在 `.md-live` 作用域生效。
     expect(readSrc('modules/notes/NoteEditor.tsx')).not.toContain('Decoration.line')
+  })
+
+  it('实时排版只在 .md-live 作用域', () => {
+    const bad: string[] = []
+    for (const { selector } of rulesOf(read('editor-live.css'))) {
+      for (const part of selector.split(',')) {
+        if (!/\.(qn|tk)-/.test(part)) continue
+        if (!part.includes('.md-live')) bad.push(part.trim())
+      }
+    }
+    expect(
+      bad,
+      `这些实时排版规则没有 .md-live 前缀,会漏进普通笔记的源码模式:\n${bad.join('\n')}`
+    ).toEqual([])
+    // 旧位置不能留着同名规则 —— 两份尺寸会互相打架
+    const stray = rulesOf(read('notes.css'))
+      .map((r) => r.selector)
+      .filter((s) => /\.qn-(h[1-6]|code-block|hr|details)\b/.test(s))
+    expect(stray, `notes.css 里不应再有实时排版规则:\n${stray.join('\n')}`).toEqual([])
+  })
+
+  it('实时扩展由 compartment 门控,两个入口都加载共用样式', () => {
+    const editor = readSrc('modules/notes/NoteEditor.tsx')
+    expect(editor).toContain('createLiveExtensions')
+    expect(editor).toContain('liveComp')
+    expect(readSrc('main.tsx')).toContain('styles/editor-live.css')
+    expect(readSrc('quick-note.tsx')).toContain('styles/editor-live.css')
   })
 
   it('编辑器用等宽字体,且中文有黑体回退(不能落到宋体)', () => {

@@ -36,7 +36,11 @@ import { useFilesStore } from '../../state/files-store'
 import { useNotesStore } from '../../state/notes-store'
 import { useSettingsStore } from '../../state/settings-store'
 import { showToast } from '../../lib/utils'
-import { openFileDoc, openNoteDoc, useActiveDocKind } from './doc-actions'
+import { cleanIpcErrorMessage } from '../../lib/ipc-error'
+import { openOrCreateDaily } from '../../lib/daily-note'
+import { isDailyNote, resolveDailyDir } from '../../lib/note-template'
+import { todayDate } from '../../lib/notes-calendar'
+import { openCalendarView, openFileDoc, openNoteDoc, useActiveDocKind } from './doc-actions'
 import { NotesNewMenu, type NewItemKind } from './NotesNewMenu'
 
 /**
@@ -514,6 +518,7 @@ export function NotesRail(): React.JSX.Element {
   const files = useNotesStore((s) => s.files)
   const expanded = useNotesStore((s) => s.expanded)
   const selectedFolder = useNotesStore((s) => s.selectedFolder)
+  const calendarOpen = useNotesStore((s) => s.calendarOpen)
   const loaded = useNotesStore((s) => s.loaded)
   const error = useNotesStore((s) => s.error)
   const truncated = useNotesStore((s) => s.truncated)
@@ -524,6 +529,8 @@ export function NotesRail(): React.JSX.Element {
   const tagFilter = useNotesStore((s) => s.tagFilter)
   const currentId = useNotesStore((s) => s.currentId)
   const openingId = useNotesStore((s) => s.openingId)
+  const draft = useNotesStore((s) => s.draft)
+  const pendingDay = useNotesStore((s) => s.pendingDay)
   // 文件是「同一时刻只开一个文档」的另一半:文件打开时笔记行不再高亮
   const activeFilePath = useFilesStore((s) => s.file?.path ?? null)
   const openingFilePath = useFilesStore((s) => s.openingPath)
@@ -1167,6 +1174,10 @@ export function NotesRail(): React.JSX.Element {
   const tagCounts = useMemo(() => aggregateTags(notes), [notes])
   // 便签目录的笔记不进左栏行,也不进顶部置顶区。点目录名才在主区看卡片
   const stickyDir = (useSettingsStore((s) => s.settings?.quickNoteDir) ?? '便签').trim()
+  // 日记目录同样只有一行:点目录名进日历,不展开每天的笔记
+  const dailyDir = resolveDailyDir(useSettingsStore((s) => s.settings?.dailyNoteDir))
+  const isDailyFolder = (path: string): boolean => dailyDir !== '' && path === dailyDir
+  const isDailyDraft = draft !== null && isDailyNote(draft.id, dailyDir)
 
   const visible = useMemo(() => {
     let list = searchResults ?? notes
@@ -1787,6 +1798,10 @@ export function NotesRail(): React.JSX.Element {
       void window.launcher.quickNote.open()
       return
     }
+    if (kind === 'daily') {
+      void openTodayDaily()
+      return
+    }
     if (kind === 'folder') {
       startEdit({ mode: 'create', kind: 'folder', parent, path: '' })
       return
@@ -1795,6 +1810,21 @@ export function NotesRail(): React.JSX.Element {
     const name =
       kind === 'note' ? NEW_DOC_NAME : kind === 'canvas' ? NEW_CANVAS_NAME : NEW_DRAWIO_NAME
     startEdit({ mode: 'create', kind: 'note', parent, path: '' }, name)
+  }
+  /**
+   * 今天的日记:已存在就打开(绝不覆盖);不存在才按设置里的模板创建。
+   * 目录/模板的规则收在 lib/daily-note.ts,日历的「新建当天日记」也走同一条路径。
+   */
+  const openTodayDaily = async (): Promise<void> => {
+    try {
+      const { id, templateMissing } = await openOrCreateDaily(todayDate(new Date()))
+      if (templateMissing) {
+        showToast(t('notes.daily.templateMissing'), '#fbbf24', 'fa-triangle-exclamation')
+      }
+      openNoteDoc(id)
+    } catch (err) {
+      showToast(cleanIpcErrorMessage(err), '#f87171', 'fa-circle-exclamation')
+    }
   }
   /**
    * 新建文档:输入框里是完整文件名。
@@ -2190,7 +2220,9 @@ export function NotesRail(): React.JSX.Element {
     for (const f of node.folders) {
       const folding = foldingId === f.path
       const isOpen = expanded.has(f.path) || folding
-      const selected = selectedFolder === f.path
+      const selected =
+        selectedFolder === f.path ||
+        (isDailyFolder(f.path) && (calendarOpen || pendingDay !== null || isDailyDraft))
       const renaming = edit !== null && edit.mode === 'rename' && edit.path === f.path
       out.push(
         <div
@@ -2206,6 +2238,7 @@ export function NotesRail(): React.JSX.Element {
           data-landing={landingOf(flight, f.path, 'folder') ? 'true' : undefined}
           data-folder-path={f.path}
           data-drop-folder={f.path}
+          data-daily-folder={isDailyFolder(f.path) ? 'true' : undefined}
           onDragOver={(e) => {
             // OS 文件拖入由 rail 根节点统一处理(要借用 data-drop-folder 取落点)
             if (hasFiles(e) || !canDropInto(f.path)) return
@@ -2223,10 +2256,14 @@ export function NotesRail(): React.JSX.Element {
               type="button"
               className="notes-folder-name"
               draggable={!flat && !moving}
-              aria-expanded={isStickyFolder(f.path) ? undefined : isOpen}
+              aria-expanded={isStickyFolder(f.path) || isDailyFolder(f.path) ? undefined : isOpen}
               onClick={() => {
+                // 日记目录和便签目录一样没有可展开的笔记行:点目录名进主区
+                if (isDailyFolder(f.path)) {
+                  openCalendarView()
+                  return
+                }
                 setSelectedFolder(f.path)
-                // 便签目录没有可展开的笔记行，点它只切到主区的卡片墙
                 if (!isStickyFolder(f.path)) toggleFolder(f.path)
               }}
               title={f.path}
@@ -2269,6 +2306,9 @@ export function NotesRail(): React.JSX.Element {
                     )}
                   </svg>
                 </i>
+              ) : isDailyFolder(f.path) ? (
+                // 日记目录:日历图标,和便签的翻角图标同一 14px 槽
+                <i className="fa-regular fa-calendar notes-folder-daily" aria-hidden="true" />
               ) : (
                 <i
                   className={isOpen && !folding ? 'fa-regular fa-folder-open' : 'fa-regular fa-folder'}
@@ -2278,15 +2318,18 @@ export function NotesRail(): React.JSX.Element {
             </button>
           )}
           <span className="notes-folder-acts" style={renaming ? { display: 'none' } : undefined}>
-            <button
-              type="button"
-              data-folder-act="new"
-              title={t('notes.folder.newMenu')}
-              aria-haspopup="menu"
-              onClick={(event) => openNewMenu(event, f.path)}
-            >
-              <i className="fa-solid fa-plus" />
-            </button>
+            {/* 日记目录不展开,在里面新建普通笔记会从树里消失;入口在根层「新增」和日历里 */}
+            {!isDailyFolder(f.path) && (
+              <button
+                type="button"
+                data-folder-act="new"
+                title={t('notes.folder.newMenu')}
+                aria-haspopup="menu"
+                onClick={(event) => openNewMenu(event, f.path)}
+              >
+                <i className="fa-solid fa-plus" />
+              </button>
+            )}
             <button
               type="button"
               data-folder-act="rename"
@@ -2326,7 +2369,7 @@ export function NotesRail(): React.JSX.Element {
           </div>
         )
       }
-      if (folding) {
+      if (folding && !isDailyFolder(f.path)) {
         out.push(
           <div
             key={`fold:${f.path}`}
@@ -2337,12 +2380,16 @@ export function NotesRail(): React.JSX.Element {
             {folderBranch(f, depth + 1)}
           </div>
         )
-      } else if (isOpen && !isStickyFolder(f.path)) {
+      } else if (isOpen && !isStickyFolder(f.path) && !isDailyFolder(f.path)) {
         out.push(...folderBranch(f, depth + 1))
       }
     }
     if (!isStickyFolder(node.path)) {
-      for (const n of node.notes) out.push(noteRow(n, depth, 'tree'))
+      for (const n of node.notes) {
+        // 根层日记(dailyNoteDir = '')没有目录行可挂,同样不逐篇铺开
+        if (isDailyNote(n.id, dailyDir)) continue
+        out.push(noteRow(n, depth, 'tree'))
+      }
     }
     for (const f of node.files) out.push(fileRow(f, depth))
     return out
@@ -2631,6 +2678,20 @@ export function NotesRail(): React.JSX.Element {
       </div>
 
       <div className="notes-rail-ft">
+        {/* 日历是聚合视图,不是某一篇笔记 —— 和便签一样常驻,不依赖「新增」菜单 */}
+        <button
+          type="button"
+          className="notes-rail-capture notes-rail-calendar"
+          data-rail-calendar="true"
+          data-active={calendarOpen ? 'true' : undefined}
+          title={t('notes.calendar.rail')}
+          aria-label={t('notes.calendar.rail')}
+          aria-pressed={calendarOpen}
+          onClick={() => openCalendarView()}
+        >
+          <i className="fa-regular fa-calendar" />
+          <span>{t('notes.calendar.rail')}</span>
+        </button>
         {/* 常驻入口:不依赖「新增」菜单,目录为空时也在 —— 否则用户根本发现不了便签 */}
         <button
           type="button"
