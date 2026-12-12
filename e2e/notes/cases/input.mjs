@@ -253,10 +253,10 @@ export default [
       const line = '  - 内层甲一'
       await ctx.setCursor(line, 0)
       await ctx.press('Tab')
-      // 标记由**上一级**决定:上一级是 `- 外层甲` → 本级 `+`;反缩进后仍是 `+`。
-      includes(await ctx.lines(), '    + 内层甲一', 'Tab 增加一级缩进,标记跟随上一级变为 +')
+      // 标记由**上一级**决定:上一级是 `- 外层甲` → 本级 `*`;反缩进后仍是 `*`。
+      includes(await ctx.lines(), '    * 内层甲一', 'Tab 增加一级缩进,标记跟随上一级变为 *')
       await ctx.press('Tab', 8)
-      includes(await ctx.lines(), '  + 内层甲一', 'Shift+Tab 恢复原缩进,标记仍跟随上一级为 +')
+      includes(await ctx.lines(), '  * 内层甲一', 'Shift+Tab 恢复原缩进,标记仍跟随上一级为 *')
     }
   },
 
@@ -271,7 +271,7 @@ export default [
     async run(ctx, t) {
       await ctx.setCursor('- 乙', 0)
       await ctx.press('Tab')
-      includes(await ctx.lines(), '  + 乙', '单个空行后仍按上一级换 +')
+      includes(await ctx.lines(), '  * 乙', '单个空行后仍按上一级换 *')
       await ctx.setCursor('- 丙', 0)
       await ctx.press('Tab')
       includes(await ctx.lines(), '  - 丙', '连续两个空行后没有上级,标记保持 -')
@@ -309,7 +309,7 @@ export default [
       await ctx.setCursor(line, 0)
       await ctx.press('Escape')
       await ctx.press('Tab')
-      includes(await ctx.lines(), '    + 内层甲一', 'Escape 后 Tab 仍缩进一级')
+      includes(await ctx.lines(), '    * 内层甲一', 'Escape 后 Tab 仍缩进一级')
       eq(
         await ctx.cdp.eval(`document.activeElement?.classList.contains('cm-content') === true`),
         true,
@@ -317,7 +317,7 @@ export default [
       )
       await ctx.press('Escape')
       await ctx.press('Tab', 8)
-      includes(await ctx.lines(), '  + 内层甲一', 'Escape 后 Shift+Tab 仍反缩进')
+      includes(await ctx.lines(), '  * 内层甲一', 'Escape 后 Shift+Tab 仍反缩进')
       eq(
         await ctx.cdp.eval(`document.activeElement?.classList.contains('cm-content') === true`),
         true,
@@ -329,7 +329,7 @@ export default [
   {
     id: 'input/tab-marker-follows-parent-chain',
     area: 'input',
-    title: '选中多级列表按 Tab:每层的标记跟随它的上一级,- → + → * 逐层递进',
+    title: '选中多级列表按 Tab:每层的标记跟随它的上一级,- → * → + 逐层递进',
     tags: ['input', 'list', 'tab'],
     fixture: LEVELS,
     async run(ctx, t) {
@@ -337,9 +337,9 @@ export default [
       await ctx.press('Tab')
       const lines = await ctx.lines()
       includes(lines, '  - 一级甲', '没有上级 → -')
-      includes(lines, '    + 二级甲', '上级 - → +')
-      includes(lines, '      * 三级甲', '上级 + → *')
-      includes(lines, '        - 四级甲', '上级 * → -')
+      includes(lines, '    * 二级甲', '上级 - → *')
+      includes(lines, '      + 三级甲', '上级 * → +')
+      includes(lines, '        - 四级甲', '上级 + → -')
     }
   },
 
@@ -347,13 +347,13 @@ export default [
     // 用户报告的差异:上一级是 `*`,`Tab` 后本级必须是 `-`,而不是按绝对深度算成 `*`。
     id: 'input/tab-marker-follows-parent',
     area: 'input',
-    title: '同级 `*` 列表上按 Tab:新标记跟随上一级 `*` 变为 `-`',
+    title: '同级 `*` 列表上按 Tab:新标记跟随上一级 `*` 变为 `+`',
     tags: ['input', 'list', 'tab'],
     fixture: SAME_MARKER,
     async run(ctx, t) {
       await ctx.setCursor('* 乙', 0)
       await ctx.press('Tab')
-      includes(await ctx.lines(), '  - 乙', '上一级是 * → 本级 -')
+      includes(await ctx.lines(), '  + 乙', '上一级是 * → 本级 +')
       // 反缩进回顶格后没有上级,按基础标记归一成 `-`
       await ctx.press('Tab', 8)
       includes(await ctx.lines(), '- 乙', '回到顶格没有上级,标记归一为 -')
@@ -369,7 +369,7 @@ export default [
     async run(ctx, t) {
       await ctx.setCursor('  - 内层甲一', 6) // 落在「甲」上
       await ctx.press('Tab')
-      includes(await ctx.lines(), '    + 内层甲一', 'Tab 增加缩进并换标记')
+      includes(await ctx.lines(), '    * 内层甲一', 'Tab 增加缩进并换标记')
       const caret = await ctx.cdp.eval(`(() => {
         const v = document.querySelector('.notes-editor-pane .cm-content')?.cmTile?.root?.view
         if (!v) return null
@@ -393,11 +393,11 @@ export default [
       await ctx.press('Tab')
       includes(
         await ctx.lines(),
-        '>     + 引用乙',
-        '缩进在引用前缀之后,标记跟随上一级 `> - 引用甲` 变为 +'
+        '>     * 引用乙',
+        '缩进在引用前缀之后,标记跟随上一级 `> - 引用甲` 变为 *'
       )
       await ctx.press('Tab', 8)
-      includes(await ctx.lines(), '>   + 引用乙', 'Shift+Tab 缩回一级,标记仍为 +')
+      includes(await ctx.lines(), '>   * 引用乙', 'Shift+Tab 缩回一级,标记仍为 *')
     }
   },
 
@@ -430,9 +430,9 @@ export default [
       await ctx.press('Tab')
       let lines = await ctx.lines()
       includes(lines, '  1. 一级甲', '没有有序上级,仍是 1.')
-      includes(lines, '    a. 二级甲', '一个有序上级 → a.')
+      includes(lines, '     a. 二级甲', '一个有序上级 → a.')
       includes(lines, '      i. 三级甲', '两个有序上级 → i.')
-      includes(lines, '        1. 四级甲', '三个有序上级回到 1.')
+      includes(lines, '         1. 四级甲', '三个有序上级回到 1.')
       // 四行一起退一级:子项仍嵌在有序上级下面,档位不变,标记保持刚换成的 a./i.。
       // 只有单独把 a. 退到和父项同一层时,才会接成下一个十进制编号。
       await ctx.press('Tab', 8)

@@ -2,10 +2,16 @@ import { describe, expect, it } from 'vitest'
 import {
   clampTableCol,
   clampTableRow,
+  formatTableStyleComment,
+  formatTableStyleCommentLines,
+  isTableStyleComment,
   joinSizeList,
   mergeTableOptions,
   parseTableOptions,
   tableCssVars,
+  tableStyleCommentBlockOf,
+  tableStyleCommentBlockPayload,
+  tableStyleCommentPayload,
   type TableOptions
 } from './note-table-style'
 
@@ -156,5 +162,90 @@ describe('mergeTableOptions', () => {
   it('列宽 / 行高同样按「单表优先」合并', () => {
     const merged = mergeTableOptions(opts({ cols: [200, null] }), opts({ cols: [120, 300] }))
     expect(merged.cols).toEqual([120, 300])
+  })
+})
+
+describe('样式注释 <!-- table: ... -->', () => {
+  it('认出注释行,取出冒号后面的选项', () => {
+    expect(isTableStyleComment('<!-- table: border=none width=400 -->')).toBe(true)
+    expect(tableStyleCommentPayload('<!-- table: border=none width=400 -->')).toBe(
+      'border=none width=400'
+    )
+    // 大小写、空格都宽松
+    expect(tableStyleCommentPayload('  <!--TABLE:   cols=100,200-->  ')).toBe('cols=100,200')
+    expect(tableStyleCommentPayload('<!-- table: -->')).toBe('')
+  })
+
+  it('别的 HTML 注释 / 普通行不算', () => {
+    for (const line of [
+      '<!-- 普通注释 -->',
+      '<!-- table border=none -->',
+      '文字 <!-- table: x -->',
+      '| a | b |',
+      'table: border=none',
+      ''
+    ]) {
+      expect(isTableStyleComment(line)).toBe(false)
+      expect(tableStyleCommentPayload(line)).toBeNull()
+    }
+  })
+
+  it('写回时是单行注释,多词空格分隔', () => {
+    expect(formatTableStyleComment(['border=none', 'cols=200,auto'])).toBe(
+      '<!-- table: border=none cols=200,auto -->'
+    )
+    expect(formatTableStyleComment([])).toBe('<!-- table: -->')
+    expect(formatTableStyleComment([' layout ', ''])).toBe('<!-- table: layout -->')
+  })
+
+  it('写出去的注释能被自己读回来', () => {
+    const line = formatTableStyleComment(['border=thick', 'width=520'])
+    expect(parseTableOptions(tableStyleCommentPayload(line)!)).toMatchObject({
+      border: 'thick',
+      width: 520
+    })
+  })
+})
+
+describe('多行样式注释', () => {
+  it('整段解析,选项按空白拼起来', () => {
+    const lines = ['<!-- table:', '  border=none', '  width=400', '-->']
+    expect(tableStyleCommentBlockPayload(lines, 0, 3)).toBe('border=none width=400')
+    expect(tableStyleCommentBlockPayload(['<!-- table: border=none -->'], 0, 0)).toBe('border=none')
+    expect(tableStyleCommentBlockPayload(['<!-- table: -->'], 0, 0)).toBe('')
+  })
+
+  it('同一行已经收尾却当成多行 / 没在本行收尾 → 不认', () => {
+    expect(tableStyleCommentBlockPayload(['<!-- table: -->', '  width=4'], 0, 1)).toBeNull()
+    expect(tableStyleCommentBlockPayload(['<!-- table: border=none'], 0, 0)).toBeNull()
+    expect(tableStyleCommentBlockPayload(['普通文字', '-->'], 0, 1)).toBeNull()
+  })
+
+  it('一段可能跨行的文本(milkdown 的 html 节点值)也认', () => {
+    expect(tableStyleCommentBlockOf('<!-- table:\n  border=thin\n  width=400\n-->')).toBe(
+      'border=thin width=400'
+    )
+    expect(tableStyleCommentBlockOf('<!-- 普通注释 -->')).toBeNull()
+    expect(tableStyleCommentBlockOf('<!-- 普通注释\n多行\n-->')).toBeNull()
+  })
+
+  it('写回:短的一行;长或明确要多行时拆成每项一行', () => {
+    expect(formatTableStyleCommentLines(['border=none'])).toEqual(['<!-- table: border=none -->'])
+    expect(formatTableStyleCommentLines(['border=none'], { multiline: true })).toEqual([
+      '<!-- table:',
+      '  border=none',
+      '-->'
+    ])
+    const many = [
+      'border=none',
+      'color=#8b5cf6',
+      'cols=200,100,auto,320,180,240',
+      'rows=80,40,48,56,64',
+      'width=1200'
+    ]
+    const lines = formatTableStyleCommentLines(many)
+    expect(lines[0]).toBe('<!-- table:')
+    expect(lines.slice(1, -1)).toEqual(many.map((token) => `  ${token}`))
+    expect(lines[lines.length - 1]).toBe('-->')
   })
 })

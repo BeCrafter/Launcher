@@ -28,14 +28,18 @@ const FOLDED_BY_ATTR = 'data-md-folded-by'
  */
 const toggleHandlers = new WeakMap<HTMLButtonElement, (key: string) => void>()
 
-/** `.notes-preview-body` 的直接标题子元素(文档顺序)。 */
+/** `.notes-preview-body` 的直接标题子元素(文档顺序)。实时档的标题是 h1–h10。 */
 export function directHeadingElements(body: HTMLElement): HTMLElement[] {
-  return [...body.children].filter(
-    (el): el is HTMLElement => el instanceof HTMLElement && el.classList.contains('md-h')
+  const root = body.querySelector('.ProseMirror') ?? body
+  return [...root.children].filter(
+    (el): el is HTMLElement =>
+      el instanceof HTMLElement && (el.classList.contains('md-h') || /^H([1-9]|10)$/.test(el.tagName))
   )
 }
 
 function levelOf(el: HTMLElement): number {
+  const tagged = /^H([1-9]|10)$/.exec(el.tagName)
+  if (tagged !== null) return Number(tagged[1])
   const value = Number(el.getAttribute('aria-level'))
   return Number.isFinite(value) && value > 0 ? value : 0
 }
@@ -45,13 +49,25 @@ export function findDirectHeading(body: HTMLElement, line: number): HTMLElement 
   return directHeadingElements(body).find((el) => el.dataset.line === String(line)) ?? null
 }
 
+/**
+ * 目录要找的那一层正文。预览档是 `.notes-preview-body`；
+ * 实时档没有这一层，标题直接排在 `.ProseMirror` 下。
+ */
+export function previewFoldRoot(container: HTMLElement): HTMLElement | null {
+  return (
+    container.querySelector<HTMLElement>('.notes-preview-body') ??
+    container.querySelector<HTMLElement>('.ProseMirror')
+  )
+}
+
 /** 标题到下一个同级/更高级标题之间的兄弟节点。 */
 function foldRangeOf(headingEl: HTMLElement, level: number): HTMLElement[] {
   const out: HTMLElement[] = []
   let node = headingEl.nextElementSibling
   while (node !== null) {
-    if (node instanceof HTMLElement && node.classList.contains('md-h')) {
+    if (node instanceof HTMLElement && (node.classList.contains('md-h') || /^H([1-9]|10)$/.test(node.tagName))) {
       const nextLevel = levelOf(node)
+      // 没有层级的节点（刚插入、还没写字的空段落）不当成标题，不能靠它把后面的节也折进去。
       if (nextLevel > 0 && nextLevel <= level) break
     }
     if (node instanceof HTMLElement) out.push(node)

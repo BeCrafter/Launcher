@@ -2346,7 +2346,7 @@ export default [
       await ctx.quickNoteType('- 外层\n  - 内层')
       // 光标留在行尾。先按 Home 会把它放到列 0,缩进后就不能说明它还跟着文字
       await qnTab(q, 0)
-      eq(await ctx.quickNoteText(), '- 外层\n    + 内层', '子项多缩一级并换成 +')
+      eq(await ctx.quickNoteText(), '- 外层\n    * 内层', '子项多缩一级并换成 *')
       const caret = await qnCaret(q)
       ok(caret !== null && caret.line.endsWith('内层'), '光标留在这一行')
       ok(caret.column > 4, `光标不在行首,列 ${caret?.column}`)
@@ -2357,12 +2357,12 @@ export default [
         '焦点仍在便签编辑器'
       )
       await qnTab(q, 8)
-      eq(await ctx.quickNoteText(), '- 外层\n  + 内层', 'Shift-Tab 退回一级,标记仍是 +')
+      eq(await ctx.quickNoteText(), '- 外层\n  * 内层', 'Shift-Tab 退回一级,标记仍是 *')
       // macOS 上 defaultKeymap 用 Shift-Alt-m 把 Tab 交给浏览器。不能用 Escape:
       // 便签窗口把 Escape 当成取消钉住,会把这张窗收掉。
       await q.eval(`document.querySelector('[data-quick-note-input]')?.focus()`)
       await q.key('m', 'KeyM', 77, 9)
-      eq(await ctx.quickNoteText(), '- 外层\n  + 内层', '交给浏览器的快捷键不改正文')
+      eq(await ctx.quickNoteText(), '- 外层\n  * 内层', '交给浏览器的快捷键不改正文')
       eq(
         await q.eval(`(() => {
           const cm = document.querySelector('.quick-note-editor .cm-content')?.cmTile?.root?.view
@@ -2372,7 +2372,7 @@ export default [
         'Shift-Alt-m 把 Tab 交给浏览器'
       )
       await qnTab(q, 0)
-      eq(await ctx.quickNoteText(), '- 外层\n    + 内层', '交给浏览器之后 Tab 仍缩进')
+      eq(await ctx.quickNoteText(), '- 外层\n    * 内层', '交给浏览器之后 Tab 仍缩进')
       eq(
         await q.eval(`document.activeElement?.closest('[data-quick-note-input], .cm-content') !== null`),
         true,

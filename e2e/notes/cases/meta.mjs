@@ -1,6 +1,6 @@
 import { eq, includes, ok } from '../lib/assert.mjs'
 import { sleep } from '../lib/cdp.mjs'
-import { BASIC } from '../lib/fixtures.mjs'
+import { BASIC, LONG } from '../lib/fixtures.mjs'
 
 export default [
   {
@@ -53,32 +53,39 @@ export default [
   {
     id: 'meta/refs-picker-add',
     area: 'meta',
-    title: '关联对象:从选择器勾选第一项并添加后出现关联 chip',
+    title: '勾选后按钮显示已关联',
     tags: ['meta', 'refs'],
     fixture: BASIC,
     async run(ctx, t) {
       await ctx.cdp.eval(`document.querySelector('.notes-add-ref')?.click()`)
-      await ctx.cdp.waitFor(`document.querySelector('.note-ref-picker') !== null`, {
+      await ctx.cdp.waitFor(`document.querySelector('#noteRefPicker.open') !== null`, {
         message: '关联选择器打开'
       })
-      // 选择器列的是本机真实的 agent / cron / service,不能假设某一条一定在。
-      // 勾第一项可用行,后面按它的 label 找 chip —— 换个环境也成立。
+      // 选择器的壳一直留在 DOM 里,关掉只是去掉 .open。列的是本机真实对象,
+      // 不能假设某一条一定在。勾第一项还没选上的,勾上就关联,不用再点「添加」。
       const label = await ctx.cdp.eval(`(() => {
-        const row = [...document.querySelectorAll('.note-ref-picker-row:not(.disabled)')][0]
+        const panel = document.querySelector('#noteRefPicker.open')
+        const row = [...(panel?.querySelectorAll('.note-ref-picker-row') ?? [])].find((el) => !el.querySelector('input')?.checked)
         if (!row) return null
         row.querySelector('input')?.click()
         return row.querySelector('.note-ref-picker-label')?.textContent ?? null
       })()`)
       ok(label !== null, '选择器里至少有一项可添加对象')
-      await ctx.cdp.waitFor(`!document.querySelector('.note-ref-picker-ft .d-btn.accent')?.disabled`, {
-        message: '「添加」按钮可用'
-      })
-      await ctx.cdp.eval(`document.querySelector('.note-ref-picker-ft .d-btn.accent')?.click()`)
-      const needle = JSON.stringify(label)
       await ctx.cdp.waitFor(
-        `[...document.querySelectorAll('.note-ref-label')].some((el) => el.textContent === ${needle})`,
-        { message: `关联 chip 出现（${label}）` }
+        `(() => {
+          const text = document.querySelector('.notes-add-ref')?.textContent ?? ''
+          return text.includes('已关联') && [...text].some((ch) => ch >= '0' && ch <= '9')
+        })()`,
+        { message: '按钮带上已关联的数量' }
       )
+      const needle = JSON.stringify(label)
+      const checked = await ctx.cdp.eval(`(() => {
+        const row = [...document.querySelectorAll('#noteRefPicker.open .note-ref-picker-row')].find((el) => el.querySelector('.note-ref-picker-label')?.textContent === ${needle})
+        return row?.querySelector('input')?.checked === true
+      })()`)
+      ok(checked === true, `列表里 ${label} 保持勾选`)
+      const separate = await ctx.cdp.eval(`document.querySelector('#noteRefPicker.open .note-ref-picker-linked') !== null`)
+      ok(separate === false, '没有单独的已关联分组')
     }
   },
 
@@ -100,6 +107,82 @@ export default [
       )
       eq(after, !before, '激活态被切换')
       await ctx.cdp.eval(`document.querySelector('.notes-sync-btn')?.click()`)
+    }
+  },
+
+  {
+    id: 'meta/scroll-sync-both-ways',
+    area: 'meta',
+    title: '分栏滚动同步:从预览离开再切回后,编辑与预览互相带动',
+    tags: ['meta', 'scroll'],
+    fixture: LONG,
+    async run(ctx) {
+      // 滚动回调曾经把挂载那一刻的视图模式关进闭包。先在预览下卸掉笔记页再回来,
+      // 然后切到分栏:旧实现里编辑区滚动会直接被丢掉,预览停在原处。
+      const syncWasOn = await ctx.cdp.eval(
+        `document.querySelector('.notes-sync-btn')?.classList.contains('active') === true`
+      )
+      const leave = `document.querySelectorAll('.sidebar-nav .nav-item')[0]?.click()`
+      const back = `[...document.querySelectorAll('.sidebar-nav .nav-item')].find((el) => el.textContent?.includes('随心手记'))?.click()`
+      try {
+        await ctx.setMode('live')
+        await ctx.cdp.eval(leave)
+        await ctx.cdp.waitFor(`document.querySelector('.notes-shell') === null`, {
+          message: '离开笔记页'
+        })
+        await ctx.cdp.eval(back)
+        await ctx.cdp.waitFor(`document.querySelector('.notes-shell') !== null`, {
+          message: '回到笔记页'
+        })
+        await ctx.setMode('split')
+        await ctx.cdp.waitFor(
+          `document.querySelectorAll('.notes-preview [data-line]').length > 10`,
+          { message: '预览源行锚点已挂上' }
+        )
+        const linked = await ctx.cdp.eval(
+          `document.querySelector('.notes-sync-btn')?.classList.contains('active') === true`
+        )
+        if (linked !== true) {
+          await ctx.cdp.eval(`document.querySelector('.notes-sync-btn')?.click()`)
+          await sleep(50)
+        }
+
+        await ctx.cdp.eval(`(() => {
+          const el = document.querySelector('.notes-editor-pane .cm-scroller')
+          const pv = document.querySelector('.notes-preview')
+          if (el === null || pv === null) return false
+          el.scrollTop = 0
+          el.dispatchEvent(new Event('scroll'))
+          pv.scrollTop = 0
+          pv.dispatchEvent(new Event('scroll'))
+          return true
+        })()`)
+        await sleep(80)
+
+        const editorTop = await ctx.cdp.eval(`(() => {
+          const el = document.querySelector('.notes-editor-pane .cm-scroller')
+          if (el === null) return 0
+          el.scrollTop = 960
+          el.dispatchEvent(new Event('scroll'))
+          return el.scrollTop
+        })()`)
+        await sleep(80)
+        const previewTop = await ctx.previewScrollTop()
+        ok(editorTop > 200, '编辑区滚离顶部')
+        ok(previewTop > 40, '编辑区滚动带动预览')
+
+        await ctx.previewScrollTo(previewTop + 700)
+        const editorLater = await ctx.scrollTop()
+        ok(Math.abs(editorLater - editorTop) > 20, '预览滚动带动编辑区')
+      } finally {
+        await ctx.cdp.eval(back)
+        if (syncWasOn !== true) {
+          const on = await ctx.cdp.eval(
+            `document.querySelector('.notes-sync-btn')?.classList.contains('active') === true`
+          )
+          if (on === true) await ctx.cdp.eval(`document.querySelector('.notes-sync-btn')?.click()`)
+        }
+      }
     }
   }
 ]

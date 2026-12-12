@@ -28,7 +28,7 @@ describe('编辑器 Tab', () => {
     const view = mount(doc, doc.length)
     views.push(view)
     expect(handleTab(view, 'in')).toBe(true)
-    expect(view.state.doc.toString()).toBe('- 外层\n    + 内层')
+    expect(view.state.doc.toString()).toBe('- 外层\n    * 内层')
     const line = view.state.doc.line(2)
     expect(view.state.selection.main.head).toBe(line.to)
   })

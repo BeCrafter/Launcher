@@ -16,6 +16,7 @@
 
 import { useEffect, useImperativeHandle, useMemo, useRef, type RefObject } from 'react'
 import {
+  Annotation,
   Compartment,
   EditorSelection,
   EditorState,
@@ -34,7 +35,13 @@ import {
 } from '@codemirror/view'
 import { indentUnit, syntaxHighlighting, unfoldAll } from '@codemirror/language'
 import { autocompletion, completionStatus } from '@codemirror/autocomplete'
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
+import {
+  defaultKeymap,
+  history,
+  historyKeymap,
+  redo as redoCommand,
+  undo as undoCommand
+} from '@codemirror/commands'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { dataSource } from '../../data'
 import { cleanIpcErrorMessage } from '../../lib/ipc-error'
@@ -82,6 +89,20 @@ import {
 const t = (): ((k: string) => string) => makeT(getCurrentLang())
 
 /**
+ * 实时档把刚写进去的源码重排一遍时带上。
+ * 默认历史只把相邻改动并进上一笔；表格重排会改到不相邻的地方，
+ * 不并进去就会单独占一次撤销。
+ */
+const liveEcho = Annotation.define<true>()
+
+/** 笔记源码的撤销栈。带 `liveEcho` 的写回并进上一笔，其余和默认历史一样。 */
+function noteHistory(): Extension {
+  return history({
+    joinToEvent: (tr, adjacent) => adjacent || tr.annotation(liveEcho) === true
+  })
+}
+
+/**
  * 在 `at` 处插入一条分隔线(---),并按上下文补前后空行。
  * 否则 `---` 会粘进上一段变成 setext 标题,或者变成普通文本。
  * 工具栏与块菜单/插入弹窗共用这一份规则。
@@ -97,7 +118,7 @@ function insertRuleAtPos(view: EditorView, at: number): void {
     // 光标落到分隔线下一行(trail 一定以 \n 开头,或原文本本身就以空行开头)
     selection: { anchor: at + lead.length + 4 }
   })
-  view.focus()
+  if (view.dom.offsetParent !== null) view.focus()
 }
 
 /**
@@ -331,8 +352,18 @@ export interface NoteEditorHandle {
   insertBlockBefore(line: number, text: string, caretOffset?: number): void
   /** 将光标放到指定源码行 */
   focusLine(line: number): void
-  /** 选中指定源码行范围(0 起,含首尾)。块菜单的格式化按钮先选中块再套用 */
-  selectLines(from: number, to: number): void
+  /** 编辑器里现在的正文。实时档插入后，存储里的正文还没跟上时用它。 */
+  currentBody(): string
+  /**
+   * 选中指定源码行范围(0 起,含首尾)。块菜单的格式化按钮先选中块再套用。
+   * `focus` 为 false 时不抢焦点:实时档的源码区是藏起来的,抢了菜单就点不中。
+   */
+  selectLines(from: number, to: number, opts?: { focus?: boolean }): void
+  /**
+   * 选中一行里的一段(0 起,按这一行的字符数计,含头不含尾)。
+   * 实时档的选区在排好版的文字上,套格式之前先对到源码的同一段。
+   */
+  selectSpan(line: number, from: number, to: number, opts?: { focus?: boolean }): void
   /** 删除包含首尾的源码行范围 */
   deleteLines(from: number, to: number): void
   /** 复制包含首尾的源码行范围 */
@@ -370,16 +401,30 @@ export interface NoteEditorHandle {
   insertRule(): void
   /** 在指定**行首**插入分隔线(0 起;可传 doc.lines 表示文末) */
   insertRuleAt(line: number): void
-  /** 整段替换若干行(含首尾)。图表的「编辑」走这里 —— 定点替换,能进撤销栈 */
-  replaceLines(from: number, to: number, text: string): void
+  /** 正文一共有几行。实时档没有正在编的块时,用它把插入放到文末 */
+  docLineCount(): number
+  /** 撤销 / 重做。实时档的编辑面自己没有历史,快捷键要转到这里来 */
+  undo(): void
+  redo(): void
+  /**
+   * 整段替换若干行(含首尾)。图表的「编辑」走这里 —— 定点替换,能进撤销栈。
+   * `focus` 为 false 时不把焦点抢回源码区:实时档的源码区是藏起来的,抢焦点会把正在编的那一块打断。
+   */
+  replaceLines(from: number, to: number, text: string, opts?: { focus?: boolean; history?: 'join' }): void
+  /**
+   * 按偏移替换。实时档写回走这里，不抢焦点。
+   * `join`（默认）和紧挨着的输入并成一次撤销。
+   * `echo` 是排版器把刚写进去的源码重排一遍：必须并进上一笔，不能自己占一步 ⌘Z。
+   */
+  replaceRange(from: number, to: number, text: string, history?: 'join' | 'echo'): void
   /**
    * 把**选中的那几行**(没选区就是光标所在行)设成指定对齐。
    * `'left'` 等于去掉包裹 —— 左对齐就是 Markdown 的默认。
    */
   alignBlock(dir: 'left' | 'center' | 'right'): void
   /**
-   * 单表样式:写/删 ````table 围栏选项(`border` / `color` / `head` / `fill` /
-   * `width` / `layout`)。表格还没有围栏时就地包一层 —— 与预览里拖动改宽同一条规则。
+   * 单表样式:写/删表头上方注释里的选项(`border` / `color` / `head` / `fill` /
+   * `width` / `layout`)。表格还没有注释时就地补一行 —— 与预览里拖动改宽同一条规则。
    * `anchor` 是写回锚点(独立表格就是块起始行,引用里的表格由菜单反查);每次调用都会从
    * **当前正文**重新定位,菜单连续调多个选项也不会错位。
    */
@@ -588,7 +633,7 @@ export function NoteEditor({
           }
         }
         view.dispatch({ changes })
-        view.focus()
+        if (view.dom.offsetParent !== null) view.focus()
       },
 
       insertBlock(text, caretOffset) {
@@ -599,7 +644,7 @@ export function NoteEditor({
           changes: { from: at, insert: text },
           selection: { anchor: at + (caretOffset ?? text.length) }
         })
-        view.focus()
+        if (view.dom.offsetParent !== null) view.focus()
       },
 
       insertAtLine(line, text, caretOffset) {
@@ -612,7 +657,7 @@ export function NoteEditor({
           changes: { from: at, insert: text },
           selection: { anchor: at + Math.min(caretOffset ?? text.length, text.length) }
         })
-        view.focus()
+        if (view.dom.offsetParent !== null) view.focus()
       },
 
       insertBlockBefore(line, text, caretOffset) {
@@ -631,7 +676,11 @@ export function NoteEditor({
         const caret = text === '' ? at : at + lead.length + Math.min(caretOffset ?? text.length, text.length)
         if (insert !== '') view.dispatch({ changes: { from: at, insert } })
         view.dispatch({ selection: { anchor: caret } })
-        view.focus()
+        if (view.dom.offsetParent !== null) view.focus()
+      },
+
+      currentBody() {
+        return viewRef.current?.state.doc.toString() ?? ''
       },
 
       focusLine(line) {
@@ -639,10 +688,10 @@ export function NoteEditor({
         if (!view) return
         const n = Math.min(Math.max(line, 0), view.state.doc.lines - 1)
         view.dispatch({ selection: { anchor: view.state.doc.line(n + 1).from } })
-        view.focus()
+        if (view.dom.offsetParent !== null) view.focus()
       },
 
-      selectLines(from, to) {
+      selectLines(from, to, opts) {
         const view = viewRef.current
         if (!view) return
         const doc = view.state.doc
@@ -653,7 +702,19 @@ export function NoteEditor({
         // 块菜单「先选中整块再套格式」走这里 —— 这条 dispatch 会造出非空选区，
         // 打上注解免得菜单一关就弹出一条选区浮条
         view.dispatch({ selection: { anchor, head }, annotations: suppressSelectionBubble.of(true) })
-        view.focus()
+        if (opts?.focus !== false) view.focus()
+      },
+
+      selectSpan(line, from, to, opts) {
+        const view = viewRef.current
+        if (!view) return
+        const doc = view.state.doc
+        const n = Math.min(Math.max(line, 0), doc.lines - 1)
+        const row = doc.line(n + 1)
+        const anchor = row.from + Math.min(Math.max(from, 0), row.length)
+        const head = row.from + Math.min(Math.max(to, from), row.length)
+        view.dispatch({ selection: { anchor, head }, annotations: suppressSelectionBubble.of(true) })
+        if (opts?.focus !== false) view.focus()
       },
 
       deleteLines(from, to) {
@@ -665,7 +726,7 @@ export function NoteEditor({
         const start = doc.line(a + 1).from
         const end = b < doc.lines - 1 ? doc.line(b + 2).from : doc.length
         view.dispatch({ changes: { from: start, to: end, insert: '' }, selection: { anchor: start } })
-        view.focus()
+        if (view.dom.offsetParent !== null) view.focus()
       },
 
       duplicateLines(from, to) {
@@ -681,7 +742,7 @@ export function NoteEditor({
           changes: { from: end, insert: `\n${source}` },
           selection: { anchor: end + source.length + 1 }
         })
-        view.focus()
+        if (view.dom.offsetParent !== null) view.focus()
       },
 
       setHeadingLevel(line, level) {
@@ -692,7 +753,7 @@ export function NoteEditor({
         const current = doc.line(n + 1)
         const next = headingLine(current.text, level)
         view.dispatch({ changes: { from: current.from, to: current.to, insert: next }, selection: { anchor: current.from + next.length } })
-        view.focus()
+        if (view.dom.offsetParent !== null) view.focus()
       },
 
       setHeadingSelection(level) {
@@ -708,7 +769,7 @@ export function NoteEditor({
           if (next !== line.text) changes.push({ from: line.from, to: line.to, insert: next })
         }
         if (changes.length > 0) view.dispatch({ changes })
-        view.focus()
+        if (view.dom.offsetParent !== null) view.focus()
       },
 
       setQuoteStyle(line, kind) {
@@ -747,7 +808,7 @@ export function NoteEditor({
             view.dispatch({ changes: { from: cur.from, to: cur.to, insert: `${indent}${tag}\n${indent}> ${rest}` } })
           }
         }
-        view.focus()
+        if (view.dom.offsetParent !== null) view.focus()
       },
 
       applyQuote(kind) {
@@ -782,7 +843,7 @@ export function NoteEditor({
           const b = doc.line(Math.min(last + 1, doc.lines)).to
           view.dispatch({ selection: { anchor: a, head: b }, annotations: suppressSelectionBubble.of(true) })
         }
-        view.focus()
+        if (view.dom.offsetParent !== null) view.focus()
       },
 
       setListMarker(line, marker) {
@@ -797,7 +858,7 @@ export function NoteEditor({
           const indent = /^[ \t]*/.exec(cur.text)?.[0] ?? ''
           const rest = cur.text.slice(indent.length)
           view.dispatch({ changes: { from: cur.from, to: cur.to, insert: `${indent}${marker}${rest}` } })
-          view.focus()
+          if (view.dom.offsetParent !== null) view.focus()
           return
         }
         const head = `${syntax.quote}${syntax.indent}`
@@ -805,7 +866,7 @@ export function NoteEditor({
         const insert =
           listMarkerOf(cur.text) === marker ? `${head}${content}` : `${head}${marker}${content}`
         view.dispatch({ changes: { from: cur.from, to: cur.to, insert } })
-        view.focus()
+        if (view.dom.offsetParent !== null) view.focus()
       },
 
       setListStyle(marker) {
@@ -842,7 +903,7 @@ export function NoteEditor({
         if (changes.length === 0) return
         // 一次 dispatch:撤销只记一步,选区自动跟着位移
         view.dispatch({ changes })
-        view.focus()
+        if (view.dom.offsetParent !== null) view.focus()
       },
 
       indentLine(line, dir) {
@@ -851,7 +912,7 @@ export function NoteEditor({
         const doc = view.state.doc
         const n = Math.min(Math.max(line, 0), doc.lines - 1)
         applyIndent(view, [n + 1], dir)
-        view.focus()
+        if (view.dom.offsetParent !== null) view.focus()
       },
 
       indentBlock(dir) {
@@ -864,7 +925,7 @@ export function NoteEditor({
         for (let n = first; n <= last; n++) lineNumbers.push(n)
         // 一次 dispatch 改所有行:撤销栈只记一步,选区由 CodeMirror 自动跟着位移
         applyIndent(view, lineNumbers, dir)
-        view.focus()
+        if (view.dom.offsetParent !== null) view.focus()
       },
 
       insertFence(lang, body) {
@@ -880,7 +941,7 @@ export function NoteEditor({
           changes: { from: at, insert: block },
           selection: { anchor: at + block.length }
         })
-        view.focus()
+        if (view.dom.offsetParent !== null) view.focus()
       },
 
       insertRule() {
@@ -897,7 +958,21 @@ export function NoteEditor({
         insertRuleAtPos(view, n >= doc.lines ? doc.length : doc.line(n + 1).from)
       },
 
-      replaceLines(from, to, text) {
+      docLineCount() {
+        return viewRef.current?.state.doc.lines ?? 0
+      },
+
+      undo() {
+        const view = viewRef.current
+        if (view !== null) undoCommand(view)
+      },
+
+      redo() {
+        const view = viewRef.current
+        if (view !== null) redoCommand(view)
+      },
+
+      replaceLines(from, to, text, opts) {
         const view = viewRef.current
         if (!view) return
         const doc = view.state.doc
@@ -905,11 +980,29 @@ export function NoteEditor({
         const b = Math.min(Math.max(to, a), doc.lines - 1)
         const start = doc.line(a + 1).from
         const end = doc.line(b + 1).to
+        // 实时档一次输入会先改字、再拆段。`input.type` 才能并进同一次撤销，按一下回到输入前。
+        const userEvent = opts?.history === 'join' ? 'input.type' : 'input'
         view.dispatch({
           changes: { from: start, to: end, insert: text },
-          selection: { anchor: start + text.length }
+          selection: { anchor: start + text.length },
+          userEvent
         })
-        view.focus()
+        if (opts?.focus !== false) view.focus()
+      },
+
+      replaceRange(from, to, text, history) {
+        const view = viewRef.current
+        if (!view) return
+        const doc = view.state.doc
+        const start = Math.min(Math.max(from, 0), doc.length)
+        const end = Math.min(Math.max(to, start), doc.length)
+        // echo 是排版器把刚写进去的源码重排一遍。表格会改到不相邻的地方，
+        // 默认只并相邻改动，这一步就会单独占一次撤销。liveEcho 让它并进上一笔。
+        view.dispatch({
+          changes: { from: start, to: end, insert: text },
+          userEvent: 'input.type',
+          ...(history === 'echo' ? { annotations: liveEcho.of(true) } : {})
+        })
       },
 
       alignBlock(dir) {
@@ -921,7 +1014,7 @@ export function NoteEditor({
         if (next === null) return
         // 整篇替换:CodeMirror 的 history 照常记得到,一次 Cmd+Z 就能整体撤销
         view.dispatch({ changes: { from: 0, to: doc.length, insert: next }, selection: { anchor: 0 } })
-        view.focus()
+        if (view.dom.offsetParent !== null) view.focus()
       },
 
       setTableOptions(anchor, opts) {
@@ -932,7 +1025,7 @@ export function NoteEditor({
         if (meta === null) return
         const next = setTableOptionsInBody(
           body,
-          { line: meta.line, to: meta.to, fenced: meta.fenced },
+          { line: meta.line, to: meta.to },
           opts
         )
         // 不 focus:菜单还开着,连续调边框/颜色/宽度时焦点不该被抢回编辑器
@@ -1039,23 +1132,26 @@ export function NoteEditor({
           changes: { from, to, insert },
           selection: next === undefined ? undefined : { anchor: next.from, head: next.to },
           effects: next === undefined ? undefined : EditorView.scrollIntoView(next.from, { y: 'center' }),
-          annotations: next === undefined ? undefined : suppressSelectionBubble.of(true)
+          annotations: next === undefined ? undefined : suppressSelectionBubble.of(true),
+          // 不带 userEvent:实时档随后的写回是 input.type,不能把这次替换并进去。
+          userEvent: 'find.replace'
         })
       },
 
       replaceFindAll(changes) {
         const view = viewRef.current
         if (!view || changes.length === 0) return
-        view.dispatch({ changes: changes.map((change) => ({ ...change })) })
+        view.dispatch({
+          changes: changes.map((change) => ({ ...change })),
+          userEvent: 'find.replace'
+        })
       },
 
       moveBlock(source, target) {
         const view = viewRef.current
         if (!view) return 'invalid'
         const status = moveBlockByLocator(view, source, target)
-        // 选择器关闭后焦点回到正文:否则后续键盘输入会落到 body。
-        // invalid 时面板还开着,不能把焦点从搜索框抢走。
-        if (status !== 'invalid') view.focus()
+        if (status !== 'invalid' && view.dom.offsetParent !== null) view.focus()
         return status
       },
 
@@ -1121,7 +1217,7 @@ export function NoteEditor({
             ]
           }),
           indentUnit.of('  '),
-          historyComp.of(history()),
+          historyComp.of(noteHistory()),
           drawSelection(),
           highlightActiveLine(),
           keymap.of(defaultKeymap),
@@ -1242,7 +1338,7 @@ export function NoteEditor({
         })
       }
       // 摘掉再挂回 history:它的状态字段被丢弃,新文档从空栈开始
-      view.dispatch({ effects: historyComp.reconfigure(history()) })
+      view.dispatch({ effects: historyComp.reconfigure(noteHistory()) })
       view.scrollDOM.scrollTop = 0
       return
     }

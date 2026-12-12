@@ -6,6 +6,7 @@ import {
   applyPreviewFoldDom,
   directHeadingElements,
   findDirectHeading,
+  previewFoldRoot,
   FOLD_BUTTON_CLASS,
   FOLD_HIDDEN_CLASS
 } from './preview-fold'
@@ -185,5 +186,24 @@ describe('applyPreviewFoldDom', () => {
     expect(directHeadingElements(body)).toHaveLength(3)
     apply(body, [])
     expect(body.querySelectorAll(`.${FOLD_BUTTON_CLASS}`)).toHaveLength(3)
+  })
+
+  it('实时档的标题是 h1–h10，折叠藏起后面的块', () => {
+    document.body.innerHTML = `
+      <div class="notes-preview">
+        <div class="ProseMirror">
+          <h1 data-line="0">甲</h1>
+          <p data-line="2">甲正文。</p>
+          <h2 data-line="4">乙</h2>
+          <p data-line="6">乙正文。</p>
+        </div>
+      </div>`
+    const pane = document.querySelector('.notes-preview') as HTMLElement
+    const root = previewFoldRoot(pane)
+    expect(root?.classList.contains('ProseMirror')).toBe(true)
+    const source = ['# 甲', '', '甲正文。', '', '## 乙', '', '乙正文。'].join('\n')
+    apply(root as HTMLElement, ['甲'], vi.fn(), source)
+    expect(hiddenTexts(root as HTMLElement)).toEqual(['甲正文。', '乙H2', '乙正文。'])
+    expect(findDirectHeading(root as HTMLElement, 0)?.tagName).toBe('H1')
   })
 })

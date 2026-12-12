@@ -8,7 +8,7 @@
 //   · 面板关闭再打开保留上一次的查询/替换词/选项(存在 NotesView 的 memoryRef 里),
 //     不必把状态提到父组件导致每敲一个字重渲染整页。
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react'
 import { useFmt, useT } from '../../hooks/useT'
 import {
   MAX_FIND_MATCHES,
@@ -17,13 +17,14 @@ import {
   initialMatchIndex,
   nextMatchIndex,
   replacementAt,
+  type FindMatch,
   type FindOptions,
   type FindState
 } from '../../lib/note-find'
-import type { NoteEditorHandle } from './NoteEditor'
+import type { FindSurface } from './find-surface'
 
 interface NoteFindBarProps {
-  handleRef: RefObject<NoteEditorHandle | null>
+  surface: FindSurface
   body: string
   memoryRef: MutableRefObject<FindState>
   replaceOpen: boolean
@@ -34,8 +35,8 @@ interface NoteFindBarProps {
 }
 
 /** 单行、非空、不太长的选区直接当查询词;否则沿用上一次的查询。 */
-function seedQuery(handle: NoteEditorHandle | null, fallback: string): string {
-  const selection = handle?.selectionText() ?? ''
+function seedQuery(surface: FindSurface, fallback: string): string {
+  const selection = surface.selectionText()
   if (selection !== '' && !selection.includes('\n') && selection.length <= 200) return selection
   return fallback
 }
@@ -46,7 +47,7 @@ function clampIndex(index: number, total: number): number {
 }
 
 export function NoteFindBar({
-  handleRef,
+  surface,
   body,
   memoryRef,
   replaceOpen,
@@ -57,7 +58,7 @@ export function NoteFindBar({
   const t = useT()
   const fmt = useFmt()
 
-  const [query, setQuery] = useState(() => seedQuery(handleRef.current, memoryRef.current.query))
+  const [query, setQuery] = useState(() => seedQuery(surface, memoryRef.current.query))
   const [replacement, setReplacement] = useState(() => memoryRef.current.replacement)
   const [options, setOptions] = useState<FindOptions>(() => ({ ...memoryRef.current.options }))
   const [active, setActive] = useState(0)
@@ -84,38 +85,33 @@ export function NoteFindBar({
   // 查询或选项变化:从光标处重新定位活动匹配并跳过去。
   // 故意不依赖 matches —— 正文变化走下面那个 effect,不能在这里把滚动/选区重置。
   useEffect(() => {
-    const handle = handleRef.current
-    if (handle === null) return
     setStatus(null)
-    const cursor = handle.selectionOffset()
+    const cursor = surface.selectionOffset()
     const next = initialMatchIndex(matches, cursor)
     setActive(next)
-    handle.setFindHighlights(matches, next)
+    surface.show(body, matches, next, query, options)
     const match = matches[next]
-    if (match !== undefined) handle.revealFindMatch(match.from, match.to)
+    if (match !== undefined) surface.reveal(body, match)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, options])
+  }, [query, options, surface])
 
   // 正文变化(用户继续编辑 / 刚刚替换完):只重铺底色并夹住下标,不抢焦点、不滚动。
   const previousBody = useRef(body)
   useEffect(() => {
     if (previousBody.current === body) return
     previousBody.current = body
-    const handle = handleRef.current
-    if (handle === null) return
     const clamped = clampIndex(active, total)
     if (clamped !== active) setActive(clamped)
-    handle.setFindHighlights(matches, clamped)
+    surface.show(body, matches, clamped, query, options)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [body])
 
   // 关掉面板就清掉底色;选区保持不动(当前匹配仍然选中)
   useEffect(
     () => () => {
-      handleRef.current?.clearFindMatches()
+      surface.clear()
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    []
+    [surface]
   )
 
   const setQueryValue = (value: string): void => {
@@ -138,37 +134,67 @@ export function NoteFindBar({
     if (total === 0) return
     const next = nextMatchIndex(active, total, delta)
     setActive(next)
-    const handle = handleRef.current
-    handle?.setFindHighlights(matches, next)
+    surface.show(body, matches, next, query, options)
     const match = matches[next]
-    if (match !== undefined) handle?.revealFindMatch(match.from, match.to)
+    if (match !== undefined) surface.reveal(body, match)
+  }
+
+  /**
+   * 替换前先等未落地的写回，再用那一份正文重算偏移。
+   * 实时档的写回有 200ms 防抖，沿用点击前的偏移会被随后的写回盖掉。
+   */
+  const freshMatch = async (): Promise<{ text: string; match: FindMatch } | null> => {
+    if (invalid) return null
+    const text = await surface.flush()
+    const fresh = findMatches(text, query, options).matches
+    const current = matches[active]
+    if (current === undefined) return null
+    const wanted = body.slice(current.from, current.to)
+    const sameText = (item: FindMatch): boolean => text.slice(item.from, item.to) === wanted
+    // 正文没动时必须还是活动的那一处。同文有多处时不能总换成第一处。
+    const sameSpot = fresh.find((item) => item.from === current.from && item.to === current.to && sameText(item))
+    if (sameSpot !== undefined) return { text, match: sameSpot }
+    let nearest: FindMatch | undefined
+    let distance = Number.POSITIVE_INFINITY
+    for (const item of fresh) {
+      if (!sameText(item)) continue
+      const gap = Math.abs(item.from - current.from)
+      if (gap < distance) {
+        nearest = item
+        distance = gap
+      }
+    }
+    if (nearest === undefined) return null
+    return { text, match: nearest }
   }
 
   const replaceOne = (): void => {
-    const match = matches[active]
-    if (match === undefined || invalid) return
-    const insert = replacementAt(body, match, query, options, replacement)
-    const nextText = body.slice(0, match.from) + insert + body.slice(match.to)
-    const nextMatches = findMatches(nextText, query, options).matches
-    const nextIndex = initialMatchIndex(nextMatches, match.from + insert.length)
-    handleRef.current?.replaceFindMatch(
-      match.from,
-      match.to,
-      insert,
-      nextMatches[nextIndex]
-    )
-    setActive(nextIndex)
-    setStatus(null)
-    replaceRef.current?.focus()
+    void (async () => {
+      const fresh = await freshMatch()
+      if (fresh === null) return
+      const insert = replacementAt(fresh.text, fresh.match, query, options, replacement)
+      const nextText = fresh.text.slice(0, fresh.match.from) + insert + fresh.text.slice(fresh.match.to)
+      const nextMatches = findMatches(nextText, query, options).matches
+      const nextIndex = initialMatchIndex(nextMatches, fresh.match.from + insert.length)
+      surface.replaceOne(fresh.match.from, fresh.match.to, insert, nextMatches[nextIndex])
+      setActive(nextIndex)
+      setStatus(null)
+      replaceRef.current?.focus()
+    })()
   }
 
   const replaceAll = (): void => {
     if (!canReplaceAll) return
-    const changes = buildReplaceAll(body, matches, query, options, replacement)
-    handleRef.current?.replaceFindAll(changes)
-    setActive(0)
-    setStatus(fmt(t('notes.find.replaced'), { N: changes.length }))
-    replaceRef.current?.focus()
+    void (async () => {
+      const text = await surface.flush()
+      const fresh = findMatches(text, query, options)
+      if (fresh.error !== null || fresh.truncated || fresh.matches.length === 0) return
+      const changes = buildReplaceAll(text, fresh.matches, query, options, replacement)
+      surface.replaceAll(changes)
+      setActive(0)
+      setStatus(fmt(t('notes.find.replaced'), { N: changes.length }))
+      replaceRef.current?.focus()
+    })()
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {

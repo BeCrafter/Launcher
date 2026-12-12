@@ -2,7 +2,7 @@
 //
 // 选择器都按**结构**取,不按中文文案取:
 //   · 菜单项用 `:scope > .notes-block-menu-item` 的固定顺序（插入/分隔线/复制/移动到…/复制文本/删除/图表/嵌入）;
-//   · 视图模式用 `.notes-mode-btn` 的固定顺序（分栏/编辑/预览）;
+//   · 视图用 aria-label 点:顶上那枚写切过去的名字,分栏对照在底栏、只在源码下出现;
 //   · 语言切换不应该让用例失败,只有断言正文内容时才用固定的 E2E 文案。
 
 import { sleep } from './cdp.mjs'
@@ -17,7 +17,14 @@ const EDITOR_LINE = (text) =>
     text
   )})`
 
-const MODES = ['split', 'edit', 'preview']
+/** 标题文字。折叠按钮在标题里面，textContent 会把「H2」也算进去，先拿掉再比。 */
+function headingTextExpr(text) {
+  return `((h) => {
+    const clone = h.cloneNode(true)
+    clone.querySelectorAll('.md-h-fold-btn').forEach((btn) => btn.remove())
+    return (clone.textContent ?? '').trim().startsWith(${JSON.stringify(text)})
+  })(h)`
+}
 
 export class NoteE2EContext {
   constructor({
@@ -281,13 +288,61 @@ export class NoteE2EContext {
   // ── 视图模式 ──
 
   async setMode(mode) {
-    const index = MODES.indexOf(mode)
-    if (index < 0) throw new Error(`未知视图模式:${mode}`)
-    await this.cdp.eval(`document.querySelectorAll('.notes-mode-btn')[${index}]?.click()`)
-    await this.cdp.waitFor(
-      `document.querySelectorAll('.notes-mode-btn')[${index}]?.getAttribute('aria-pressed') === 'true'`,
-      { message: `视图模式切换为 ${mode}` }
-    )
+    // 旧用例的 preview 要的是只读排版。那一块现在只在分栏右栏，不是实时档。
+    const target = mode === 'preview' ? 'split' : mode
+    if (target !== 'live' && target !== 'edit' && target !== 'split') {
+      throw new Error(`未知视图模式:${mode}`)
+    }
+    // 顶上那枚写的是「切过去」的名字:实时里它叫源码,源码和分栏里它叫实时。
+    // 分栏在底栏,只在离开实时之后才出现。
+    const switchBtn = (name) => `.notes-mode-btn[aria-label=${JSON.stringify(name)}]`
+    const splitBtn = `.notes-layout-btn[aria-label=${JSON.stringify('分栏对照')}]`
+    const click = (selector) =>
+      this.cdp.eval(`document.querySelector(${JSON.stringify(selector)})?.click()`)
+    const current = await this.cdp.eval(`(() => {
+      if (document.querySelector('.notes-milk') !== null) return 'live'
+      const split = document.querySelector(${JSON.stringify(splitBtn)})
+      if (split?.getAttribute('aria-pressed') === 'true') return 'split'
+      return 'edit'
+    })()`)
+    if (current === target) {
+      await sleep(100)
+      return
+    }
+    if (target === 'live') {
+      await click(switchBtn('实时'))
+      await this.cdp.waitFor(`document.querySelector('.notes-milk') !== null`, {
+        message: '视图模式切换为 live'
+      })
+    } else if (target === 'edit') {
+      if (current === 'live') {
+        await click(switchBtn('源码'))
+        await this.cdp.waitFor(`document.querySelector('.notes-milk') === null`, {
+          message: '视图模式切换为 edit'
+        })
+      } else {
+        await click(splitBtn)
+        await this.cdp.waitFor(
+          `document.querySelector(${JSON.stringify(splitBtn)})?.getAttribute('aria-pressed') !== 'true'`,
+          { message: '视图模式切换为 edit' }
+        )
+      }
+    } else {
+      if (current === 'live') {
+        await click(switchBtn('源码'))
+        await this.cdp.waitFor(`document.querySelector(${JSON.stringify(splitBtn)}) !== null`, {
+          message: '源码下出现分栏按钮'
+        })
+      }
+      const pressed = await this.cdp.eval(
+        `document.querySelector(${JSON.stringify(splitBtn)})?.getAttribute('aria-pressed') === 'true'`
+      )
+      if (pressed !== true) await click(splitBtn)
+      await this.cdp.waitFor(
+        `document.querySelector(${JSON.stringify(splitBtn)})?.getAttribute('aria-pressed') === 'true'`,
+        { message: '视图模式切换为 split' }
+      )
+    }
     await sleep(100)
   }
 
@@ -689,8 +744,11 @@ export class NoteE2EContext {
 
   async doubleClick(selector) {
     const rect = await this.elementRect(selector)
-    const x = rect.x + rect.width / 2
-    const y = rect.y + rect.height / 2
+    await this.doubleClickAt(rect.x + rect.width / 2, rect.y + rect.height / 2)
+  }
+
+  /** 在任意视口坐标双击（格子里的某个字、文字的右沿等）。 */
+  async doubleClickAt(x, y) {
     await this.cdp.mouse('mousePressed', x, y, { buttons: 1, clickCount: 1 })
     await this.cdp.mouse('mouseReleased', x, y, { buttons: 0, clickCount: 1 })
     await this.cdp.mouse('mousePressed', x, y, { buttons: 1, clickCount: 2 })
@@ -741,6 +799,15 @@ export class NoteE2EContext {
       await sleep(30)
     }
     await sleep(120)
+  }
+
+  /** 真实按键逐字输入（keyDown + text / keyUp），走浏览器默认插入。 */
+  async typeReal(text) {
+    for (const char of text) {
+      await this.cdp.realType(char)
+      await sleep(30)
+    }
+    await sleep(150)
   }
 
   // ── 保存 / 等待 / 覆盖层 ──
@@ -1035,7 +1102,9 @@ export class NoteE2EContext {
   }
 
   async previewText() {
-    return this.cdp.eval(`document.querySelector('.notes-preview-body')?.innerText ?? ''`)
+    return this.cdp.eval(
+      `document.querySelector('.notes-preview-body')?.innerText ?? document.querySelector('.notes-milk .ProseMirror')?.innerText ?? ''`
+    )
   }
 
   async previewExists() {
@@ -1228,8 +1297,8 @@ export class NoteE2EContext {
   /** 标题相对滚动内容顶部的偏移(= 跳到它需要设置的 scrollTop)。 */
   async previewHeadingOffset(text) {
     return this.cdp.json(`(() => {
-      const el = [...document.querySelectorAll('.notes-preview-body > .md-h')]
-        .find((h) => (h.textContent ?? '').trim().startsWith(${JSON.stringify(text)}))
+      const el = [...document.querySelectorAll('.notes-preview-body > .md-h, .notes-milk .ProseMirror .md-h')]
+        .find((h) => ${headingTextExpr(text)})
       const pv = document.querySelector('.notes-preview')
       if (el === undefined || pv === null) return null
       return el.getBoundingClientRect().top - pv.getBoundingClientRect().top + pv.scrollTop
@@ -1239,8 +1308,8 @@ export class NoteE2EContext {
   /** 标题顶边相对预览容器顶部的可视位置。 */
   async previewHeadingTop(text) {
     return this.cdp.json(`(() => {
-      const el = [...document.querySelectorAll('.notes-preview-body > .md-h')]
-        .find((h) => (h.textContent ?? '').trim().startsWith(${JSON.stringify(text)}))
+      const el = [...document.querySelectorAll('.notes-preview-body > .md-h, .notes-milk .ProseMirror .md-h')]
+        .find((h) => ${headingTextExpr(text)})
       const pv = document.querySelector('.notes-preview')
       if (el === undefined || pv === null) return null
       return el.getBoundingClientRect().top - pv.getBoundingClientRect().top
@@ -1249,10 +1318,10 @@ export class NoteE2EContext {
 
   async previewFoldState(text) {
     return this.cdp.json(`(() => {
-      const el = [...document.querySelectorAll('.notes-preview-body > .md-h')]
-        .find((h) => (h.textContent ?? '').trim().startsWith(${JSON.stringify(text)}))
+      const el = [...document.querySelectorAll('.notes-preview-body > .md-h, .notes-milk .ProseMirror .md-h')]
+        .find((h) => ${headingTextExpr(text)})
       if (el === undefined) return null
-      const btn = el.querySelector(':scope > .md-h-fold-btn')
+      const btn = el.querySelector('.md-h-fold-btn')
       const icon = btn?.querySelector('i') ?? null
       const level = btn?.querySelector('.md-h-level') ?? null
       // 两层叠在一起交叉淡入,display 一直是可见的,只能看透明度。
@@ -1271,10 +1340,10 @@ export class NoteE2EContext {
   /** 标题前方那枚标签与标题之间的间隙,以及预览有没有被撑出水平滚动。 */
   async previewHeadingBadge(text) {
     return this.cdp.json(`(() => {
-      const el = [...document.querySelectorAll('.notes-preview-body > .md-h')]
-        .find((h) => (h.textContent ?? '').trim().startsWith(${JSON.stringify(text)}))
+      const el = [...document.querySelectorAll('.notes-preview-body > .md-h, .notes-milk .ProseMirror .md-h')]
+        .find((h) => ${headingTextExpr(text)})
       const pv = document.querySelector('.notes-preview')
-      const btn = el?.querySelector(':scope > .md-h-fold-btn')
+      const btn = el?.querySelector('.md-h-fold-btn')
       if (el === undefined || btn === null || btn === undefined || pv === null) return null
       const h = el.getBoundingClientRect()
       const b = btn.getBoundingClientRect()
@@ -1309,8 +1378,8 @@ export class NoteE2EContext {
   /** 把鼠标移到标题文字上(左缘再往右 offset 像素)。 */
   async hoverHeadingText(text, offset = 8) {
     const point = await this.cdp.json(`(() => {
-      const el = [...document.querySelectorAll('.notes-preview-body > .md-h')]
-        .find((h) => (h.textContent ?? '').trim().startsWith(${JSON.stringify(text)}))
+      const el = [...document.querySelectorAll('.notes-preview-body > .md-h, .notes-milk .ProseMirror .md-h')]
+        .find((h) => ${headingTextExpr(text)})
       if (el === undefined) return null
       const r = el.getBoundingClientRect()
       return { x: r.left + ${Number(offset)}, y: r.top + r.height / 2 }
@@ -1322,9 +1391,9 @@ export class NoteE2EContext {
   /** 把鼠标移到标题前方那枚 H 的中心。H 在标题盒子外面,不能按标题左缘估算。 */
   async hoverHeadingBadge(text) {
     const point = await this.cdp.json(`(() => {
-      const el = [...document.querySelectorAll('.notes-preview-body > .md-h')]
-        .find((h) => (h.textContent ?? '').trim().startsWith(${JSON.stringify(text)}))
-      const badge = el?.querySelector(':scope > .md-h-fold-btn')
+      const el = [...document.querySelectorAll('.notes-preview-body > .md-h, .notes-milk .ProseMirror .md-h')]
+        .find((h) => ${headingTextExpr(text)})
+      const badge = el?.querySelector('.md-h-fold-btn')
       if (badge === null || badge === undefined) return null
       const r = badge.getBoundingClientRect()
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
@@ -1342,13 +1411,37 @@ export class NoteE2EContext {
     // 已经不是这个标题的箭头了。
     const clicked = await this.cdp.eval(`(() => {
       const el = [...document.querySelectorAll('.notes-preview-body > .md-h')]
-        .find((h) => (h.textContent ?? '').trim().startsWith(${JSON.stringify(text)}))
-      const btn = el?.querySelector(':scope > .md-h-fold-btn')
+        .find((h) => ${headingTextExpr(text)})
+      const btn = el?.querySelector('.md-h-fold-btn')
       if (btn === null || btn === undefined) return false
       btn.dispatchEvent(new MouseEvent('click', { bubbles: true }))
       return true
     })()`)
     if (clicked !== true) throw new Error(`标题旁没有折叠箭头:${text}`)
+    await sleep(200)
+  }
+
+  /**
+   * 实时档折叠标题:标题前不再有 H 层级标,折叠三角在块手柄右侧。
+   * 先把指针移到标题首行让手柄显形,再派发点击。
+   */
+  async clickLiveFold(text) {
+    const point = await this.cdp.json(`(() => {
+      const el = [...document.querySelectorAll('.notes-milk .ProseMirror .md-h')]
+        .find((h) => ${headingTextExpr(text)})
+      if (el === undefined) return null
+      const r = el.getBoundingClientRect()
+      return { x: r.left + 8, y: r.top + r.height / 2 }
+    })()`)
+    if (point === null) throw new Error(`找不到实时档标题:${text}`)
+    await this.cdp.mouse('mouseMoved', point.x, point.y)
+    await this.cdp.waitFor(
+      `document.querySelector('.notes-live-chrome .cm-block-caret') !== null`,
+      { message: `标题旁没有折叠三角:${text}` }
+    )
+    await this.cdp.eval(
+      `document.querySelector('.notes-live-chrome .cm-block-caret')?.click()`
+    )
     await sleep(200)
   }
 }

@@ -29,6 +29,7 @@ import { parseWikilink, type WikiLink, type WikiResolution } from '@shared/wikil
 import {
   clampEmbedHeight,
   clampMediaSize,
+  linePrefix,
   setFenceWidthInBody,
   mediaStyle,
   splitMediaSize,
@@ -37,6 +38,15 @@ import {
   type MediaTarget
 } from './note-media-size'
 import { alignOpenOf, isAlignClose } from './note-align'
+import { textareaCaretOffsetAt } from './live-caret'
+import {
+  cellFragment,
+  fragmentSignature,
+  lineFragment,
+  mediaFragment,
+  type FragmentScope,
+  type LiveFragmentKind
+} from './live-fragment'
 import {
   isListLineAt,
   listSyntaxAt,
@@ -48,9 +58,13 @@ import {
   clampTableCol,
   clampTableRow,
   clampTableWidth,
+  isHtmlCommentClose,
+  isTableStyleCommentOpen,
   joinSizeList,
   parseTableOptions,
-  tableCssVars
+  tableCssVars,
+  tableStyleCommentBlockPayload,
+  type TableOptions
 } from '@shared/note-table-style'
 import {
   addTableColumn,
@@ -58,6 +72,9 @@ import {
   cellFromEditText,
   cellToEditText,
   colCount,
+  isTableRow,
+  isTableSep,
+  isBlankGapLine,
   moveEntry,
   moveTableColumn,
   moveTableRow,
@@ -68,6 +85,8 @@ import {
   removeTableColumn,
   removeTableRow,
   setTableCell,
+  setTableColumnAlignInBody,
+  type TableAlign,
   type TableBlock
 } from './note-table-edit'
 
@@ -210,6 +229,27 @@ export interface MarkdownOptions {
    */
   lineAnchors?: boolean
   /**
+   * 实时档正在编的源文行。命中的那一块不画预览文字，改画 `renderLive` 给的编辑面。
+   * 不传则每块都是普通预览。
+   */
+  liveLine?: number | null
+  renderLive?: (line: number) => ReactNode
+  /**
+   * 只给实时档用：把静态预览里的模块标成可选中片段。
+   * 顶层对齐块传 `{ mode: 'line' }`；帮助页 / AI 消息不传。
+   */
+  fragmentScope?: FragmentScope
+  /**
+   * 实时档标记。顶层表格的 widget 没有 line 作用域，但格子里的块要能选中，
+   * 所以格子片段单独看这个开关。帮助页 / AI 消息不传，输出与以前一致。
+   */
+  liveModules?: boolean
+  /**
+   * 实时档的表格：单击格子就进编辑（预览 / 分栏档仍只双击）。
+   * 只有 live widget 会传 true；单击整表选择由 live-module-select 让路。
+   */
+  singleClickTableEdit?: boolean
+  /**
    * 围栏代码块的高亮。不传 = 纯文本。
    *
    * 做成回调是为了让这份文件**不依赖任何语法包** —— 它被帮助页与 AI 消息共用,
@@ -232,7 +272,27 @@ export interface MarkdownOptions {
    */
   onResizeMedia?: (target: MediaTarget, size: MediaSize) => void
   /** 网页嵌入的高度回写(改围栏里的 height: 行);不传则嵌入不可缩放 */
-  onResizeEmbed?: (range: EmbedRange, size: MediaSize) => void
+  onResizeEmbed?: (range: EmbedRange, size: MediaSize, spec: EmbedSpec) => void
+  /**
+   * 改网页嵌入的地址 / 高度。回调收到围栏的行区间与解析出来的规格,
+   * 调用方负责打开编辑框并写回正文。不传 = 嵌入只读。
+   */
+  onEditEmbed?: (range: EmbedRange, spec: EmbedSpec) => void
+  /** 嵌入编辑按钮的文案;不传用英文兜底 */
+  embedLabels?: { edit: string }
+  /**
+   * 改块级公式(```math 围栏 / `$$…$$`)。回调收到整段公式在正文里的行区间
+   * (含首尾标记行)与 TeX 源码。不传 = 公式只读。
+   */
+  onEditMath?: (range: EmbedRange, tex: string) => void
+  /** 公式编辑按钮的文案;不传用英文兜底 */
+  mathLabels?: { edit: string }
+  /**
+   * 改对齐包裹里的正文。回调收到包裹块的行区间(含首尾标签行)与里面的 Markdown。
+   * 不传 = 对齐块只读。
+   */
+  onEditAlign?: (range: EmbedRange, inner: string) => void
+  alignLabels?: { edit: string }
   /** 代码块复制按钮的提示文案。不传用英文兜底 —— 这份文件不引 i18n */
   copyCodeLabel?: string
   /**
@@ -242,6 +302,17 @@ export interface MarkdownOptions {
   onEditTable?: (body: string) => void
   /** 表格编辑的界面文案;不传用英文兜底 */
   tableLabels?: TableLabels
+  /**
+   * 正篇的完整正文。传入后，表格编辑等按行回写的东西会在**整篇**里定位，
+   * 而不是只在这一段 src 里定位。实时档把正文拆成一段一段重排时用它。
+   * 不传 = src 本身就是整篇（预览档的默认行为）。
+   */
+  body?: string
+  /**
+   * 这段 src 在整篇正文里的起始行（0 起）。行号、data-line 与回写位置都按整篇算。
+   * 不传 = 从 0 开始（预览档的默认行为）。
+   */
+  baseLine?: number
   /**
    * 数学公式的渲染入口(行内 `$…$`、块级 `$$…$$`、```math 围栏)。
    * 不传 = 按字面量显示 —— 这份文件不依赖任何数学库(同 renderDiagram 的理由)。
@@ -283,6 +354,12 @@ export interface TableLabels {
   insertRowBelow: string
   insertColumnLeft: string
   insertColumnRight: string
+  /** 列对齐(选中某一列后,菜单里按列改) */
+  colAlign: string
+  alignDefault: string
+  alignLeft: string
+  alignCenter: string
+  alignRight: string
 }
 
 /** 提示块(GitHub / Obsidian callout)的五个类型 */
@@ -512,12 +589,6 @@ function isBlockStart(line: string, next?: string): boolean {
   )
 }
 
-function isTableRow(line: string): boolean {
-  return /^\s*\|.*\|\s*$/.test(line)
-}
-function isTableSep(line: string): boolean {
-  return /^\s*\|[\s:|-]+\|\s*$/.test(line) && line.includes('-')
-}
 function splitRow(line: string): string[] {
   return (
     line
@@ -549,7 +620,14 @@ interface ExtCtx {
    */
   onResizeMedia?: (target: MediaTarget, size: MediaSize) => void
   /** 网页嵌入的高度回写(改围栏里的 height: 行);不传则嵌入不可拖拽 */
-  onResizeEmbed?: (range: EmbedRange, size: MediaSize) => void
+  onResizeEmbed?: (range: EmbedRange, size: MediaSize, spec: EmbedSpec) => void
+  /** 改网页嵌入的地址 / 高度;不传 = 嵌入只读(帮助页 / AI 消息就是只读的) */
+  onEditEmbed?: (range: EmbedRange, spec: EmbedSpec) => void
+  embedLabels?: { edit: string }
+  onEditMath?: (range: EmbedRange, tex: string) => void
+  mathLabels?: { edit: string }
+  onEditAlign?: (range: EmbedRange, inner: string) => void
+  alignLabels?: { edit: string }
   /** 代码块复制按钮的提示文案。不传就用英文兜底(这份文件不引 i18n) */
   copyCodeLabel?: string
   /** 整篇正文 —— 表格编辑要按行号在**完整正文**里定位 */
@@ -561,11 +639,24 @@ interface ExtCtx {
   wikiLabels?: WikiLabels
   renderMath?: (tex: string, display: boolean) => ReactNode
   lineAnchors: boolean
+  liveLine?: number | null
+  renderLive?: (line: number) => ReactNode
   /**
    * 这些行全都来自**同一行源文**(表格单元格用 `<br>` 分隔出来的那些)。
    * 见 srcLine()。
    */
   flatLine?: number
+  /** 静态预览里的模块坐标；见 live-fragment.ts */
+  fragmentScope?: FragmentScope
+  /**
+   * 实时档才为 true。表格格子里的模块坐标靠它打开 —— 顶层表格的 widget
+   * 没有 line 作用域，但格子里的块仍然要能选中。帮助页 / AI 消息不传。
+   */
+  liveModules?: boolean
+  /** 实时档单击格子直接编辑；预览 / 分栏档不传，仍只双击 */
+  singleClickTableEdit?: boolean
+  /** 已经进了几层表格格子：嵌套表自己的格子不再标片段（v1 边界） */
+  cellDepth?: number
 }
 
 /** 提示块默认标题的兜底(GitHub 的写法:首字母大写) */
@@ -596,6 +687,73 @@ function srcLine(ctx: ExtCtx, n: number): number {
 /** 块级元素的源行锚点。`lineAnchors` 关掉时返回 undefined —— DOM 里就不该出现这个属性 */
 function anchor(ctx: ExtCtx, line: number): number | undefined {
   return ctx.lineAnchors ? srcLine(ctx, line) : undefined
+}
+
+/** 实时档认的那一块。只在笔记预览开着行锚时标，帮助页和 AI 消息的 DOM 不带这个属性 */
+function liveRoot(ctx: ExtCtx): '' | undefined {
+  return ctx.lineAnchors ? '' : undefined
+}
+
+/** 进入静态容器的内部：cell 模式清掉片段作用域，line 模式保留。 */
+function nestedCtx(ctx: ExtCtx): ExtCtx {
+  return ctx.fragmentScope?.mode === 'cell' ? { ...ctx, fragmentScope: undefined } : ctx
+}
+
+/**
+ * 一个块级模块的片段属性。line 模式按绝对行区间，cell 模式按格子里的段号。
+ * `from/to` 是正文物理行；`segFrom/segTo` 是 `lines` 里的下标（格子里就是段号）。
+ */
+function blockFragment(
+  ctx: ExtCtx,
+  kind: LiveFragmentKind,
+  from: number,
+  to: number,
+  segFrom: number,
+  segTo: number,
+  sig: string | undefined
+): string | undefined {
+  return ctx.fragmentScope?.mode === 'cell'
+    ? cellFragment(ctx.fragmentScope, kind, segFrom, segTo, sig)
+    : lineFragment(ctx.fragmentScope, kind, from, to, sig)
+}
+
+/**
+ * 点在列表记号或块的留白上时，目标是外层容器，不是里面的编辑面。
+ * 容器拿不住焦点，浏览器在这次点击结束后把焦点放到 body 上，Home 和退格就进不来。
+ * 点在编辑面、复选框、按钮上时不动。只要回焦点，不动光标。
+ */
+function reclaimLiveFocus(host: HTMLElement): void {
+  const live = host.querySelector('.md-live')
+  if (!(live instanceof HTMLElement) || !live.isConnected) return
+  if (document.activeElement === live || live.contains(document.activeElement)) return
+  live.focus({ preventScroll: true })
+}
+
+function focusLiveChild(event: Event): void {
+  const host = event.currentTarget
+  if (!(host instanceof HTMLElement)) return
+  const target = event.target
+  if (target instanceof Element && target.closest('input, button, a, .md-live') !== null) return
+  reclaimLiveFocus(host)
+  // 浏览器在点击结束后还会再放一次焦点。等它放完，再等一帧。
+  window.setTimeout(() => {
+    reclaimLiveFocus(host)
+    window.requestAnimationFrame(() => reclaimLiveFocus(host))
+  }, 0)
+}
+
+/** 点在正在编辑的块上时，在捕获阶段把焦点送回里面的编辑面。 */
+function bindLiveFocusHost(host: HTMLElement | null): void {
+  if (host === null || host.dataset.liveFocus === '1') return
+  host.dataset.liveFocus = '1'
+  host.addEventListener('pointerup', focusLiveChild, true)
+}
+
+/** 这一行正在实时编辑时，返回编辑面；否则 null，调用方画原来的预览 */
+function liveSlot(ctx: ExtCtx, line: number): ReactNode | null {
+  if (!ctx.lineAnchors || ctx.renderLive === undefined || ctx.liveLine === null || ctx.liveLine === undefined) return null
+  if (srcLine(ctx, line) !== ctx.liveLine) return null
+  return ctx.renderLive(ctx.liveLine)
 }
 
 /** 围栏信息串 → 语言名。`{.js}` 这种 Pandoc 写法也认;取不到就是空串 */
@@ -678,6 +836,8 @@ type InlineExt =
   | { wiki: WikiLink; line: number }
   /** 数学公式。`display` = 块级 `$$…$$`(行内的是 false) */
   | { math: string; display: boolean }
+  /** 硬换行(行尾两个空格,或反斜杠 + 换行)。软换行仍是字符串里的 `\n`。 */
+  | { br: true }
 
 /**
  * 行内正则(带 u 标志,`\p{L}` 才生效)。顺序即优先级:
@@ -696,10 +856,120 @@ type InlineExt =
 const INLINE_EXT_RE =
   // 数学在转义之后、强调之前:否则 `$a*b$` 里的 * 会被吃成斜体。
   // 行内 `$` 要求开界符后、闭界符前都是非空白,且闭界符后不是数字 —— `$5 and $10` 是货币,不是公式。
-  /(?<esc>\\(?<escChar>[\\`*_~[\]()!#>+\-.|$]))|(?<dmath>\$\$(?<dmathTex>(?:\\.|[^$\n])+?)\$\$)|(?<math>(?<!\$)\$(?!\$)(?=\S)(?<mathTex>(?:\\.|[^$\n])+?)(?<=\S)\$(?!\$|\d))|(?<bi>\*\*\*(?!\s)(?<biText>[\s\S]+?)(?<!\s)\*\*\*)|(?<b>\*\*(?!\s)(?<bText>[\s\S]+?)(?<!\s)\*\*)|(?<i>\*(?!\s)(?<iText>[^*\n]+?)(?<!\s)\*)|(?<bi2>___(?!\s)(?<bi2Text>[\s\S]+?)(?<!\s)___)|(?<b2>__(?!\s)(?<b2Text>[\s\S]+?)(?<!\s)__)|(?<i2>(?<![\p{L}\p{N}])_(?!\s)(?<i2Text>[^_\n]+?)(?<!\s)_(?![\p{L}\p{N}]))|(?<s>~~(?!\s)(?<sText>[\s\S]+?)(?<!\s)~~)|(?<sub>~(?!\s)(?<subText>[^~\n]+?)(?<!\s)~)|(?<sup>\^(?!\s)(?<supText>[^^\n]+?)(?<!\s)\^)|(?<hl>==(?!\s)(?<hlText>[\s\S]+?)(?<!\s)==)|(?<c>`(?<cText>[^`]+)`)|(?<wiki>!?\[\[(?<wikiBody>[^\[\]\n]{1,600})\]{2})|(?<img>!\[(?<imgAlt>[^\]]*)\]\((?<imgUrl>[^)\n]+?)\))|(?<l>\[(?<lText>[^\]]+)\]\((?<lUrl>[^)\n]+?)\))|(?<auto><(?<autoUrl>https?:\/\/[^>\s]+)>)/gu
+  // CommonMark 的转义是「反斜杠 + 任意 ASCII 标点」,不止强调/链接那几个字符。
+  // 实时档写回时 remark 会给 `https\://`、`\=x`、`user\@example.com` 这类文本加转义,
+  // 预览必须按同一套规则把反斜杠吃掉,否则编辑一次就多出一个可见的 `\`。
+  /(?<esc>\\(?<escChar>[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]))|(?<dmath>\$\$(?<dmathTex>(?:\\.|[^$\n])+?)\$\$)|(?<math>(?<!\$)\$(?!\$)(?=\S)(?<mathTex>(?:\\.|[^$\n])+?)(?<=\S)\$(?!\$|\d))|(?<bi>\*\*\*(?!\s)(?<biText>[\s\S]+?)(?<!\s)\*\*\*)|(?<b>\*\*(?!\s)(?<bText>[\s\S]+?)(?<!\s)\*\*)|(?<i>\*(?!\s)(?<iText>[^*\n]+?)(?<!\s)\*)|(?<bi2>___(?!\s)(?<bi2Text>[\s\S]+?)(?<!\s)___)|(?<b2>__(?!\s)(?<b2Text>[\s\S]+?)(?<!\s)__)|(?<i2>(?<![\p{L}\p{N}])_(?!\s)(?<i2Text>[^_\n]+?)(?<!\s)_(?![\p{L}\p{N}]))|(?<s>~~(?!\s)(?<sText>[\s\S]+?)(?<!\s)~~)|(?<sub>~(?!\s)(?<subText>[^~\n]+?)(?<!\s)~)|(?<sup>\^(?!\s)(?<supText>[^^\n]+?)(?<!\s)\^)|(?<hl>==(?!\s)(?<hlText>[\s\S]+?)(?<!\s)==)|(?<c>`(?<cText>[^`]+)`)|(?<wiki>!?\[\[(?<wikiBody>[^\[\]\n]{1,600})\]{2})|(?<img>!\[(?<imgAlt>[^\]]*)\]\((?<imgUrl>[^)\n]+?)(?:[ \t]+(?<imgTitle>"[^"\n]*"|'[^'\n]*'))?\))|(?<l>\[(?<lText>[^\]]+)\]\((?<lUrl>[^)\n]+?)(?:[ \t]+(?<lTitle>"[^"\n]*"|'[^'\n]*'))?\))|(?<auto><(?<autoUrl>https?:\/\/[^>\s]+)>)/gu
 
 /** 嵌套深度上限:病态输入(几千个 `*`)不该把渲染栈打穿 */
 const MAX_INLINE_DEPTH = 8
+
+/**
+ * HTML 字符引用。CommonMark 的正文里 `&amp;` / `&copy;` / `&#169;` 要按实体解,
+ * 实时档(remark / GFM)是这么做的,预览不认的话同一条源码两边字不一样。
+ * 命名实体只收常用的一批(整张 HTML5 表两千多条,没人会写那么偏的);
+ * 数字实体(十进制 / 十六进制)全认。行内代码里的实体不解码 —— 代码是字面量。
+ */
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+  copy: '©',
+  reg: '®',
+  trade: '™',
+  hellip: '…',
+  mdash: '—',
+  ndash: '–',
+  laquo: '«',
+  raquo: '»',
+  lsquo: '‘',
+  rsquo: '’',
+  ldquo: '“',
+  rdquo: '”',
+  times: '×',
+  divide: '÷',
+  deg: '°',
+  plusmn: '±',
+  micro: 'µ',
+  para: '¶',
+  sect: '§',
+  middot: '·',
+  bull: '•',
+  dagger: '†',
+  Dagger: '‡',
+  permil: '‰',
+  euro: '€',
+  pound: '£',
+  yen: '¥',
+  cent: '¢',
+  larr: '←',
+  rarr: '→',
+  uarr: '↑',
+  darr: '↓',
+  harr: '↔',
+  le: '≤',
+  ge: '≥',
+  ne: '≠',
+  asymp: '≈',
+  infin: '∞',
+  sum: '∑',
+  prod: '∏',
+  radic: '√',
+  int: '∫',
+  minus: '−',
+  ensp: ' ',
+  emsp: ' ',
+  thinsp: ' ',
+  zwnj: '‌',
+  zwj: '‍',
+  shy: '­'
+}
+
+const ENTITY_RE = /&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|([a-zA-Z][a-zA-Z0-9]{1,31}));/g
+
+function codePointText(value: number): string {
+  return value > 0 && value <= 0x10ffff ? String.fromCodePoint(value) : '�'
+}
+
+function decodeEntities(text: string): string {
+  if (!text.includes('&')) return text
+  return text.replace(ENTITY_RE, (whole, dec?: string, hex?: string, name?: string) => {
+    if (dec !== undefined) return codePointText(Number.parseInt(dec, 10))
+    if (hex !== undefined) return codePointText(Number.parseInt(hex, 16))
+    if (name !== undefined) return NAMED_ENTITIES[name] ?? whole
+    return whole
+  })
+}
+
+/**
+ * CommonMark 的硬换行:行尾两个及以上空格,或一个反斜杠,紧跟着换行。
+ * 空白在行尾(反斜杠那种前面可以留空格)会被吞掉,所以整段匹配一起换掉。
+ * 被转义的反斜杠(`\\`)在上面的转义分支就已经吃掉了,不会走到这里。
+ */
+const HARD_BREAK_RE = /(?: {2,}|\\)\n/g
+
+/**
+ * 文本片段按硬换行拆开。行内标记(粗体等)里递归解析的内容也走这里,
+ * 所以换行在强调里同样成行 —— 和 GFM 的口径一致。
+ */
+function pushInlineText(out: InlineExt[], text: string): void {
+  if (text === '') return
+  if (!text.includes('\n')) {
+    out.push(decodeEntities(text))
+    return
+  }
+  let last = 0
+  for (const m of text.matchAll(HARD_BREAK_RE)) {
+    const at = m.index ?? 0
+    if (at > last) out.push(decodeEntities(text.slice(last, at)))
+    out.push({ br: true })
+    last = at + m[0].length
+  }
+  if (last < text.length) out.push(decodeEntities(text.slice(last)))
+}
 
 /** `src.slice(0, at)` 里有几个换行 —— 用来把行内节点的字符偏移换算成行号 */
 function newlinesBefore(src: string, at: number): number {
@@ -726,9 +996,9 @@ function parseInlineExt(src: string, depth = 0, lineBase = 0): InlineExt[] {
   const innerBase = (m: RegExpExecArray, skip: number): number => lineBase + newlinesBefore(src, m.index + skip)
   for (const m of src.matchAll(INLINE_EXT_RE)) {
     if (m.index === undefined) continue
-    if (m.index > last) out.push(src.slice(last, m.index))
+    if (m.index > last) pushInlineText(out, src.slice(last, m.index))
     const g = m.groups ?? {}
-    if (g.esc !== undefined) out.push(g.escChar ?? '')
+    if (g.esc !== undefined) pushInlineText(out, g.escChar ?? '')
     else if (g.dmath !== undefined) out.push({ math: (g.dmathTex ?? '').replace(/\\(.)/g, '$1'), display: true })
     else if (g.math !== undefined) out.push({ math: (g.mathTex ?? '').replace(/\\(.)/g, '$1'), display: false })
     else if (g.bi !== undefined) out.push({ boldItalic: parseInlineExt(g.biText ?? '', depth + 1, innerBase(m, 3)) })
@@ -744,7 +1014,7 @@ function parseInlineExt(src: string, depth = 0, lineBase = 0): InlineExt[] {
     else if (g.c !== undefined) out.push({ code: g.cText ?? '' })
     else if (g.wiki !== undefined) {
       const link = parseWikilink(g.wikiBody ?? '', g.wiki.startsWith('!'))
-      if (link === null || wikiCount >= 256) out.push(m[0])
+      if (link === null || wikiCount >= 256) pushInlineText(out, m[0])
       else {
         wikiCount++
         out.push({ wiki: link, line: lineBase + newlinesBefore(src, m.index) })
@@ -754,10 +1024,10 @@ function parseInlineExt(src: string, depth = 0, lineBase = 0): InlineExt[] {
       out.push({ alt: g.imgAlt ?? '', url: (g.imgUrl ?? '').trim(), line: lineBase + newlinesBefore(src, m.index) })
     else if (g.l !== undefined) out.push({ linkText: g.lText ?? '', url: (g.lUrl ?? '').trim() })
     else if (g.auto !== undefined) out.push({ linkText: g.autoUrl ?? '', url: g.autoUrl ?? '' })
-    else out.push(m[0])
+    else pushInlineText(out, m[0])
     last = m.index + m[0].length
   }
-  if (last < src.length) out.push(src.slice(last))
+  if (last < src.length) pushInlineText(out, src.slice(last))
   return out
 }
 
@@ -856,11 +1126,14 @@ function MediaBox({
   kind,
   size,
   onResize,
+  frag,
   children
 }: {
   kind: 'image' | 'video' | 'audio' | 'pdf' | 'embed'
   size: MediaSize
   onResize?: (size: MediaSize) => void
+  /** 静态容器里的模块坐标（见 live-fragment.ts）；顶层模块不传 */
+  frag?: string
   children: (style: CSSProperties | undefined) => ReactNode
 }): ReactNode {
   const [drag, setDrag] = useState<DragState | null>(null)
@@ -972,6 +1245,7 @@ function MediaBox({
       }
       ref={boxRef}
       data-kind={kind}
+      data-live-frag={frag}
     >
       {children(mediaStyle(effective))}
       {resizableKind && (
@@ -997,6 +1271,8 @@ function renderImageExt(p: { alt: string; url: string; line: number }, key: stri
   const size: MediaSize = { width: parsed.width, height: parsed.height }
   const target: MediaTarget = { line: p.line, src: p.url }
   const media = mediaKindOf(p.url)
+  // 静态容器（表格格子 / 对齐块）里的图没有 PM 节点，用坐标让它可选中 / 删除。
+  const frag = mediaFragment(ctx.fragmentScope, media === null ? 'image' : 'media', p.line, p.url)
   // 目标由这里闭包带上 —— MediaBox 只负责量尺寸,「写回哪一张」是调用方的事
   const resize =
     ctx.onResizeMedia === undefined ? undefined : (s: MediaSize): void => ctx.onResizeMedia?.(target, s)
@@ -1004,7 +1280,7 @@ function renderImageExt(p: { alt: string; url: string; line: number }, key: stri
   // mediaKindOf 只认视频/音频/PDF;返回 null 就是图片(或后缀不认识,一律按图片处理)
   if (media === null) {
     return (
-      <MediaBox kind="image" size={size} onResize={resize} key={key}>
+      <MediaBox kind="image" size={size} onResize={resize} frag={frag} key={key}>
         {(style) => <MdImage src={resolved} alt={parsed.alt} url={p.url} style={style} />}
       </MediaBox>
     )
@@ -1012,7 +1288,7 @@ function renderImageExt(p: { alt: string; url: string; line: number }, key: stri
 
   if (media === 'video') {
     return (
-      <MediaBox kind="video" size={size} onResize={resize} key={key}>
+      <MediaBox kind="video" size={size} onResize={resize} frag={frag} key={key}>
         {(style) => (
           <video className="md-media" src={resolved} style={style} controls preload="metadata" playsInline>
             {parsed.alt}
@@ -1024,7 +1300,7 @@ function renderImageExt(p: { alt: string; url: string; line: number }, key: stri
 
   if (media === 'audio') {
     return (
-      <MediaBox kind="audio" size={size} onResize={resize} key={key}>
+      <MediaBox kind="audio" size={size} onResize={resize} frag={frag} key={key}>
         {(style) => (
           <audio className="md-media md-media-audio" src={resolved} style={style} controls preload="metadata" />
         )}
@@ -1035,7 +1311,7 @@ function renderImageExt(p: { alt: string; url: string; line: number }, key: stri
   // PDF 走 Chromium 自带的阅读器(需要在 webPreferences 里开 plugins)。
   // 用 iframe 而不是 embed:它同样触发阅读器,但能拿到滚动与自适应宽度。
   return (
-    <MediaBox kind="pdf" size={size} onResize={resize} key={key}>
+    <MediaBox kind="pdf" size={size} onResize={resize} frag={frag} key={key}>
       {(style) => (
         <iframe
           className="md-media md-media-pdf"
@@ -1120,7 +1396,9 @@ function renderWikiEmbed(p: { wiki: WikiLink; line: number }, key: string, ctx: 
     // 尺寸写进 alt(Obsidian 的 `![[图|300]]`);没有尺寸时 alt 用别名或文件名
     { alt: isSize ? `|${alias}` : alias === '' ? target : alias, url, line: p.line },
     key,
-    { ...ctx, onResizeMedia: undefined }
+    // wiki 嵌入的源码是 `![[…]]`，不是 `![…](…)`；按图片地址删会找不到，
+    // 这一版只给普通图片 / 媒体标片段。
+    { ...ctx, onResizeMedia: undefined, fragmentScope: undefined }
   )
 }
 
@@ -1128,6 +1406,7 @@ function renderInlineExt(parts: InlineExt[], keyBase: string, ctx: ExtCtx): Reac
   return parts.map((p, i) => {
     const key = `${keyBase}-${i}`
     if (typeof p === 'string') return p
+    if ('br' in p) return <br key={key} />
     if ('code' in p)
       return (
         <code className="md-code-inline" key={key}>
@@ -1205,6 +1484,103 @@ function renderInlineExt(parts: InlineExt[], keyBase: string, ctx: ExtCtx): Reac
 }
 
 /**
+ * 按预览的同一套行内语法，把这一块直接画进编辑面。
+ * 不用 React：编辑面在一次提交里，再开一个根画不进去，击键也会和 React 抢节点。
+ */
+export function fillLiveElement(el: HTMLElement, src: string): void {
+  const doc = el.ownerDocument
+  const frag = doc.createDocumentFragment()
+  appendLiveParts(frag, parseInlineExt(src), doc)
+  // 空段落没有可放光标的字。留一个零宽，写回时再去掉。
+  if (frag.childNodes.length === 0) frag.append(doc.createTextNode('​'))
+  el.replaceChildren(frag)
+}
+
+function appendLiveParts(parent: ParentNode, parts: InlineExt[], doc: Document): void {
+  for (const part of parts) {
+    if (typeof part === 'string') {
+      appendLiveText(parent, part, doc)
+      continue
+    }
+    if ('br' in part) {
+      parent.append(doc.createElement('br'))
+      continue
+    }
+    if ('code' in part) {
+      const code = doc.createElement('code')
+      code.className = 'md-code-inline'
+      code.textContent = part.code
+      parent.append(code)
+      continue
+    }
+    if ('bold' in part) {
+      const strong = doc.createElement('strong')
+      appendLiveParts(strong, part.bold, doc)
+      parent.append(strong)
+      continue
+    }
+    if ('boldItalic' in part) {
+      const strong = doc.createElement('strong')
+      const em = doc.createElement('em')
+      appendLiveParts(em, part.boldItalic, doc)
+      strong.append(em)
+      parent.append(strong)
+      continue
+    }
+    if ('italic' in part) {
+      const em = doc.createElement('em')
+      appendLiveParts(em, part.italic, doc)
+      parent.append(em)
+      continue
+    }
+    if ('strike' in part) {
+      const del = doc.createElement('del')
+      del.className = 'md-del'
+      appendLiveParts(del, part.strike, doc)
+      parent.append(del)
+      continue
+    }
+    if ('sub' in part) {
+      const sub = doc.createElement('sub')
+      appendLiveParts(sub, part.sub, doc)
+      parent.append(sub)
+      continue
+    }
+    if ('sup' in part) {
+      const sup = doc.createElement('sup')
+      appendLiveParts(sup, part.sup, doc)
+      parent.append(sup)
+      continue
+    }
+    if ('highlight' in part) {
+      // 用 span 而不是 mark。编辑面里点一下，浏览器会把 <mark> 当成选区。
+      const mark = doc.createElement('span')
+      mark.className = 'md-hl'
+      appendLiveParts(mark, part.highlight, doc)
+      parent.append(mark)
+      continue
+    }
+    if ('linkText' in part) {
+      const link = doc.createElement('a')
+      link.className = 'md-link'
+      link.href = part.url
+      link.textContent = part.linkText
+      parent.append(link)
+      continue
+    }
+    if ('math' in part) appendLiveText(parent, part.display ? `$$${part.math}$$` : `$${part.math}$`, doc)
+  }
+}
+
+function appendLiveText(parent: ParentNode, text: string, doc: Document): void {
+  const lines = text.split('\n')
+  lines.forEach((line, index) => {
+    if (index > 0) parent.append(doc.createElement('br'))
+    if (line !== '') parent.append(doc.createTextNode(line))
+  })
+}
+
+/**
  * 围栏信息串:`js` / `js title="a"` / `c++` / `objective-c` / `{.js}` / `embed https://…`。
  *
  * 第 2 组收**整行剩余部分**而不是第一个词 —— `embed` 这类围栏要把地址原样拿到手,
@@ -1272,13 +1648,13 @@ interface ListNodeExt {
 const ORDERED_TYPE: Record<OrderedStyle, '1' | 'a' | 'i'> = { 0: '1', 1: 'a', 2: 'i' }
 
 /**
- * 无序源码符号 → 预览标记:与编辑器 Tab 换符号的顺序 (`-` → `+` → `*`) 同源。
+ * 无序源码符号 → 预览标记:与编辑器 Tab 换符号的顺序 (`-` → `*` → `+`) 同源。
  * 符号只决定这一项的标记样式,不改变层级;同一缩进下混用符号仍是一个列表。
  */
 const BULLET_STYLE: Record<'-' | '+' | '*', 'disc' | 'circle' | 'square'> = {
   '-': 'disc',
-  '+': 'circle',
-  '*': 'square'
+  '*': 'circle',
+  '+': 'square'
 }
 
 /** 预览认的列表行:顶格 a. / i. 不是列表;i. 落在罗马档时序号按罗马读,不按字母第 9 项。 */
@@ -1331,6 +1707,21 @@ function parseListExt(lines: string[], start: number, baseLine = 0): { list: Lis
     const task: boolean | undefined = m.task ? m.checked : undefined
     const bullet = m.ordered ? null : (m.marker as '-' | '+' | '*')
     i++
+    // 列表项的续行:不带标记、也不是块的开头。CommonMark 允许它不缩进(惰性续行),
+    // 缩进到内容列的按内容列剥掉。空行处停下 —— 空行后面是第二段还是子块,
+    // 这一层只画行内文字,不在这里猜。
+    const contentCol = m.indent.length + m.marker.length + 1
+    const continuations: string[] = []
+    while (i < lines.length) {
+      const row = lines[i]
+      if (row.trim() === '') break
+      if (previewListLine(lines, i) !== null) break
+      if (isBlockStartExt(row, lines[i + 1])) break
+      let cut = 0
+      while (cut < contentCol && cut < row.length && row[cut] === ' ') cut++
+      continuations.push(row.slice(cut))
+      i++
+    }
     // 子列表可以有多段:每段自己决定缩进和种类。child run 结束后,
     // 只要下一非空行仍比本项深,就再开一段 —— 4 空格与 2 空格子项因此同级。
     // 连续 2 个空行 → null,整条递归栈逐层结束(组边界)。
@@ -1344,7 +1735,14 @@ function parseListExt(lines: string[], start: number, baseLine = 0): { list: Lis
       children.push(sub.list)
       i = sub.next
     }
-    items.push({ line, text: m.content, task, value: m.number, bullet, children })
+    items.push({
+      line,
+      text: [m.content, ...continuations].join('\n'),
+      task,
+      value: m.number,
+      bullet,
+      children
+    })
     // 同层续接:只有下一条非空行仍是本层兄弟时才跨过空行;
     // 否则 i 停在第一个尾随空行上,由 renderBlocks 处理后面的块。
     const siblingAt = skipTransparentBlankLines(lines, i)
@@ -1357,15 +1755,37 @@ function parseListExt(lines: string[], start: number, baseLine = 0): { list: Lis
   return { list: { ordered, type, items }, next: i }
 }
 
+function renderItemText(it: ListItemExt, keyBase: string, ctx: ExtCtx): ReactNode {
+  const start = srcLine(ctx, it.line)
+  const rows = it.text.split('\n')
+  if (rows.length === 1) return renderInlineExt(parseInlineExt(it.text, 0, start), keyBase, ctx)
+  // 续行是同一段里的软换行。实时档把软换行画成 <br>(硬换行是 break 节点),
+  // 这里也按行拆开,行与行之间插 <br>,两边的行数与高度才对得上。
+  return rows.map((row, index) => (
+    <Fragment key={index}>
+      {index > 0 && <br />}
+      {renderInlineExt(parseInlineExt(row, 0, start + index), `${keyBase}-r${index}`, ctx)}
+    </Fragment>
+  ))
+}
+
 function renderListExt(node: ListNodeExt, keyBase: string, ctx: ExtCtx): ReactNode {
   const Tag = node.ordered ? 'ol' : 'ul'
   return (
     <Tag className="md-list" key={keyBase} type={node.type ?? undefined}>
-      {node.items.map((it, n) => (
+      {node.items.map((it, n) => {
+        const slot = liveSlot(ctx, it.line)
+        const text = slot ?? renderItemText(it, `${keyBase}-i${n}`, ctx)
+        const itemClass = [it.task !== undefined ? 'md-task' : '', slot !== null ? 'md-live-host' : '']
+          .filter((name) => name !== '')
+          .join(' ')
+        return (
         <li
-          key={n}
-          className={it.task !== undefined ? 'md-task' : undefined}
+          key={it.line}
+          className={itemClass === '' ? undefined : itemClass}
           data-line={anchor(ctx, it.line)}
+          data-live-root={liveRoot(ctx)}
+          ref={slot !== null ? bindLiveFocusHost : undefined}
           value={node.ordered && it.value !== null ? it.value : undefined}
           // 任务项的 list-style:none 在 CSS 里,内联样式会盖掉它,所以任务项不写。
           style={
@@ -1392,21 +1812,22 @@ function renderListExt(node: ListNodeExt, keyBase: string, ctx: ExtCtx): ReactNo
            */}
           {it.task !== undefined ? (
             <div className="md-task-body">
-              {renderInlineExt(parseInlineExt(it.text, 0, srcLine(ctx, it.line)), `${keyBase}-i${n}`, ctx)}
+              {text}
               {it.children.map((child, ci) =>
                 renderListExt(child, `${keyBase}-c${n}-${ci}`, ctx)
               )}
             </div>
           ) : (
             <>
-              {renderInlineExt(parseInlineExt(it.text, 0, srcLine(ctx, it.line)), `${keyBase}-i${n}`, ctx)}
+              {text}
               {it.children.map((child, ci) =>
                 renderListExt(child, `${keyBase}-c${n}-${ci}`, ctx)
               )}
             </>
           )}
         </li>
-      ))}
+        )
+      })}
     </Tag>
   )
 }
@@ -1425,18 +1846,34 @@ function renderFenceExt(
   lang: string,
   key: string,
   startLine: number,
-  ctx: ExtCtx
+  ctx: ExtCtx,
+  /** 实时档正在编围栏正文时，编辑面替换高亮过的源码。围栏起止行不在这里 */
+  slot: ReactNode | null = null,
+  /** 正文第一行。点在高亮过的代码上时，按这一行进编辑，不按围栏记号那一行 */
+  bodyLine = startLine,
+  /** 静态容器里的模块坐标 */
+  frag?: string
 ): ReactNode {
+  const editing = slot !== null
   return (
-    <div className="md-code-block" key={key} data-line={anchor(ctx, startLine)}>
+    <div className="md-code-block" key={key} data-line={anchor(ctx, startLine)} data-live-frag={frag}>
       {(lang !== '' || ctx.copyCodeLabel !== undefined) && (
         <div className="md-code-bar">
           {lang !== '' && <span className="md-code-lang">{lang}</span>}
           {ctx.copyCodeLabel !== undefined && <CopyCodeButton code={code} label={ctx.copyCodeLabel} />}
         </div>
       )}
-      <pre className="md-code">
-        <code>{ctx.highlight ? ctx.highlight(code, lang, key) : code}</code>
+      <pre
+        className={editing ? 'md-code md-live-host' : 'md-code'}
+        data-line={anchor(ctx, bodyLine)}
+        data-live-root={editing ? liveRoot(ctx) : undefined}
+        ref={editing ? bindLiveFocusHost : undefined}
+      >
+        {editing ? (
+          slot
+        ) : (
+          <code>{ctx.highlight ? ctx.highlight(code, lang, key) : code}</code>
+        )}
       </pre>
     </div>
   )
@@ -1511,6 +1948,11 @@ function fitCellInput(el: HTMLTextAreaElement): void {
   el.style.height = `${Math.max(content, Math.ceil(floor))}px`
 }
 
+/** 格子的输入框事件一律不冒泡给编辑器（ProseMirror 的 keymap 挂在 view.dom 上）。 */
+function stopCellEvent(event: Event): void {
+  event.stopPropagation()
+}
+
 /**
  * 预览里的表格。只读时与以前完全一样;调用方给了 `onEditTable` 才多出编辑能力。
  *
@@ -1526,32 +1968,29 @@ function TableView({
   line,
   ctx,
   k,
-  fenced,
+  styled,
   width,
   cols,
-  rows
+  rows,
+  frag
 }: {
   block: TableBlock
   line: number
   ctx: ExtCtx
   k: string
-  /** 这张表是不是已经包在 ````table 围栏里(宽度/列宽/行高只能存在那儿) */
-  fenced: boolean
+  /** 这张表上方是不是已经有样式注释(宽度/列宽/行高只能存在那儿) */
+  styled: boolean
   width: number | null
   /** 每列宽度(px),null 项 = 按内容自动;整个 null = 没指定 */
   cols: (number | null)[] | null
   /** 每行的最小高度(px),下标对数据行(不含表头) */
   rows: (number | null)[] | null
+  /** 静态容器里的模块坐标 */
+  frag?: string
 }): ReactNode {
-  /*
-   * 引用 / 提示块**里面**的表格不给编辑。
-   *
-   * 它们的行号虽然对得上,但那一层的正文被剥过 `> ` 前缀 —— 回写时「往某一行插一段」
-   * (包 ```table 围栏就是插两行)会插到引用**外面**去,而且因为围栏插在外面、
-   * 里面那张表下一轮仍然被判定为「没围栏」,于是**每拖一次就再插一层**:
-   * 源码里堆出一串 ```table,整篇跟着渲染错乱。宁可只读,也不要改错。
+  /**
+   * 能拖尺寸 —— 样式注释的回写是**带前缀**的,引用 / 提示块里也安全。
    */
-  /** 能拖尺寸 —— 围栏选项的回写是**带前缀**的,引用/提示块里也安全 */
   const canResize = ctx.onEditTable !== undefined && ctx.body !== undefined && line >= 0
   /**
    * 还能改内容(双击格子、加行加列、删行删列)。
@@ -1563,13 +2002,46 @@ function TableView({
   const labels = ctx.tableLabels
 
   /**
+   * 实时档单击格子直接进编辑（双击仍保留；预览 / 分栏档只走双击）。
+   *
+   * 单击整表的模块选择由 live-module-select 让路给这里：只有点到表格边框 /
+   * 外侧留白（没有 td/th）时才选中整表（见那个文件的 editableCellAt）。
+   */
+  const clickEdit = editable && ctx.singleClickTableEdit === true
+  /** 按下点 + 所在格；点击时位移超过 4px 或换了格子就不算「单击」 */
+  const cellDownRef = useRef<{ x: number; y: number; cell: string } | null>(null)
+  /**
+   * 双击进编辑的第二下 mousedown 落在新建的 textarea 上：浏览器默认会选中一个词，
+   * 接着打字就把原字替换了。这段窗口内 preventDefault 掉。
+   */
+  const suppressMousedownUntil = useRef(0)
+  const openCellEditor = (
+    row: number,
+    col: number,
+    raw: string,
+    lockW: number | null,
+    caret: { x: number; y: number } | null = null
+  ): void => {
+    suppressMousedownUntil.current = performance.now() + 350
+    setEditing({ r: row, c: col, draft: cellToEditText(raw), w: lockW, caret })
+  }
+
+  /**
    * 正在编辑的格子 + 它的草稿。
    *
    * ⚠ 双击的落点必须是**整个格子(td/th)**,不能是里面那层文字 span ——
    * 空单元格的 span 宽度是 0,鼠标没有落点,于是「新增一行之后改不了」。
    * 状态放在这里而不是每个格子组件里,也是为了这个:谁在被编辑由格子说了算。
    */
-  const [editing, setEditing] = useState<{ r: number; c: number; draft: string } | null>(null)
+  const [editing, setEditing] = useState<{
+    r: number
+    c: number
+    draft: string
+    /** 进编辑前的格子宽度（border-box，px）。auto 布局的列宽会被输入框固有宽度重新分配，锁住它才不会点一下就把列撑宽；固定列宽表为 null。 */
+    w: number | null
+    /** 点击时的视口坐标：打开出来后把光标放到这个点下的字旁边；null 表示没有落点（退回末尾） */
+    caret: { x: number; y: number } | null
+  } | null>(null)
   /** 拖拽中的宽度(ref 与 state 并行:updater 必须是纯函数,不能在里面写回) */
   const [dragW, setDragW] = useState<number | null>(null)
   const dragWRef = useRef<number | null>(null)
@@ -1593,6 +2065,16 @@ function TableView({
   /** Delete 键的监听器在 effect 里,用 ref 拿到最新一版「删除并同步尺寸」的实现 */
   const deleteRowRef = useRef<(rn: number) => void>(() => {})
   const deleteColRef = useRef<(c: number) => void>(() => {})
+  /** 格子输入框；草稿变高时在 effect 里重新量，不靠 ref 回调的隐式时机 */
+  const cellInputRef = useRef<HTMLTextAreaElement | null>(null)
+
+  // 草稿每次变化都重量一次高度：格子、行、表格跟着长高 / 缩回。
+  // 只改高度，不碰光标（caret 的首次定位仍由 ref 回调里的 dataset 标记负责）。
+  useLayoutEffect(() => {
+    const el = cellInputRef.current
+    if (editing === null || el === null || !el.isConnected) return
+    fitCellInput(el)
+  }, [editing])
 
   const run = (fn: (body: string, line: number) => string | null): void => {
     if (ctx.onEditTable === undefined || ctx.body === undefined) return
@@ -1605,7 +2087,7 @@ function TableView({
   runRef.current = run
 
   /** 表格在正文里的行区间 —— 所有尺寸回写都要它 */
-  const range = { line, to: line + block.to - block.from, fenced }
+  const range = { line, to: line + block.to - block.from }
 
   const colTotal = colCount(block)
   const lastCol = colTotal - 1
@@ -1619,6 +2101,18 @@ function TableView({
     list === null ? null : list.slice(0, colCount(block))
   const shownCols = clampCols(dragCols ?? cols)
   const shownRows = dragRows ?? rows
+  /**
+   * 点开编辑前量下这一格的 border-box 宽。
+   *
+   * auto 布局（没有 `cols=`）里，编辑框的固有宽度会参与列宽分配 —— 不锁的话点一下
+   * 窄列就被撑宽、旁边的列跟着缩。固定列宽表由 `<colgroup>` 决定列宽，不需要锁。
+   * jsdom / 隐藏时量到 0：不锁（0 会把格子压没）。
+   */
+  const editLockWidth = (el: Element | null): number | null => {
+    if (shownCols !== null || el === null) return null
+    const w = el.getBoundingClientRect().width
+    return w > 0 ? Math.round(w * 100) / 100 : null
+  }
 
   /* ── 行 / 列的选择与拖拽 ──
      选择状态只活在这一张表里;点到别处、按 Escape、或者行/列数变了就失效。 */
@@ -1697,6 +2191,8 @@ function TableView({
   /**
    * 结构编辑(增删行/列)之后同步 rows= / cols= —— 尺寸是按下标存的,
    * 只改内容不改尺寸列表的话,删掉中间一行会让下面的行高整体错位。
+   * 没有样式注释时(`styled === false`)不主动造一份尺寸表:用户只是增删行,
+   * 不该顺手给表加一行注释。
    */
   const withSizes = (
     next: string | null,
@@ -1704,7 +2200,7 @@ function TableView({
     sizes: (number | null)[] | null,
     edit: (list: (number | null)[]) => (number | null)[]
   ): string | null => {
-    if (next === null || !fenced || sizes === null) return next
+    if (next === null || !styled || sizes === null) return next
     const list = edit(sizes)
     const value = list.every((n) => n === null) ? null : joinSizeList(list)
     return setTableOptionsInBody(next, range, [[key, value]])
@@ -1785,6 +2281,12 @@ function TableView({
         return out
       })
     })
+    setSelected(null)
+  }
+
+  /** 按列改对齐:GFM 就把分隔行里那一格换成 `:---` / `:---:` / `---:` */
+  const setColAlign = (c: number, align: TableAlign): void => {
+    runRef.current((b, l) => setTableColumnAlignInBody(b, l, c, align))
     setSelected(null)
   }
 
@@ -2008,11 +2510,87 @@ function TableView({
       <Tag
         key={key}
         className={classes === '' ? undefined : classes}
-        style={{ textAlign: block.aligns[col] ?? undefined }}
+        style={{
+          textAlign: block.aligns[col] ?? undefined,
+          // 编辑期间锁住点开前的宽度：输入只换行，不把列撑宽。提交 / 取消后自动布局按新内容重排。
+          ...(isEditing && editing !== null && editing.w !== null
+            ? { width: `${editing.w}px` }
+            : undefined)
+        }}
         title={editable && !isEditing ? labels?.editHint : undefined}
-        // 整个格子都是双击落点 —— 空单元格同样点得到
+        /*
+         * 实时档：单击格子就进编辑。整表选择改由点到边框 / 外侧留白触发，
+         * 所以 live-module-select 对可编辑格子放行（见那边的 editableCellAt）。
+         *
+         * 这些情况放行给原行为：手柄 / 链接 / 控件、格子里的内层模块（图片 / 图表 /
+         * 代码 / 嵌套表等）、拖选文字、按下后移动了位置。
+         */
+        onPointerDown={
+          clickEdit && !isEditing
+            ? (e) => {
+                // 不能 preventDefault：会破坏原生拖选文字
+                cellDownRef.current = { x: e.clientX, y: e.clientY, cell: `${row}:${col}` }
+              }
+            : undefined
+        }
+        onClick={
+          clickEdit && !isEditing
+            ? (e) => {
+                // 双击的第二下不算单击（第一下已经打开编辑器）
+                if (e.button !== 0 || e.detail !== 1) return
+                if (!(e.target instanceof Element)) return
+                if (
+                  e.target.closest(
+                    'a, button, input, textarea, select, summary, iframe, video, audio, object, .md-table-row-handle, .md-table-col-handle, .md-table-add-col, .md-table-add-row, .md-resize-handle'
+                  ) !== null
+                ) {
+                  return
+                }
+                /*
+                 * ⚠ 必须带 `.md-cell-body` 前缀：对齐块（live 里是 `.md-live-html` 里的
+                 * `.md-table-block`）是外层格子的祖先，用通用选择器会把整张表误判成
+                 * 「格子里的内层模块」。
+                 */
+                if (
+                  e.target.closest(
+                    '.md-cell-body .md-table-block, .md-cell-body .md-media-box, .md-cell-body .md-diagram, .md-cell-body .md-code-block, .md-cell-body .md-embed, .md-cell-body .md-math-block'
+                  ) !== null
+                ) {
+                  return
+                }
+                // 拖选过文字就不进编辑
+                const sel = window.getSelection()
+                if (sel !== null && !sel.isCollapsed) return
+                // 按下到点击位移过大 = 拖选 / 拖动，不算单击
+                const down = cellDownRef.current
+                if (down === null || down.cell !== `${row}:${col}`) return
+                if (Math.abs(e.clientX - down.x) > 4 || Math.abs(e.clientY - down.y) > 4) return
+                e.preventDefault()
+                openCellEditor(row, col, raw, editLockWidth(e.currentTarget), {
+                  x: e.clientX,
+                  y: e.clientY
+                })
+              }
+            : undefined
+        }
+        // 整个格子都是双击落点 —— 空单元格同样点得到。
+        // 但格子里的图片 / 图表有自己的双击动作（查看器），别把它抢成编辑格子。
         onDoubleClick={
-          editable && !isEditing ? () => setEditing({ r: row, c: col, draft: cellToEditText(raw) }) : undefined
+          editable && !isEditing
+            ? (e) => {
+                if (e.target instanceof Element && e.target.closest('.md-media-box, .md-diagram') !== null) {
+                  return
+                }
+                setEditing({
+                  r: row,
+                  c: col,
+                  draft: cellToEditText(raw),
+                  w: editLockWidth(e.currentTarget),
+                  // 双击也用第二下的落点：点在哪段字就落在哪段字旁边。
+                  caret: { x: e.clientX, y: e.clientY }
+                })
+              }
+            : undefined
         }
       >
         {isEditing ? (
@@ -2021,6 +2599,10 @@ function TableView({
           // —— 看起来就是「直接在格子里改」,而不是顶上一条被裁掉的输入框。
           <textarea
             className="md-cell-input"
+            /* 固有宽高不能参与列宽计算：默认 cols=20 会把窄列撑宽，rows=2 会抬一行的高度。
+               `width: 100%` 由 CSS 给，这里只要一个「最小」的固有尺寸。 */
+            cols={1}
+            rows={1}
             value={editing.draft}
             /*
              * 不用 autoFocus + onFocus 去放光标:那个组合里 focus 事件的时机不可靠,
@@ -2029,7 +2611,47 @@ function TableView({
              * dataset 标记保证只做一次 —— 否则每敲一个字都会把光标弹回末尾。
              */
             ref={(el) => {
+              cellInputRef.current = el
               if (el === null) return
+              /*
+               * 格子输入框整个脱离 ProseMirror —— 在 **textarea 自己的目标阶段** 就把
+               * 编辑类事件截住，不再冒泡给编辑器。
+               *
+               * 为什么不能只靠 React 的 onKeyDown 或 widget 的 stopEvent：
+               *   · React 的事件是委托到根节点的，原生事件先经过 editor 的 view.dom，
+               *     等 React 处理时回车 / 退格已被 keymap 按「改正文」处理并 preventDefault；
+               *   · stopEvent 只对它所在的那几类块生效，表格外面再套引用 / 提示块 /
+               *     折叠块 / 对齐块时，事件仍可能被别的路径接走。
+               * 输入框自己身上拦，外面套什么块、挂在哪个 widget 里都一致。
+               *
+               * ⚠ `input` 不能拦：React 的 onChange 用的就是根节点上的 input 监听，
+               * 拦掉会把受控输入框打回只读。focusout 同理（onBlur 提交要用）。
+               */
+              el.onkeydown = (event) => {
+                event.stopPropagation()
+                // 回车换行、Esc 取消;⌘ / Ctrl + 回车才是提交(回车在这里有更重要的用途)
+                if (event.key === 'Escape') {
+                  event.preventDefault()
+                  done(false)
+                } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                  event.preventDefault()
+                  done(true)
+                }
+              }
+              if (el.dataset.cellDetached !== '1') {
+                el.dataset.cellDetached = '1'
+                // 只挂一次：这些事件不需要最新的闭包，挂重复了会一次又一次地跑。
+                /*
+                 * ⚠ `keypress` 必须拦。物理键盘回车是 keydown → keypress 两个事件，
+                 * 只拦 keydown 的话 keypress 仍会冒到 ProseMirror 的 keypress 监听上；
+                 * 那边在「选区不是普通文本选区」时会 preventDefault，把 textarea 的
+                 * 换行默认行为整个吃掉 —— 表现就是回车不换行。模拟按键不总触发这条，
+                 * 真键盘会。`input` 照旧不能拦（React onChange 靠它）。
+                 */
+                for (const type of ['keypress', 'beforeinput', 'compositionstart', 'compositionupdate', 'compositionend', 'paste', 'drop']) {
+                  el.addEventListener(type, stopCellEvent)
+                }
+              }
               // 每次输入都重量:列宽决定换行,行高是下限,删掉字也要能缩回去。
               fitCellInput(el)
               if (el.dataset.caretSeeded === '1') return
@@ -2041,23 +2663,38 @@ function TableView({
                * 几千像素以外**(实测 8684 → 697)。格子本来就在视野里,根本不需要滚。
                */
               el.focus({ preventScroll: true })
-              el.setSelectionRange(el.value.length, el.value.length)
+              /*
+               * 光标放到点下去的那个字旁边。点开之后这一格换成了 textarea（值里保留
+               * markdown 记号），直接问浏览器「这个屏幕坐标落在输入框的第几个字」最准，
+               * 不用把渲染后的格子文字映射回原文。量不到（jsdom、点落在格子留白外）
+               * 时退回末尾 —— 和没有落点时的旧行为一致。
+               */
+              const point = editing.caret
+              const offset = point === null ? null : textareaCaretOffsetAt(el, point.x, point.y)
+              const at = offset ?? el.value.length
+              el.setSelectionRange(at, at)
               // 首次挂上时表格可能还没排好,量到 0;下一帧再量一次。
               requestAnimationFrame(() => {
                 if (el.isConnected) fitCellInput(el)
               })
             }}
-            onChange={(e) => setEditing({ r: row, c: col, draft: e.target.value })}
+            onChange={(e) =>
+              // 保留点开时锁定的宽度：这个对象每敲一个字都会重建。
+              setEditing((cur) => (cur === null ? null : { ...cur, draft: e.target.value }))
+            }
             onBlur={() => done(true)}
-            onKeyDown={(e) => {
-              // 回车换行、Esc 取消;⌘↵ 才是提交(回车在这里有更重要的用途)
-              if (e.key === 'Escape') {
-                e.preventDefault()
-                done(false)
-              } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                e.preventDefault()
-                done(true)
-              }
+            /*
+             * 双击进编辑的第二下落在已经挂好的 textarea 上：浏览器默认会选中一个词，
+             * 接着打字就把它替换掉了。
+             *
+             * ⚠ 必须用 `pointerdown`：`mousedown` 走不到这里 —— 表格 widget 标着
+             * `data-live-selectable`，preview-surface 的选择守卫在 document 捕获阶段
+             * 就把 mousedown 停了（那是为了防止 ProseMirror 抢光标，连带 React 的
+             * 委托监听也收不到）。pointerdown 不受那条守卫影响；在它上面
+             * preventDefault 会取消后续的兼容 mousedown，也就取消了选词。
+             */
+            onPointerDown={(e) => {
+              if (performance.now() < suppressMousedownUntil.current) e.preventDefault()
             }}
           />
         ) : (
@@ -2066,10 +2703,12 @@ function TableView({
            * 而表头后面还跟着一个**绝对定位**的列手柄 —— 没有这层就写不出
            * 「首尾块的外边距归零」:`:last-child` 匹配到的是手柄,不是最后那块内容。
            */
-          <div className="md-cell-body">{renderCellContent(raw, `${k}-${key}`, ctx, rowLine)}</div>
+          <div className="md-cell-body">
+            {renderCellContent(raw, `${k}-${key}`, ctx, rowLine, { tableLine: line, row, col })}
+          </div>
         )}
         {/* 行手柄在第一个格子的**外侧**:高度与整行一致,背景继承格子。
-            默认隐藏,只有鼠标移出格子、进入左侧留白时才显形。表头行显示锁。 */}
+            默认隐藏,只有指针真的进到左侧留白(手柄自己那块)才显形。表头行显示锁。 */}
         {editable && col === 0 && (head ? (
           <span
             className="md-table-row-handle locked"
@@ -2090,7 +2729,12 @@ function TableView({
             title={labels?.rowHandle}
             aria-label={labels?.rowHandle}
             onPointerDown={(e) => startHandleDrag(e, 'row', row - 1)}
-            onPointerEnter={() => setHoverFrame({ kind: 'row', index: row - 1 })}
+            onPointerEnter={() => {
+              // 选中列时不要因为指针停在左侧留白就画出行的悬停框
+              if (selected === null || selected.kind === 'row') {
+                setHoverFrame({ kind: 'row', index: row - 1 })
+              }
+            }}
             onPointerLeave={() =>
               setHoverFrame((cur) => (cur?.kind === 'row' && cur.index === row - 1 ? null : cur))
             }
@@ -2100,7 +2744,7 @@ function TableView({
           </button>
         ))}
         {/* 列手柄在表头格的**外侧上方**:宽度与整列一致,背景继承表头格子。
-            默认隐藏,只有鼠标移出格子、进入上方留白时才显形。 */}
+            默认隐藏,只有指针真的进到上方留白(手柄自己那块)才显形。 */}
         {editable && head && (
           <button
             type="button"
@@ -2112,7 +2756,12 @@ function TableView({
             title={labels?.colHandle}
             aria-label={labels?.colHandle}
             onPointerDown={(e) => startHandleDrag(e, 'col', col)}
-            onPointerEnter={() => setHoverFrame({ kind: 'col', index: col })}
+            onPointerEnter={() => {
+              // 选中行时不要因为指针停在上方留白就画出列的悬停框
+              if (selected === null || selected.kind === 'col') {
+                setHoverFrame({ kind: 'col', index: col })
+              }
+            }}
             onPointerLeave={() =>
               setHoverFrame((cur) => (cur?.kind === 'col' && cur.index === col ? null : cur))
             }
@@ -2129,8 +2778,8 @@ function TableView({
   /**
    * 拖动改宽。与媒体那套同一个观感:悬停出框与角柄,横向拖。
    *
-   * 表格的宽度**没有行内语法可用**,只能写进 ````table 围栏的 `width=` ——
-   * 所以没包围栏的表第一次拖会被**就地包一层**(见 note-table-edit 的说明)。
+   * 表格的宽度**没有行内语法可用**,只能写进表头上方注释的 `width=` ——
+   * 所以没样式注释的表第一次拖会被**就地补一行注释**(见 note-table-edit 的说明)。
    */
   /*
    * 拖列宽时**整表宽度也跟着预览**。
@@ -2307,12 +2956,17 @@ function TableView({
     if (el !== null) el.dataset.cursor = ''
   }
 
+  /** 离开表格:光标立刻复原 */
+  const onTablePointerLeave = (): void => {
+    clearCursor()
+  }
+
   const selRow = selected?.kind === 'row' ? selected.index : null
   const selCol = selected?.kind === 'col' ? selected.index : null
 
   /*
       两层是刻意的:
-        · 外层 .md-table-block **不滚动** —— 角柄挂在它上面,才能和媒体一样落在框外(-7px)
+        · 外层 .md-table-block **不滚动** —— 角柄挂在它上面,才能和媒体一样落在框外(-10px)
           而不被 wrap 的 overflow 裁掉;
         · 内层 .md-table-wrap 保留 overflow-x: auto —— 宽表格仍然自己横向滚,
           不必把整栏拖去滚。
@@ -2331,6 +2985,7 @@ function TableView({
         selected !== null || hoverFrame !== null || reorder !== null || handlePress ? '' : undefined
       }
       data-line={anchor(ctx, line)}
+      data-live-frag={frag}
       ref={wrapRef}
     >
       <div className={'md-table-wrap' + (canResize ? ' editable' : '')}>
@@ -2345,7 +3000,7 @@ function TableView({
         ref={tableRef}
         onPointerDown={onTablePointerDown}
         onPointerMove={onTablePointerMove}
-        onPointerLeave={clearCursor}
+        onPointerLeave={onTablePointerLeave}
         style={{
           ...(shown !== null ? { width: `${shown}px`, maxWidth: 'none' } : undefined),
           // 给了列宽就切成固定布局 —— auto 布局下浏览器会按内容重新分配,写进去的宽度不生效
@@ -2433,10 +3088,12 @@ function TableView({
           不写进 Markdown。 */}
       {editable && guides !== null && (
         <>
+          {/* 新增条的位置全由 CSS 按块的留白定(右边距 / 底边距就是它们的外沿),
+              不再用量出来的 guides.w / guides.h —— 那种量法一旦表格宽度在
+              挂载后变过(比如切档后滚动条变了),条就会和表格边缘差几像素。 */}
           <button
             type="button"
             className="md-table-add-col"
-            style={{ left: `${guides.w}px`, height: `${guides.h}px` }}
             title={labels?.addColumn}
             aria-label={labels?.addColumn}
             onClick={appendColumn}
@@ -2446,10 +3103,6 @@ function TableView({
           <button
             type="button"
             className="md-table-add-row"
-            style={{
-              top: `calc(var(--md-table-col-gutter, 20px) + ${guides.h}px)`,
-              width: `${guides.w}px`
-            }}
             title={labels?.addRow}
             aria-label={labels?.addRow}
             onClick={appendRow}
@@ -2597,6 +3250,35 @@ function TableView({
               onPointerDown={(e) => e.stopPropagation()}
               role="menu"
             >
+              {/*
+                列维度的对齐:选中一列之后按列改 GFM 分隔行,
+                和块菜单里的「整表对齐」共用同一份语法,不互相覆盖。
+              */}
+              <div className="md-table-align-row" role="group" aria-label={labels?.colAlign}>
+                {(
+                  [
+                    [null, 'fa-minus', labels?.alignDefault],
+                    ['left', 'fa-align-left', labels?.alignLeft],
+                    ['center', 'fa-align-center', labels?.alignCenter],
+                    ['right', 'fa-align-right', labels?.alignRight]
+                  ] as const
+                ).map(([value, icon, title]) => (
+                  <button
+                    key={String(value ?? 'default')}
+                    type="button"
+                    className={
+                      'md-table-align-btn' +
+                      ((block.aligns[selCol] ?? null) === value ? ' active' : '')
+                    }
+                    title={title}
+                    aria-label={title}
+                    aria-pressed={(block.aligns[selCol] ?? null) === value}
+                    onClick={() => setColAlign(selCol, value)}
+                  >
+                    <i className={`fa-solid ${icon}`} />
+                  </button>
+                ))}
+              </div>
               <button type="button" onClick={() => insertColAt(selCol, 'left')}>
                 <i className="fa-solid fa-plus" />
                 <span>{labels?.insertColumnLeft}</span>
@@ -2638,7 +3320,7 @@ function parseFenceWidth(rest: string): number | null {
  * 尺寸写进**围栏信息串**(\`\`\`mermaid width=600):正文是 mermaid 源码,往里塞配置会把图弄坏。
  * 只拖宽度、高度按图自身比例 —— 图表有固有宽高比,硬拉高只会把它拉变形。
  */
-function DiagramView({ block, ctx }: { block: DiagramBlock; ctx: ExtCtx }): ReactNode {
+function DiagramView({ block, ctx, frag }: { block: DiagramBlock; ctx: ExtCtx; frag?: string }): ReactNode {
   const width = block.width
   const editable = ctx.onEditTable !== undefined && ctx.body !== undefined
   const [dragW, setDragW] = useState<number | null>(null)
@@ -2680,6 +3362,7 @@ function DiagramView({ block, ctx }: { block: DiagramBlock; ctx: ExtCtx }): Reac
     <div
       className={'md-diagram' + (editable ? ' resizable' : '') + (dragW !== null ? ' dragging' : '')}
       data-line={anchor(ctx, block.from)}
+      data-live-frag={frag}
       ref={boxRef}
       style={shown !== null ? { width: `${shown}px`, maxWidth: 'none' } : undefined}
     >
@@ -2714,10 +3397,29 @@ const BR_RE = /<br\s*\/?>/gi
  * 格子里的一切**只读**:这些块全都来自同一行源文,而「写回源文」的入口都是按行定位的,
  * 拿这一行去回写会把整条表格行写坏。图仍然渲染,只是不给「重新编辑」。
  */
-function renderCellContent(raw: string, keyBase: string, ctx: ExtCtx, line: number): ReactNode {
+function renderCellContent(
+  raw: string,
+  keyBase: string,
+  ctx: ExtCtx,
+  line: number,
+  anchor: { tableLine: number; row: number; col: number }
+): ReactNode {
   // 两条路都走只读上下文:行内那条也一样 —— 单元格里的图片/视频以前会出拖拽角柄,
   // 而回写用的是**表格起始行**的行号,拖完只会「没有改动」,看着像坏了。
-  const ro = cellCtx(ctx, line)
+  const base = cellCtx(ctx, line)
+  const depth = ctx.cellDepth ?? 0
+  const ro: ExtCtx = {
+    ...base,
+    cellDepth: depth + 1,
+    /*
+     * 只有最外层表格的格子才标片段。嵌套表自己的格子里再标，段号/行号会算错，
+     * 删除还可能剪到外层表的行 —— v1 明确不支持（见 docs/live-parity-gaps.md）。
+     */
+    fragmentScope:
+      depth === 0 && ctx.liveModules === true
+        ? { mode: 'cell', line, tableLine: anchor.tableLine, row: anchor.row, col: anchor.col }
+        : undefined
+  }
   const parts = raw.split(BR_RE)
   const trimmed = parts.map((p) => p.trim())
 
@@ -2742,7 +3444,7 @@ function renderCellContent(raw: string, keyBase: string, ctx: ExtCtx, line: numb
  * | 拖媒体改尺寸 | **开** | 尺寸语法(`![\|80]`)就写在**这一行里**,回写是**行内替换** —— 不插行,安全 |
  * | 双击改格子 | 关 | 那是整段重排,会把这一行的 `\|` 结构写坏 |
  * | 加行加列 / 删行删列 | 关 | 同上 |
- * | 图表拖宽 / 编辑 | 关 | 它的尺寸要写进 ````table` 围栏 —— 那是**插行**,一行里做不到 |
+ * | 图表拖宽 / 编辑 | 关 | 它的尺寸要写进表头上方那行注释 —— 那是**插行**,一行里做不到 |
  * | 网页嵌入改尺寸 | 关 | 同上(要往围栏里插 `height:` 行) |
  * | 任务勾选 | 关 | 它要重写「行首的 `- [ ]`」,而这一行行首是 `\|` —— 真开也是空操作,不如不出 |
  */
@@ -2816,11 +3518,17 @@ function renderCalloutExt(
     <div className={`md-callout md-callout-${kind}`} key={key} data-line={anchor(ctx, startLine)}>
       <div className="md-callout-hd">
         <i className={`fa-solid ${CALLOUT_ICON[kind]}`} />
-        <span>{title !== '' ? title : label}</span>
+        {liveSlot(ctx, startLine) ?? (
+          <span>
+            {title !== ''
+              ? renderInlineExt(parseInlineExt(title, 0, startLine), `${key}-t`, ctx)
+              : label}
+          </span>
+        )}
       </div>
       {body.some((l) => l.trim() !== '') && (
         <div className="md-callout-body">
-          {renderBlocks(body, `${key}-b`, ctx, startLine + 1, counter)}
+          {renderBlocks(body, `${key}-b`, nestedCtx(ctx), startLine + 1, counter)}
         </div>
       )}
     </div>
@@ -2844,10 +3552,13 @@ function renderEmbedExt(
   key: string,
   startLine: number,
   ctx: ExtCtx,
-  onResize?: (size: MediaSize) => void
+  onResize?: (size: MediaSize) => void,
+  onEdit?: () => void,
+  frag?: string
 ): ReactNode {
   const external = /^https?:\/\//i.test(spec.url)
   const size: MediaSize = { width: spec.width, height: spec.height }
+  const editLabel = ctx.embedLabels?.edit ?? 'Edit'
   return (
     // 定了宽就跟着收:带边框的是**这一层**,只让里面的盒子收,
     // 边框会留在整栏宽上 —— 看起来就是「内容窄了、框没动」。
@@ -2855,25 +3566,43 @@ function renderEmbedExt(
       className={'md-embed' + (spec.width !== null ? ' sized' : '') + (onResize === undefined ? '' : ' resizable')}
       key={key}
       data-line={anchor(ctx, startLine)}
+      data-live-frag={frag}
     >
       <div className="md-embed-bar">
         <i className="fa-solid fa-globe" />
         <span className="md-embed-url" title={spec.url}>
           {spec.url}
         </span>
-        {external && (
-          <a
-            className="md-embed-open"
-            href={spec.url}
-            title={spec.url}
-            onClick={(e) => {
-              e.preventDefault()
-              openExternal(spec.url)
-            }}
-          >
-            <i className="fa-solid fa-arrow-up-right-from-square" />
-          </a>
-        )}
+        <span className="md-embed-actions">
+          {external && (
+            <a
+              className="md-embed-open"
+              href={spec.url}
+              title={spec.url}
+              onClick={(e) => {
+                e.preventDefault()
+                openExternal(spec.url)
+              }}
+            >
+              <i className="fa-solid fa-arrow-up-right-from-square" />
+            </a>
+          )}
+          {onEdit !== undefined && (
+            <button
+              type="button"
+              className="md-embed-edit"
+              title={editLabel}
+              aria-label={editLabel}
+              onClick={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                onEdit()
+              }}
+            >
+              <i className="fa-solid fa-pen" />
+            </button>
+          )}
+        </span>
       </div>
       <MediaBox
         kind="embed"
@@ -2897,6 +3626,37 @@ function renderEmbedExt(
 }
 
 /**
+ * 块级公式右上角的编辑按钮。只在调用方给了 `onEditMath`、且这段不是
+ * 表格格子里的迷你文档(没有自己的源文行)时出现。
+ */
+function mathEditButton(range: EmbedRange, tex: string, ctx: ExtCtx): ReactNode {
+  if (ctx.onEditMath === undefined || ctx.flatLine !== undefined) return null
+  const label = ctx.mathLabels?.edit ?? 'Edit'
+  return (
+    <button
+      type="button"
+      className="md-block-edit"
+      title={label}
+      aria-label={label}
+      onClick={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        ctx.onEditMath?.(range, tex)
+      }}
+    >
+      <i className="fa-solid fa-pen" />
+    </button>
+  )
+}
+
+/**
+ * CommonMark 的缩进代码块:行首四个空格或一个制表符。
+ * 只在新块的开头认(空行之后);正文中间的缩进行是段落的续行,
+ * 「缩进代码不能打断段落」这条规则由调用方(段落收集循环)保证。
+ */
+const INDENTED_CODE_RE = /^(?: {4}|\t)/
+
+/**
  * 块级渲染主循环。
  *
  * `baseLine` 是这一批 lines 在**原文档**里的起始行号 —— 提示块的正文是原文档的
@@ -2909,16 +3669,164 @@ function renderBlocks(
   keyPrefix: string,
   ctx: ExtCtx,
   baseLine: number,
-  counter: { k: number },
-  /** 表格的额外上下文:宽度住在围栏选项里,所以要一路带进来 */
-  table?: { fenced: boolean; width: number | null; cols: (number | null)[] | null; rows: (number | null)[] | null }
+  counter: { k: number }
 ): ReactNode[] {
   const out: ReactNode[] = []
   const key = (): string => `${keyPrefix}-${counter.k++}`
+  // 同一行源文在整篇重画时仍是同一个 React key。否则实时档收进编辑面的节点会被拆掉重建。
+  const blockKey = (line: number): string => `${keyPrefix}-L${srcLine(ctx, line)}`
+  /**
+   * 一张表。`opts` 非 null 表示表头上方有样式声明注释 —— 外面套一层带 CSS 变量的壳,
+   * 并把宽度 / 列宽 / 行高传给表格;null 就是普通 GFM 表,和预览基础样式一致。
+   */
+  const tableView = (block: TableBlock, lineNo: number, opts: TableOptions | null, reactKey: string): ReactNode => {
+    const view = (
+      <TableView
+        block={block}
+        line={lineNo}
+        ctx={ctx}
+        k={keyPrefix}
+        styled={opts !== null}
+        width={opts?.width ?? null}
+        cols={opts?.cols ?? null}
+        rows={opts?.rows ?? null}
+        frag={blockFragment(
+          ctx,
+          'table',
+          lineNo,
+          lineNo + (block.to - block.from),
+          block.from,
+          block.to,
+          fragmentSignature(lines[block.from])
+        )}
+      />
+    )
+    if (opts === null) return <Fragment key={reactKey}>{view}</Fragment>
+    return (
+      <div
+        className="md-table-scope"
+        key={reactKey}
+        data-layout={opts.layout ? '' : undefined}
+        data-head={opts.head !== null ? '' : undefined}
+        data-fill={opts.fill !== null ? '' : undefined}
+        style={tableCssVars(opts)}
+      >
+        {view}
+      </div>
+    )
+  }
   let i = 0
 
   while (i < lines.length) {
     const line = lines[i]
+
+    // 带标记的空行是刚插入、还没写字的段落。实时档把它画出来才能放进光标。
+    if (line === '\u200b' && ctx.lineAnchors) {
+      const abs = baseLine + i
+      const slot = liveSlot(ctx, abs)
+      out.push(
+        <p className={slot !== null ? 'md-p md-live-host' : 'md-p'} key={blockKey(abs)} data-line={anchor(ctx, abs)} data-live-root={liveRoot(ctx)} ref={slot !== null ? bindLiveFocusHost : undefined}>
+          {slot ?? '\u200b'}
+        </p>
+      )
+      i++
+      continue
+    }
+
+    // HTML 注释（`<!-- … -->`，CommonMark Type 2 的块级注释）预览里不画出来。
+    // `<!-- table: … -->` 紧贴表头（中间可以隔空行 —— 实时档写回时 remark 会在
+    // 两个块之间补一行空行）时是那张表的样式声明：认出它就把样式套上去，
+    // 注释本身仍然不画；单行 / 多行选项都认。剩下的 HTML 标签照旧按纯文本显示，
+    // 这里只认注释。
+    if (/^ {0,3}<!--/.test(line)) {
+      let end = i
+      while (end < lines.length && !isHtmlCommentClose(lines[end] ?? '')) end += 1
+      if (end < lines.length) {
+        const prefix = linePrefix(line)
+        let sameLayer = true
+        for (let j = i; j <= end; j += 1) {
+          const row = lines[j]
+          // 选项行可以有自己的缩进，只要还在同一容器前缀（`> ` / 缩进）里
+          if (row === undefined || !row.startsWith(prefix) || (j > i && row.trim() === '')) {
+            sameLayer = false
+            break
+          }
+        }
+        if (sameLayer && isTableStyleCommentOpen(line)) {
+          let header = end + 1
+          while (header < lines.length && isBlankGapLine(lines[header], prefix)) header += 1
+          const next = lines[header]
+          const sep = lines[header + 1]
+          if (
+            next !== undefined &&
+            sep !== undefined &&
+            isTableRow(next) &&
+            isTableSep(sep) &&
+            next.startsWith(prefix) &&
+            sep.startsWith(prefix)
+          ) {
+            const payload = tableStyleCommentBlockPayload(
+              lines.slice(i, end + 1).map((row) => row.slice(prefix.length)),
+              0,
+              end - i
+            )
+            const block = payload === null ? null : parseTableBlock(lines, header)
+            if (block !== null && payload !== null) {
+              const opts = parseTableOptions(payload)
+              i = block.to + 1
+              out.push(tableView(block, baseLine + header, opts, key()))
+              continue
+            }
+          }
+        }
+        // 不是表格样式声明（或下面根本不是表格）→ 按 HTML 注释整段藏起来。
+        i = end + 1
+        continue
+      }
+    }
+
+    // 缩进代码块(四个空格 / 一个制表符)。放在围栏之前:四个空格开头的
+    // ``` 在 CommonMark 里也是缩进代码,不是围栏。
+    if (INDENTED_CODE_RE.test(line)) {
+      const startLine = i
+      const body: string[] = []
+      while (i < lines.length) {
+        const row = lines[i]
+        if (row.trim() === '') {
+          body.push('')
+          i++
+          continue
+        }
+        if (!INDENTED_CODE_RE.test(row)) break
+        // 只剥掉一个缩进单位(四空格或一个 tab);更深的缩进是内容的缩进。
+        body.push(row.replace(/^(?: {4}|\t)/, ''))
+        i++
+      }
+      // 末尾空行不属于代码块。
+      while (body.length > 0 && body[body.length - 1].trim() === '') body.pop()
+      const endLine = startLine + Math.max(0, body.length - 1)
+      out.push(
+        renderFenceExt(
+          body.join('\n'),
+          '',
+          key(),
+          baseLine + startLine,
+          ctx,
+          undefined,
+          baseLine + startLine,
+          blockFragment(
+            ctx,
+            'code',
+            baseLine + startLine,
+            baseLine + endLine,
+            startLine,
+            endLine,
+            fragmentSignature(lines[startLine])
+          )
+        )
+      )
+      continue
+    }
 
     // 围栏代码块(``` 或 ~~~,三个以上):未闭合吃到结尾,不静默丢弃后半段
     const fence = line.match(FENCE_EXT_RE)
@@ -2935,6 +3843,9 @@ function renderBlocks(
       const lang = fenceLang(info)
       const k0 = key()
       const abs = baseLine + startLine
+      const fenceSig = fragmentSignature(lines[startLine])
+      const fragment = (kind: LiveFragmentKind): string | undefined =>
+        blockFragment(ctx, kind, abs, baseLine + endLine, startLine, endLine, fenceSig)
 
       // 图表:语言是 mermaid 且调用方给了渲染器。没给就退回普通代码块 ——
       // 帮助页/AI 消息里若出现 ```mermaid,显示源码比显示一块空白强。
@@ -2954,6 +3865,7 @@ function renderBlocks(
                 ctx.onEditTable !== undefined && ctx.body !== undefined && ctx.flatLine === undefined
             }}
             ctx={ctx}
+            frag={fragment('diagram')}
           />
         )
         continue
@@ -2974,51 +3886,46 @@ function renderBlocks(
               ctx,
               ctx.onResizeEmbed === undefined
                 ? undefined
-                : (sz) => ctx.onResizeEmbed?.({ from: abs, to: baseLine + endLine }, sz)
+                : (sz) => ctx.onResizeEmbed?.({ from: abs, to: baseLine + endLine }, sz, spec),
+              ctx.onEditEmbed === undefined || ctx.flatLine !== undefined
+                ? undefined
+                : () => ctx.onEditEmbed?.({ from: abs, to: baseLine + endLine }, spec),
+              fragment('embed')
             )
           )
           continue
         }
       }
 
-      // 带样式的表格:```` ```table border=none color=#8b5cf6 ```` 包一层。
-      // GFM 的表格语法没有属性位,单表覆盖只能靠外层围栏 —— 正文仍按普通块渲染,
-      // 只是在外面套一个带 CSS 变量的壳,所以里面的表格、说明文字都照常工作。
       // 公式围栏。没有渲染器就退回普通代码块 —— 帮助页 / AI 消息不该为公式拖进数学库。
       if (lang === 'math' && ctx.renderMath !== undefined) {
         out.push(
-          <div className="md-math-block" key={k0} data-line={anchor(ctx, abs)}>
-            {ctx.renderMath(code, true)}
-          </div>
-        )
-        continue
-      }
-
-      if (lang === 'table') {
-        const tableOpts = parseTableOptions(fenceRest(info))
-        const vars = tableCssVars(tableOpts)
-        out.push(
           <div
-            className="md-table-scope"
+            className="md-math-block"
             key={k0}
             data-line={anchor(ctx, abs)}
-            data-layout={tableOpts.layout ? '' : undefined}
-            data-head={tableOpts.head !== null ? '' : undefined}
-            data-fill={tableOpts.fill !== null ? '' : undefined}
-            style={vars}
+            data-live-frag={fragment('math')}
           >
-            {renderBlocks(body, `${k0}-t`, ctx, baseLine + startLine + 1, counter, {
-              fenced: true,
-              width: tableOpts.width,
-              cols: tableOpts.cols,
-              rows: tableOpts.rows
-            })}
+            {ctx.renderMath(code, true)}
+            {mathEditButton({ from: abs, to: baseLine + endLine }, code, ctx)}
           </div>
         )
         continue
       }
 
-      out.push(renderFenceExt(code, lang, k0, abs, ctx))
+      const fenceSlot = liveSlot(ctx, baseLine + startLine + 1)
+      out.push(
+        renderFenceExt(
+          code,
+          lang,
+          k0,
+          abs,
+          ctx,
+          fenceSlot,
+          baseLine + startLine + 1,
+          fragment('code')
+        )
+      )
       continue
     }
 
@@ -3033,8 +3940,14 @@ function renderBlocks(
       if (single !== null) {
         if (ctx.renderMath !== undefined) {
           out.push(
-            <div className="md-math-block" key={k0} data-line={anchor(ctx, abs)}>
+            <div
+              className="md-math-block"
+              key={k0}
+              data-line={anchor(ctx, abs)}
+              data-live-frag={blockFragment(ctx, 'math', abs, abs, startLine, startLine, fragmentSignature(line))}
+            >
               {ctx.renderMath(single, true)}
+              {mathEditButton({ from: abs, to: abs }, single, ctx)}
             </div>
           )
         } else {
@@ -3054,8 +3967,22 @@ function renderBlocks(
         const tex = body.join('\n')
         if (ctx.renderMath !== undefined) {
           out.push(
-            <div className="md-math-block" key={k0} data-line={anchor(ctx, abs)}>
+            <div
+              className="md-math-block"
+              key={k0}
+              data-line={anchor(ctx, abs)}
+              data-live-frag={blockFragment(
+                ctx,
+                'math',
+                abs,
+                baseLine + j,
+                startLine,
+                j,
+                fragmentSignature(line)
+              )}
+            >
               {ctx.renderMath(tex, true)}
+              {mathEditButton({ from: abs, to: baseLine + j }, tex, ctx)}
             </div>
           )
         } else {
@@ -3080,17 +4007,21 @@ function renderBlocks(
     const head = line.match(HEAD_EXT_RE)
     if (head) {
       const level = head[1].length
+      const abs = baseLine + i
+      const slot = liveSlot(ctx, abs)
       out.push(
         <div
-          className={`md-h md-h${level}`}
+          className={`md-h md-h${level}${slot !== null ? ' md-live-host' : ''}`}
           // 扩展模式才补语义:基础模式的 DOM 一字不改(帮助页/AI 消息的 CSS 依赖它)
           role="heading"
           aria-level={level}
           id={ctx.anchors ? slugifyHeading(head[2]) : undefined}
-          data-line={anchor(ctx, baseLine + i)}
-          key={key()}
+          data-line={anchor(ctx, abs)}
+          data-live-root={liveRoot(ctx)}
+          key={blockKey(abs)}
+          ref={slot !== null ? bindLiveFocusHost : undefined}
         >
-          {renderInlineExt(parseInlineExt(head[2], 0, baseLine + i), key(), ctx)}
+          {slot ?? renderInlineExt(parseInlineExt(head[2].replaceAll('​', ''), 0, abs), blockKey(abs), ctx)}
         </div>
       )
       i++
@@ -3131,6 +4062,15 @@ function renderBlocks(
           className="md-details"
           key={k0}
           data-line={anchor(ctx, baseLine + startLine)}
+          data-live-frag={blockFragment(
+            ctx,
+            'details',
+            baseLine + startLine,
+            baseLine + i - 1,
+            startLine,
+            i - 1,
+            fragmentSignature(line)
+          )}
           /*
            * ⚠ 不把 `open` 交给 React 当受控属性 —— 那样每次重渲染都会把它按回去,
            * 用户点了展不开。这里只在挂载时按源码里的 `<details open>` 设一次,
@@ -3148,7 +4088,7 @@ function renderBlocks(
           {/* 内容套一层 wrapper 再加内边距 —— 直接给子元素加会把 .md-list 自己的
               padding-left 覆盖掉,列表圆点会贴到边框上(提示块也是这么做的) */}
           <div className="md-details-body">
-            {renderBlocks(body, `${k0}-d`, ctx, baseLine + bodyLine, counter)}
+            {renderBlocks(body, `${k0}-d`, nestedCtx(ctx), baseLine + bodyLine, counter)}
           </div>
         </details>
       )
@@ -3164,15 +4104,45 @@ function renderBlocks(
       const body: string[] = []
       i++
       while (i < lines.length && !isAlignClose(lines[i], alignOpen.tag)) body.push(lines[i++])
-      if (i < lines.length) i++
+      const closed = i < lines.length
+      if (closed) i++
+      const canEdit = closed && ctx.onEditAlign !== undefined && ctx.flatLine === undefined
+      const editLabel = ctx.alignLabels?.edit ?? 'Edit'
       out.push(
         <div
           className="md-align"
           key={k0}
           data-line={anchor(ctx, baseLine + startLine)}
+          data-live-frag={blockFragment(
+            ctx,
+            'align',
+            baseLine + startLine,
+            baseLine + i - 1,
+            startLine,
+            i - 1,
+            fragmentSignature(line)
+          )}
           style={{ textAlign: alignOpen.dir }}
         >
-          {renderBlocks(body, `${k0}-al`, ctx, baseLine + startLine + 1, counter)}
+          {renderBlocks(body, `${k0}-al`, nestedCtx(ctx), baseLine + startLine + 1, counter)}
+          {canEdit && (
+            <button
+              type="button"
+              className="md-block-edit"
+              title={editLabel}
+              aria-label={editLabel}
+              onClick={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                ctx.onEditAlign?.(
+                  { from: baseLine + startLine, to: baseLine + i - 1 },
+                  body.join('\n')
+                )
+              }}
+            >
+              <i className="fa-solid fa-pen" />
+            </button>
+          )}
         </div>
       )
       continue
@@ -3180,7 +4150,7 @@ function renderBlocks(
 
     if (isListLineAt(lines, i)) {
       const parsed = parseListExt(lines, i, baseLine)
-      out.push(renderListExt(parsed.list, key(), ctx))
+      out.push(renderListExt(parsed.list, key(), nestedCtx(ctx)))
       i = parsed.next
       continue
     }
@@ -3188,9 +4158,24 @@ function renderBlocks(
     if (QUOTE_EXT_RE.test(line)) {
       const startLine = i
       const body: string[] = []
-      while (i < lines.length && QUOTE_EXT_RE.test(lines[i])) {
-        body.push(lines[i].replace(QUOTE_EXT_RE, ''))
-        i++
+      // 上一行还是引用里的段落文字时，下一行可以不带 `>` 继续(CommonMark 的惰性续行)。
+      // 列表、围栏、标题这些块的开头不能这样续 —— 它们必须带 `>` 才算在引用里。
+      let lazyOk = false
+      while (i < lines.length) {
+        const row = lines[i]
+        if (QUOTE_EXT_RE.test(row)) {
+          const content = row.replace(QUOTE_EXT_RE, '')
+          body.push(content)
+          lazyOk = content.trim() !== '' && !isBlockStartExt(content)
+          i++
+          continue
+        }
+        if (lazyOk && row.trim() !== '' && !isBlockStartExt(row, lines[i + 1])) {
+          body.push(row)
+          i++
+          continue
+        }
+        break
       }
       const k0 = key()
       const callout = parseCallout(body[0] ?? '')
@@ -3209,9 +4194,10 @@ function renderBlocks(
        * 三个反引号。而列表圆点是画在**内容盒左边**的(outside),引用那 12px 内边距根本
        * 不够它落脚,短横线看着就快贴到左边框上了。
        */
+      const abs = baseLine + startLine
       out.push(
-        <blockquote className="md-quote" key={k0} data-line={anchor(ctx, baseLine + startLine)}>
-          {renderBlocks(body, `${k0}-q`, ctx, baseLine + startLine, counter)}
+        <blockquote className="md-quote" key={blockKey(abs)} data-line={anchor(ctx, abs)}>
+          {renderBlocks(body, `${k0}-q`, nestedCtx(ctx), abs, counter)}
         </blockquote>
       )
       continue
@@ -3227,19 +4213,7 @@ function renderBlocks(
       const block = parseTableBlock(lines, i)
       i = block === null ? i + 2 : block.to + 1
       if (block === null) continue
-      out.push(
-        <TableView
-          key={key()}
-          block={block}
-          line={baseLine + startLine}
-          ctx={ctx}
-          k={keyPrefix}
-          fenced={table?.fenced === true}
-          width={table?.width ?? null}
-          cols={table?.cols ?? null}
-          rows={table?.rows ?? null}
-        />
-      )
+      out.push(tableView(block, baseLine + startLine, null, key()))
       continue
     }
 
@@ -3249,9 +4223,11 @@ function renderBlocks(
     while (i < lines.length && lines[i].trim() !== '' && !isBlockStartExt(lines[i], lines[i + 1], lines, i)) {
       para.push(lines[i++])
     }
+    const abs = baseLine + startLine
+    const slot = liveSlot(ctx, abs)
     out.push(
-      <p className="md-p" key={key()} data-line={anchor(ctx, baseLine + startLine)}>
-        {renderInlineExt(parseInlineExt(para.join('\n'), 0, baseLine + startLine), key(), ctx)}
+      <p className={slot !== null ? 'md-p md-live-host' : 'md-p'} key={blockKey(abs)} data-line={anchor(ctx, abs)} data-live-root={liveRoot(ctx)} ref={slot !== null ? bindLiveFocusHost : undefined}>
+        {slot ?? renderInlineExt(parseInlineExt(para.join('\n'), 0, abs), key(), ctx)}
       </p>
     )
   }
@@ -3269,15 +4245,28 @@ function renderMarkdownExtended(src: string, keyPrefix: string, opts: MarkdownOp
     resolveEmbed: opts.resolveEmbed,
     onResizeMedia: opts.onResizeMedia,
     onResizeEmbed: opts.onResizeEmbed,
+    onEditEmbed: opts.onEditEmbed,
+    embedLabels: opts.embedLabels,
+    onEditMath: opts.onEditMath,
+    mathLabels: opts.mathLabels,
+    onEditAlign: opts.onEditAlign,
+    alignLabels: opts.alignLabels,
     copyCodeLabel: opts.copyCodeLabel,
-    body: src,
+    // 表格编辑按行在 body 里定位。实时档一段一段重排时必须给整篇，
+    // 否则收到的「整篇新正文」其实是这一段，会把整篇覆盖掉。
+    body: opts.body ?? src,
     onEditTable: opts.onEditTable,
     tableLabels: opts.tableLabels,
     resolveWiki: opts.resolveWiki,
     onWikiClick: opts.onWikiClick,
     wikiLabels: opts.wikiLabels,
     renderMath: opts.renderMath,
-    lineAnchors: opts.lineAnchors === true
+    lineAnchors: opts.lineAnchors === true,
+    liveLine: opts.liveLine,
+    renderLive: opts.renderLive,
+    fragmentScope: opts.fragmentScope,
+    liveModules: opts.liveModules === true,
+    singleClickTableEdit: opts.singleClickTableEdit === true
   }
-  return renderBlocks(src.split('\n'), keyPrefix, ctx, 0, { k: 0 })
+  return renderBlocks(src.split('\n'), keyPrefix, ctx, opts.baseLine ?? 0, { k: 0 })
 }

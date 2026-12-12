@@ -799,3 +799,15 @@ describe('置顶区混排顺序', () => {
     expect(useNotesStore.getState().pinnedFiles).toEqual([])
   })
 })
+
+describe('notes-store:历史占位残片自愈', () => {
+  it('打开带 m0 + 私有区哨兵的笔记，草稿里已是干净的高亮', async () => {
+    const mark = String.fromCharCode(0xe000)
+    const broken = noteOf('BROKEN', `> [!TIP] 标题、m0${mark}代码块${mark}、图片${mark}`)
+    seed([broken])
+    mocks.read.mockReset()
+    mocks.read.mockResolvedValue(broken)
+    await useNotesStore.getState().open('BROKEN')
+    expect(useNotesStore.getState().draft?.body).toBe('> [!TIP] 标题、==代码块==、图片')
+  })
+})

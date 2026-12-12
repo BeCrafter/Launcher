@@ -1,6 +1,8 @@
 import { noteAssetKindOfUrl, type NoteAssetKind } from '@shared/notes'
+import { isHtmlCommentClose, isTableStyleCommentOpen } from '@shared/note-table-style'
 import type { CalloutKind } from './markdown'
 import { alignOpenOf, isAlignClose, type TextAlign } from './note-align'
+import { isBlankGapLine } from './note-table-edit'
 import { listSyntaxAt, skipTransparentBlankLines, THEMATIC_BREAK_RE } from './md-list-syntax'
 
 export type MarkdownBlockKind =
@@ -121,12 +123,12 @@ function consumeFence(
   while (i < limit && !close.test(lines[i].slice(baseIndent))) i += 1
   if (i < limit) i += 1
   // 信息串的第一个词决定它到底是什么 —— 手柄/菜单据此出不同的图标与类型名。
-  // 这三个是应用自带的围栏语言（预览各有各的渲染），其余一律是代码块：
-  //   mermaid → 图表、embed → 网页嵌入、table → 带样式的表格（预览会套一层 .md-table-scope）
+  // 这两个是应用自带的围栏语言（预览各有各的渲染），其余一律是代码块：
+  //   mermaid → 图表、embed → 网页嵌入
   const open = lines[start].slice(baseIndent)
   const info = open.slice(open.indexOf(fence.char) + fence.length).trim().toLowerCase()
   const lang = info.split(/\s+/)[0] ?? ''
-  const kind = lang === 'mermaid' ? 'diagram' : lang === 'embed' ? 'embed' : lang === 'table' ? 'table' : 'fence'
+  const kind = lang === 'mermaid' ? 'diagram' : lang === 'embed' ? 'embed' : 'fence'
   return { kind, contentTo: i, to: withTrailingBlanks(lines, i, limit) }
 }
 
@@ -388,6 +390,23 @@ function consumeBlock(lines: string[], start: number, limit: number): ConsumedBl
       align: align.dir,
       contentTo: i,
       to: withTrailingBlanks(lines, i, limit)
+    }
+  }
+  // 样式声明 + 表格是一块:行样式注释紧贴表头时并入表格块,拖 / 移 / 折叠都
+  // 跟着整张表走,不会把注释落在原地。注释可以是一行,也可以跨到 `-->` 那一行;
+  // 注释与表头之间隔着空行也算(实时档写回时 remark 会补一个空行)。
+  if (isTableStyleCommentOpen(lines[start])) {
+    let end = start
+    while (end < limit && !isHtmlCommentClose(lines[end] ?? '')) end += 1
+    let header = end + 1
+    while (header < limit && isBlankGapLine(lines[header], '')) header += 1
+    if (
+      end < limit &&
+      header + 1 < limit &&
+      tableRow(lines[header]) &&
+      tableDelimiter(lines[header + 1])
+    ) {
+      return consumeTable(lines, header, limit)
     }
   }
   if (start + 1 < limit && tableRow(lines[start]) && tableDelimiter(lines[start + 1])) {

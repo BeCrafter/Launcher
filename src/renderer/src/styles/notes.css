@@ -1415,7 +1415,7 @@ body.notes-pin-dragging {
   flex-shrink: 0;
 }
 
-/* 元数据行:关联 chip + 标签 */
+/* 元数据行:一枚关联按钮 + 标签。标签直接参加这一行的折行,放不下才换行。 */
 /* 标题行 + 这一行构成「工具条」,与 rail 同色(见 .notes-hd 的说明);
    与编辑区的分界靠这道下边框 + 编辑区自己的底色,不靠工具条变色。 */
 .notes-meta {
@@ -1426,7 +1426,7 @@ body.notes-pin-dragging {
   /* 与标题行合计 54px:底线落在窗口 y=66,和左侧栏头 / 其他页顶栏同一条线。
      行内最高是视图切换组(1px 边框 ×2 + 20px 按钮 = 22px);内容盒 = 30 − 2 − 5 − 1(底边) = 22px,
      正好放下。上方只留 2px,下方 5px + 1px 边框 = 视觉上 6px —— 控制项整体偏上,不再贴着分隔线。
-     flex-wrap 保留(关联/标签多时折行会自然变高,这是既有行为);底线色取 --border,
+     flex-wrap 保留:这一行从左到右排,放不下才换行。底线色取 --border,
      与 .sidebar-header / .topbar 一致,三处接成一条横线。 */
   min-height: 30px;
   padding: 2px 14px 5px;
@@ -1446,12 +1446,14 @@ body.notes-pin-dragging {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  flex-shrink: 0;
   border: 1px dashed var(--border);
   background: transparent;
   color: var(--dim);
   border-radius: 999px;
   padding: 2px 7px;
   font-size: 10.5px;
+  white-space: nowrap;
   cursor: pointer;
 }
 .notes-add-ref:hover {
@@ -1463,6 +1465,11 @@ body.notes-pin-dragging {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
+}
+/* 包一层会让整组标签按 max-content 换行,几个长标签就把切换按钮挤到单独一行。
+   拆开之后,每个标签和输入框自己参加 .notes-meta 的折行。 */
+.notes-meta > .notes-tags-edit {
+  display: contents;
 }
 .notes-tag-chip {
   display: inline-flex;
@@ -1491,7 +1498,7 @@ body.notes-pin-dragging {
   width: 90px;
 }
 /* 占位符是提示,不是正文。浏览器的 UA 占位符色仍然偏亮,统一压到 --dim,
-   让「回车加标签」与「+ 关联服务」同一档,不再抢标题。 */
+   让「回车加标签」与「添加关联」同一档,不再抢标题。 */
 .notes-tag-input::placeholder {
   color: var(--dim);
 }
@@ -1572,8 +1579,9 @@ body.notes-pin-dragging {
   font-size: 10px;
 }
 
-/* 视图切换:三个纯图标按钮,做成一段分段控件。
-   它现在是「元数据行」的最左一段(竖线之后才是关联与标签),所以右侧只有两行。 */
+/* 笔记的视图切换是一枚固定 25×20 的图标,点一下只换图标。
+   文件页用同一组做分段控件,尺寸一样,来回切不会把这一行挤动。
+   这一组是「元数据行」的最左一段(竖线之后才是关联与标签)。 */
 .notes-modes {
   display: inline-flex;
   flex-shrink: 0;
@@ -1592,6 +1600,20 @@ body.notes-pin-dragging {
   color: var(--dim);
   cursor: pointer;
   font-size: 10px;
+}
+.notes-mode-btn i {
+  width: 1em;
+  text-align: center;
+}
+/* 笔记这一枚不是「当前档已选中」,颜色不要淡成禁用。文件页的分段按钮不走这里。 */
+.notes-meta .notes-mode-btn {
+  color: var(--text);
+}
+.notes-meta .notes-mode-btn svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
 }
 .notes-mode-btn + .notes-mode-btn {
   border-left: 1px solid var(--border);
@@ -1856,6 +1878,15 @@ body.notes-pin-dragging {
   outline-offset: -1px;
   background: var(--wash-yellow);
 }
+/* 预览 / 实时档的命中铺在排好版的正文上。::highlight 只能上底色，
+   没有圆角和描边，所以不照搬源码档那一圈 outline。
+   活动项后注册，浏览器把它画在普通命中之上。 */
+::highlight(notes-find-match) {
+  background-color: var(--wash-yellow);
+}
+::highlight(notes-find-active) {
+  background-color: color-mix(in srgb, var(--yellow) 55%, transparent);
+}
 
 .note-editor-host {
   flex: 1;
@@ -1886,7 +1917,8 @@ body.notes-pin-dragging {
   z-index: 8;
   display: flex;
   align-items: center;
-  transition: transform 90ms cubic-bezier(0.2, 0.7, 0.3, 1), opacity 120ms ease;
+  /* 与 Milkdown 的块手柄同速：换块时从上一处滑过去，而不是消失后在新的地方冒出来。 */
+  transition: transform 200ms cubic-bezier(0.2, 0.7, 0.3, 1), opacity 120ms ease;
   will-change: transform;
 }
 .note-editor-host .cm-block-handle-hidden {
@@ -2004,6 +2036,372 @@ body.notes-pin-dragging {
 .note-editor-host .cm-bubble-btn:active {
   background: var(--wash-accent);
   color: var(--accent2);
+}
+.notes-preview .cm-block-handle,
+.notes-live-chrome .cm-block-handle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  pointer-events: auto;
+  transition: transform 200ms cubic-bezier(0.2, 0.7, 0.3, 1), opacity 120ms ease;
+  will-change: transform;
+}
+.notes-preview .cm-block-handle-hidden,
+.notes-live-chrome .cm-block-handle-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+.notes-preview .cm-block-pill,
+.notes-live-chrome .cm-block-pill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 42px;
+  height: 26px;
+  border: 1px solid var(--border2);
+  border-radius: 6px;
+  background: var(--surface3);
+  color: var(--muted);
+  cursor: grab;
+  user-select: none;
+}
+.notes-preview .cm-block-pill:active,
+.notes-live-chrome .cm-block-pill:active {
+  cursor: grabbing;
+}
+.notes-preview .cm-block-pill:hover,
+.notes-live-chrome .cm-block-pill:hover {
+  border-color: var(--accent2);
+}
+.notes-preview .cm-block-type,
+.notes-live-chrome .cm-block-type {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  color: var(--accent2);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+/* 折叠三角的槽位对所有块都保留 —— 胶囊的 x 因此恒定，正文左边界也恒定 */
+.notes-preview .cm-block-grip,
+.notes-live-chrome .cm-block-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 18px;
+  color: var(--dim);
+}
+.notes-preview .cm-block-caret-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 26px;
+}
+.notes-preview .cm-block-caret {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  /* --muted 而不是 --dim:折叠三角要能一眼看见(辅助操作,但首先是可点的按钮);
+     抓手继续用 --dim —— 它不是按钮,只是「可以拖」的暗示。悬停再变 --accent2 */
+  color: var(--muted);
+  cursor: pointer;
+}
+.notes-preview .cm-block-caret:hover {
+  background: var(--hover);
+  color: var(--accent2);
+}
+/* 实时档的胶囊 / 折叠槽直接用上面 `.notes-preview` 那一套尺寸（42×26 + 16）：
+   预览的左内边距是 60px，正好是这两块加起来的宽度，手柄整个待在留白里。
+   两档看起来是同一个手柄，不再为了挤进 40px 而收窄。 */
+/* ── 选中文字浮条 ──
+   实时档复用同一套浮条，绝对定位挂在预览上、位置写成 transform、隐藏用透明度
+   （保留布局，第一次显示之前才量得到宽度来夹边界）。
+   ⚠ 状态类只挂在这个自己建的节点上 —— CM 会重写 view.dom 上的 class。 */
+/* 手柄和浮条挂在滚动容器里，坐标是内容坐标。
+   不用 fixed：选区贴着窗口上沿时，fixed 会把浮条画进标题栏，点下去点到的是窗口而不是按钮。
+
+   层级要压过正文里的**所有**控件，不能只和模块层 / 提示层比大小：
+   正文自己的层叠竞争没有尽头 —— 模块外框(9)、提示块菜单(10)、缩放角柄(11)、
+   表格行列手柄(50)、拖动预览(100)、代码块语言菜单(999) 都会在浮条 / 手柄 /
+   链接浮层的同一段文字上冒出来，把浮条划开或压住。`.notes-preview` 现在自成
+   层叠上下文（见下方 `isolation`），这里的 1000 只在正文内部比较，不会盖住
+   挂在 body 上的块菜单、对话框与提示。 */
+.notes-live-chrome {
+  position: absolute;
+  inset: 0;
+  z-index: 1000;
+  pointer-events: none;
+}
+/* 模块选中层：复用原生缩放框的描边 + 右上角删除角标。与手柄一样挂在编辑器
+   外面，不给 ProseMirror 的节点加 class —— 那会触发 DOMObserver 循环。 */
+.live-module-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  pointer-events: none;
+}
+/* 提示块联动菜单：与源码档 `[` 补全同一条入口。挂在正文外层，坐标是
+   root 的内容坐标；菜单本身接管指针，外层不挡正文。 */
+.live-callout-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+}
+.live-callout-menu {
+  position: absolute;
+  min-width: 190px;
+  padding: 4px;
+  border: 1px solid var(--border2);
+  border-radius: 8px;
+  background: var(--menu-bg);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
+  pointer-events: auto;
+  user-select: none;
+}
+.live-callout-menu[hidden] {
+  display: none;
+}
+.live-callout-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+}
+.live-callout-item i {
+  width: 14px;
+  color: var(--muted);
+  font-size: 11.5px;
+  text-align: center;
+}
+.live-callout-item-label {
+  flex: 1;
+}
+.live-callout-item-key {
+  color: var(--muted);
+  font-size: 10.5px;
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+}
+.live-callout-item[data-active='true'],
+.live-callout-item:hover {
+  background: var(--wash-accent);
+}
+.live-callout-item[data-active='true'] i,
+.live-callout-item:hover i {
+  color: var(--accent2);
+}
+/* 几何就是原生缩放框：2px 描边、offset 3。直接铺在 frameElement 的 rect 上，
+   两层描边像素级重合，不再出现「里面一圈虚的、外面一圈实的」。 */
+.live-module-ring {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 8px;
+  outline: 2px solid var(--accent2);
+  outline-offset: 3px;
+  pointer-events: none;
+}
+.live-module-ring[data-kind='diagram'],
+.live-module-ring[data-kind='embed'] {
+  border-radius: 10px;
+}
+/* 角操作统一成一套：20px 圆角方块、1px 强调色描边、主题底色、强调色图标。
+   删除角标和右下角缩放柄同尺寸、同圆角、同投影，也和表格行 / 列移动手柄
+   的描边 + 图标语言对齐。悬停才填色，不抢正文。 */
+.live-module-delete {
+  position: absolute;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--accent2);
+  border-radius: 6px;
+  background: var(--menu-bg);
+  color: var(--accent2);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.24);
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  cursor: pointer;
+  user-select: none;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.live-module-delete:hover {
+  border-color: var(--red);
+  background: var(--red);
+  color: #fff;
+}
+.live-module-delete svg {
+  width: 12px;
+  height: 12px;
+}
+.live-module-layer [hidden] {
+  display: none;
+}
+/* 浮层接管后关掉原生悬停描边，避免双框；拖动中的反馈保留。 */
+.notes-milk[data-live-modules] .md-media-box.resizable:hover:not(.dragging) {
+  outline: none;
+}
+.notes-milk[data-live-modules] .md-embed.resizable:hover:not(:has(.md-media-box.dragging)) {
+  outline: none;
+}
+.notes-milk[data-live-modules] .md-diagram.resizable:hover:not(.dragging) {
+  outline: none;
+}
+.notes-milk[data-live-modules] .md-table-block.resizable:hover:not(.dragging) .md-table {
+  outline: none;
+}
+.notes-preview .cm-selection-bubble,
+.notes-live-chrome .cm-selection-bubble {
+  position: absolute;
+  pointer-events: none;
+  top: 0;
+  left: 0;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 3px;
+  border: 1px solid var(--border2);
+  border-radius: 8px;
+  background: var(--menu-bg);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
+  transition: opacity 100ms ease;
+  user-select: none;
+  will-change: transform;
+}
+.notes-preview .cm-selection-bubble-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+.notes-preview .cm-bubble-btn,
+.notes-live-chrome .cm-bubble-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--dim);
+  cursor: pointer;
+}
+.notes-preview .cm-bubble-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.notes-preview .cm-bubble-btn:active {
+  background: var(--wash-accent);
+}
+.notes-live-chrome .cm-bubble-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.notes-live-chrome .cm-bubble-btn:active {
+  background: var(--wash-accent);
+}
+/* 选区已经带着这种记号时按钮亮着（与底栏 .notes-fmt-btn.active 同一观感）。 */
+.notes-live-chrome .cm-bubble-btn.is-active {
+  background: var(--wash-accent);
+  color: var(--accent2);
+}
+
+/* 实时档浮层用 hidden 属性收起。作者样式的 display:flex 会压过 UA 的
+   [hidden]{display:none}，这里显式写一遍，否则隐藏的浮条还占着布局。 */
+.notes-live-chrome .cm-selection-bubble[hidden],
+.notes-live-chrome .cm-block-drop-line[hidden],
+.notes-live-chrome .live-link-tip[hidden],
+.notes-live-chrome .live-link-edit[hidden],
+.notes-live-chrome .live-link-edit .cm-bubble-btn[hidden] {
+  display: none;
+}
+
+/* 块手柄指着的那一块铺一层极淡底色，和源码档的 `.cm-line.cm-block-hovered` 同一观感：
+   一整片、铺满这一块的范围、不带圆角。画在浮层里，不碰 ProseMirror 的节点 ——
+   给正文节点加 class 会被它当成文档改动。 */
+.notes-live-chrome .md-block-wash {
+  position: absolute;
+  z-index: 0;
+  background: var(--hover);
+  pointer-events: none;
+}
+
+/* ── 链接浮层 ──
+   悬停链接：地址 + 复制 / 编辑 / 移除；选中文字点「链接」：输入框 + 确认 / 移除。
+   与 Milkdown 的 LinkTooltip 同一套操作：回车确认、Esc 取消、点外面收起。 */
+.notes-live-chrome .live-link-tip,
+.notes-live-chrome .live-link-edit {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border2);
+  border-radius: 8px;
+  background: var(--menu-bg);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
+  pointer-events: auto;
+  user-select: none;
+}
+.notes-live-chrome .live-link-url {
+  max-width: 240px;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: var(--accent2);
+  font-size: 12px;
+  line-height: 24px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: copy;
+}
+.notes-live-chrome .live-link-input {
+  width: 220px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--border2);
+  border-radius: 5px;
+  background: var(--surface3);
+  color: var(--text);
+  font-size: 12px;
+  outline: none;
+}
+.notes-live-chrome .live-link-input:focus {
+  border-color: var(--accent2);
 }
 
 /* 鼠标停在哪一块，那一块就加一层极淡底色 —— 一眼看出手柄属于谁。
@@ -2674,9 +3072,11 @@ body.cm-block-dragging {
    * 用户拖到 473 却只能看到 353,右边那截凭空消失。
    */
   overflow-x: auto;
-  /* 左侧 40px 留给标题前方那个大号斜体 H(右缘在标题外 4px,本身约 30px)。
-     再窄它就会探出内边距,而这里 overflow-x 是 auto,会凭空多出一条水平滚动条。 */
-  padding: 20px 26px 56px 40px;
+  /* 左侧 60px 留给浮动控件:实时档的块手柄是「胶囊 42 + 折叠槽 16」,与源码档
+     同一个尺寸;预览档标题前方那个大号斜体 H(右缘在标题外 4px,本身约 30px)
+     也落在这一段里。两档用同一条内边距,正文才能逐像素对齐;再窄手柄就会压到字上,
+     而这里 overflow-x 是 auto,探出去还会凭空多出一条水平滚动条。 */
+  padding: 20px 26px 56px 60px;
   background: var(--surface);
 }
 
@@ -2730,6 +3130,9 @@ body.cm-block-dragging {
   --outline-card-width: 200px;
   position: absolute;
   inset: 0;
+  /* 与 `.notes-preview`（自成 z-index:auto 的层叠上下文）是兄弟：8 已经比
+     整个正文层高，正文里再大的 z-index 也翻不上来。body 上的块菜单 (90/1000+)
+     与对话框仍在上面。 */
   z-index: 8;
   pointer-events: none;
 }
@@ -2890,6 +3293,42 @@ body.cm-block-dragging {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /*
+   * 滚动条要贴着卡片右边框,而不是缩在 6px 内边距里面:
+   * 负外边距把列表的滚动盒推到边框内沿,padding-right 再把行收回原位
+   * (行的宽度和悬停底色都不变,只有滚动条挪到边上)。
+   */
+  margin-right: -6px;
+  padding-right: 6px;
+  /*
+   * 目录列表的滚动条弱化到几乎看不见:槽 8px、滑块四周留 3px 透明边
+   * (background-clip: padding-box)→ 实际只有 2px 宽;平时完全透明,
+   * **只在列表真的滚动时**浮出来(PreviewOutlineRail 在 scroll 事件上挂
+   * data-scrolling,停手一小会儿就摘掉),鼠标移到卡片上不再显示。
+   * 不写 scrollbar-width:Chromium 会因此忽略下面的 ::-webkit-scrollbar,
+   * 原生粗条又回来了。
+   */
+}
+.preview-outline-list::-webkit-scrollbar {
+  width: 8px;
+}
+.preview-outline-list::-webkit-scrollbar-track,
+.preview-outline-list::-webkit-scrollbar-corner {
+  background: transparent;
+}
+.preview-outline-list::-webkit-scrollbar-thumb {
+  background: transparent;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+.preview-outline-list[data-scrolling]::-webkit-scrollbar-thumb {
+  background: var(--border2);
+  background-clip: padding-box;
+}
+.preview-outline-list[data-scrolling]::-webkit-scrollbar-thumb:hover {
+  background: var(--dim);
+  background-clip: padding-box;
 }
 .preview-outline-row {
   display: flex;
@@ -2947,9 +3386,845 @@ body.cm-block-dragging {
   font-size: 12px;
 }
 .notes-preview-body {
+  position: relative;
   font-size: 13px;
   line-height: 1.75;
   color: var(--text);
+}
+
+/* 实时档正在编的那一块。编辑面就是预览排好的那一份字，不另铺一层。
+   复选框、折叠按钮、引用里嵌套的块留在编辑面外面。 */
+.notes-preview {
+  position: relative;
+  /* 自成层叠上下文：正文里的缩放角柄 / 表格手柄 / 代码语言菜单都有各自的
+     z-index（一路到 999），不隔离的话它们会在**根**上下文里和右缘大纲
+     （`.preview-outline`，z-index 8）比大小，正文控件就会盖到目录卡片上。
+     隔离后正文（含实时档的 `.notes-live-chrome`）作为一整层参与排序，
+     大纲只要比这一层高就永远在上面；body 上的块菜单 / 对话框 / 提示仍在
+     大纲之上。 */
+  isolation: isolate;
+}
+/* 实时档的 Milkdown。字号、边距、引用、列表、代码、表格跟预览正文同一套。
+   Crepe 的 reset 会把所有 margin/padding 清零，并把编辑区垫成 60/120，这里全部盖回去。
+   外层 .notes-preview 已经有 20/26/56/40 的内边距，编辑器自己不再加一圈。 */
+.notes-milk {
+  min-height: 100%;
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--text);
+  --crepe-base-font-size: 13px;
+  /* Crepe reset 用 --crepe-color-selected 画文字选区;我们没引 Crepe 的主题,
+     变量缺省会算成透明 —— 选区看着就像没选中。这里接上编辑档同一块底色。 */
+  --crepe-color-selected: var(--wash-accent);
+  --md-table-bw: 1px;
+  --md-table-bc: var(--border);
+}
+.notes-milk .milkdown {
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
+}
+.notes-milk .ProseMirror {
+  padding: 0;
+  outline: none;
+  min-height: 240px;
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--text);
+}
+/* 光标跟主题正文色走，不跟局部的灰字 / 强调色走 —— 引用、提示块、表格这些
+   地方字色各不相同，深色下有的会和底色接近。拖选源码时 ProseMirror 会挂
+   `ProseMirror-hideselection` 主动藏光标，那种情况不覆盖。 */
+.notes-milk .ProseMirror:not(.ProseMirror-hideselection) {
+  caret-color: var(--text);
+}
+/* Crepe 主题给自己的 `.milkdown .ProseMirror` 垫了 60/120。多一层 class 压回去，
+   不然正文比预览窄 240px、整体右移 120px。 */
+.notes-milk .milkdown .ProseMirror {
+  padding: 0;
+  width: 100%;
+  line-height: 1.75;
+}
+.notes-milk .ProseMirror > .md-h {
+  position: relative;
+  display: block;
+  padding: 0;
+  line-height: 1.35;
+}
+.notes-milk .ProseMirror > .md-h1 { margin: 2px 0 10px; font-size: 22px; font-weight: 700; }
+.notes-milk .ProseMirror > .md-h1::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -6px;
+  height: 1px;
+  background: var(--border);
+}
+.notes-milk .ProseMirror > .md-h2 { margin: 20px 0 8px; font-size: 18px; font-weight: 700; }
+.notes-milk .ProseMirror > .md-h3 { margin: 16px 0 6px; font-size: 15.5px; font-weight: 700; }
+.notes-milk .ProseMirror > .md-h4 { margin: 14px 0 4px; font-size: 14px; font-weight: 600; }
+.notes-milk .ProseMirror > .md-h5 { margin: 12px 0 4px; font-size: 13.5px; font-weight: 600; }
+.notes-milk .ProseMirror > .md-h6 { margin: 12px 0 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.notes-milk .ProseMirror > .md-h7 { margin: 10px 0 2px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.notes-milk .ProseMirror > .md-h8 { margin: 10px 0 2px; font-size: 12.5px; font-weight: 500; color: var(--dim); }
+.notes-milk .ProseMirror > .md-h9 { margin: 10px 0 2px; font-size: 12px; font-weight: 600; color: var(--dim); }
+.notes-milk .ProseMirror > .md-h10 { margin: 10px 0 2px; font-size: 12px; font-weight: 500; color: var(--dim); }
+.notes-milk .ProseMirror > .md-h.is-located {
+  border-radius: 4px;
+  animation: md-h-located 1s ease-out;
+}
+.notes-milk .ProseMirror p.md-p {
+  margin: 0;
+  padding: 0;
+  /* 跟着所在容器走：正文里 1.75，列表项里 1.7。Crepe 给 p 写死了 1.5 + 4px 内边距。 */
+  line-height: inherit;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.notes-milk .ProseMirror p.md-p + p.md-p { margin-top: 6px; }
+.notes-milk .ProseMirror hr.md-hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 14px 0;
+  padding: 0;
+  height: 0;
+  background: none;
+}
+.notes-milk .ProseMirror blockquote.md-quote {
+  margin: 6px 0;
+  padding: 8px 14px;
+  border-left: 3px solid rgba(124, 106, 244, 0.45);
+  background: var(--hover);
+  border-radius: 0 8px 8px 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+/* Crepe 的 reset 在 blockquote 左侧又画了一条 4px 强调条（::before）。
+   预览只有那条 3px 边线,两条叠在一起就是「引用多了一条竖线」。整条拿掉。 */
+.notes-milk .ProseMirror blockquote.md-quote::before {
+  content: none;
+}
+.notes-milk .ProseMirror blockquote.md-quote > :first-child { margin-top: 0; }
+.notes-milk .ProseMirror blockquote.md-quote > :last-child { margin-bottom: 0; }
+/* 嵌套引用:预览里里面那层只留一条更淡的竖条,底色透上去;实时档默认两条
+   一模一样的底色与强调色竖条叠在一起,层次就看不出。提示块不在此列
+   （卡片里的普通引用仍按普通引用画）。 */
+.notes-milk .ProseMirror blockquote.md-quote:not(.md-callout) blockquote.md-quote:not(.md-callout) {
+  background: none;
+  border-left-color: var(--border2);
+}
+/* 预览把引用首尾块的外边距压掉;实时档的表格 / 围栏 / 媒体包在 widget 里,
+   外面那层 margin:0 压不住内层块穿出来的 8px —— 首尾照样收一次,不然引用
+   比预览高出一截。 */
+.notes-milk .ProseMirror blockquote.md-quote:not(.md-callout) > .md-live-table:first-child > :first-child,
+.notes-milk .ProseMirror blockquote.md-quote:not(.md-callout) > .md-live-fence:first-child > :first-child,
+.notes-milk .ProseMirror blockquote.md-quote:not(.md-callout) > .md-live-html:first-child > :first-child,
+.notes-milk .ProseMirror blockquote.md-quote:not(.md-callout) > .md-live-media:first-child > :first-child {
+  margin-top: 0;
+}
+.notes-milk .ProseMirror blockquote.md-quote:not(.md-callout) > .md-live-table:last-child > :last-child,
+.notes-milk .ProseMirror blockquote.md-quote:not(.md-callout) > .md-live-fence:last-child > :last-child,
+.notes-milk .ProseMirror blockquote.md-quote:not(.md-callout) > .md-live-html:last-child > :last-child,
+.notes-milk .ProseMirror blockquote.md-quote:not(.md-callout) > .md-live-media:last-child > :last-child {
+  margin-bottom: 0;
+}
+/* 引用里的标题跟着引用走：字号 / 颜色继承 12px 的引用正文，
+   边距与行高用预览的基础层级（`.md-h` 6/2、1.5）。 */
+.notes-milk .ProseMirror blockquote.md-quote .md-h {
+  margin: 6px 0 2px;
+  /* Crepe 的 reset 给 h1–h6 各垫了上下 2px;预览的标题是 div,没有这层。 */
+  padding: 0;
+  font-size: inherit;
+  line-height: 1.5;
+  color: inherit;
+}
+.notes-milk .ProseMirror blockquote.md-quote > .md-h:first-child { margin-top: 0; }
+.notes-milk .ProseMirror blockquote.md-quote .md-p + .md-h,
+.notes-milk .ProseMirror blockquote.md-quote .md-list + .md-h {
+  margin-top: 10px;
+}
+.notes-milk .ProseMirror a.md-link {
+  color: var(--accent2);
+  text-decoration: none;
+  border-bottom: 1px dashed rgba(124, 106, 244, 0.5);
+  cursor: pointer;
+}
+/* 外部链接后面跟着预览那个小箭头（预览是 `<i class="fa-solid … md-link-icon">`）。
+   实时档的链接是 ProseMirror 的 mark，不能往里塞节点；用同一个字体字形画在 ::after 上。
+   页内锚点（href="#…"）预览不画箭头，这里也不画。 */
+.notes-milk .ProseMirror a.md-link:not([href^='#'])::after {
+  content: '\f08e';
+  font-family: 'Font Awesome 6 Free';
+  font-weight: 900;
+  font-size: 8.5px;
+  margin-left: 3px;
+  opacity: 0.7;
+}
+/* 删除线在预览里是压暗的灰，Crepe 默认仍是正文色。 */
+.notes-milk .ProseMirror del { color: var(--dim); }
+/* 行内公式：和预览 `.md-math-inline` 同一套 —— 不另垫内边距、按中线和正文对齐、
+   字号 1.05em。Crepe 默认给的是 primary 色、bottom 对齐和左右 4px 内边距，
+   行高会因此比预览高出一截。 */
+.notes-milk .ProseMirror span[data-type='math_inline'] {
+  padding: 0;
+  display: inline-block;
+  vertical-align: middle;
+  color: var(--text);
+}
+.notes-milk .ProseMirror span[data-type='math_inline'] .katex {
+  font-size: 1.05em;
+}
+/* 行内代码：预览是 11.5px 的浅底小胶囊（透明边框留出那 1px 的盒高）。
+   Crepe 自带的是无边框的半透明块，连上 `.milkdown` 压过它。 */
+.notes-milk .milkdown .ProseMirror code {
+  font-family: 'SF Mono', Menlo, monospace;
+  font-size: 11.5px;
+  /* 预览的字号是 11.5，行高跟着按 1.75 重算；inherit 会拿到段落的 22.75，盒高就多了 0.68。 */
+  line-height: 1.75;
+  color: var(--syn-code-fg);
+  background: var(--syn-code-bg);
+  border: 1px solid transparent;
+  border-radius: 5px;
+  padding: 0 5px;
+  display: inline;
+  word-break: break-all;
+}
+/* 预览在外链后面挂一枚「打开」小图标，实时档用伪元素补上同一个字形。 */
+.notes-milk .ProseMirror a.md-link[href^='http']::after {
+  content: '\f08e';
+  font-family: 'Font Awesome 6 Free';
+  font-weight: 900;
+  font-style: normal;
+  font-size: 8.5px;
+  margin-left: 3px;
+  opacity: 0.7;
+  text-decoration: none;
+  border: 0;
+  /* 不要 inline-block：它的外框会被算进行高，整段就被撑高 0.68px。 */
+  display: inline;
+}
+.notes-milk .ProseMirror .milkdown-code-block {
+  position: relative;
+  margin: 8px 0;
+  padding: 0;
+  background: transparent;
+}
+.notes-milk .ProseMirror .milkdown-code-block .cm-editor {
+  font-family: 'SF Mono', Menlo, monospace;
+  font-size: 11.5px;
+  line-height: 1.65;
+  background: var(--code-bg);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+/* 边框只画在 editor 这一层。两层各画一道会多出 2px，代码块就比预览高。 */
+.notes-milk .ProseMirror .milkdown-code-block .cm-scroller {
+  font-family: 'SF Mono', Menlo, monospace;
+  font-size: 11.5px;
+  line-height: 1.65;
+  background: var(--code-bg);
+  color: var(--muted);
+  border: 0;
+  border-radius: 8px;
+}
+.notes-milk .ProseMirror .milkdown-code-block .cm-content,
+.notes-milk .ProseMirror .milkdown-code-block .cm-line {
+  font-family: inherit;
+  font-size: inherit;
+  padding: 0;
+}
+/* 代码块的光标由 CodeMirror 的 drawSelection 画（原生 caret 被它设成透明）。
+   它默认按自己的浅色主题描黑边，深色模式下和代码底色叠在一起看不见；
+   这里按主题正文色走，深浅主题都跟 --code-bg 拉开。 */
+.notes-milk .ProseMirror .milkdown-code-block .cm-cursor,
+.notes-milk .ProseMirror .milkdown-code-block .cm-dropCursor {
+  border-left-color: var(--text);
+}
+.notes-milk .ProseMirror .milkdown-code-block .cm-scroller {
+  padding: 11px 14px;
+  max-height: 460px;
+  overflow: auto;
+}
+.notes-milk .milkdown .milkdown-code-block .tools {
+  position: absolute;
+  top: 6px;
+  right: 9px;
+  z-index: 2;
+  opacity: 0.5;
+}
+.notes-milk .milkdown .milkdown-code-block:hover .tools { opacity: 1; }
+/* Crepe 默认把角标和复制按钮透明到悬停才出现。预览是常驻的，这里提回来。 */
+.notes-milk .milkdown .milkdown-code-block .tools .language-button,
+.notes-milk .milkdown .milkdown-code-block .tools .tools-button-group > button {
+  opacity: 1;
+}
+/* Crepe 的 reset 会把代码块里所有 margin/padding 清零，工具条的间距要补回来。 */
+.notes-milk .milkdown .milkdown-code-block .tools { gap: 4px; }
+.notes-milk .milkdown .milkdown-code-block .tools .tools-button-group { gap: 4px; }
+/* 活动行底色是编辑器才有的，预览里没有这一层灰。 */
+.notes-milk .ProseMirror .cm-activeLine,
+.notes-milk .ProseMirror .cm-activeLineGutter { background: transparent; }
+/* Crepe 的代码块右上角是「语言下拉 + Copy 文字」。预览是一枚语言角标 + 图标按钮。
+   行号槽也不要（预览没有）。 */
+.notes-milk .ProseMirror .milkdown-code-block .cm-gutters { display: none; }
+.notes-milk .milkdown .milkdown-code-block .tools .language-button {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--code-bar);
+  color: var(--dim);
+  font-family: 'SF Mono', Menlo, monospace;
+  font-size: 10px;
+  /* 预览是常规字重、17.5px 行高；Crepe 默认 600 字重 + 8px 下边距，
+     角标会比预览粗、还会把复制按钮压低。 */
+  font-weight: 400;
+  line-height: 1.75;
+  margin: 0;
+  letter-spacing: 0.04em;
+  text-transform: lowercase;
+}
+.notes-milk .milkdown .milkdown-code-block .tools .language-button .expand-icon { display: none; }
+.notes-milk .milkdown .milkdown-code-block .tools .tools-button-group > .copy-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: var(--code-bar);
+  color: var(--dim);
+  /* 文字「Copy」不要，只留图标 */
+  font-size: 0;
+  /* 文字节点折成匿名 flex 项，和字形之间那 4px 间距会把它推右 2px。 */
+  gap: 0;
+}
+.notes-milk .milkdown .milkdown-code-block .tools .tools-button-group > .copy-button svg {
+  display: none;
+}
+/* 空图标壳不要占 flex 位置，否则复制字形会被 gap 挤到右边 2px。 */
+.notes-milk .milkdown .milkdown-code-block .tools .tools-button-group > .copy-button .milkdown-icon {
+  display: none;
+}
+/* 预览的复制按钮是 Font Awesome 的 regular 复制字形。Crepe 那枚 Material
+   图标形状不同，直接用同一个字形画在按钮里。 */
+.notes-milk .milkdown .milkdown-code-block .tools .tools-button-group > .copy-button::after {
+  content: '\f0c5';
+  font-family: 'Font Awesome 6 Free';
+  font-weight: 400;
+  font-size: 10px;
+  line-height: 1;
+}
+.notes-milk .milkdown .milkdown-code-block:hover .language-button { color: var(--muted); }
+.notes-milk .ProseMirror .milkdown-list-item-block {
+  /* 行距交给 li 自己的 3px，和预览的 `.md-list > li` 对齐。
+     外层再叠一圈 4px 会让每个列表项多出 2px。 */
+  margin: 0;
+  padding: 0;
+}
+.notes-milk .ProseMirror .milkdown-list-item-block li.list-item {
+  position: relative;
+  /* 用块布局而不是 flex：flex 子项会挡住外边距合并，
+     嵌套列表底部的 3px 会留在 li 里，整段就比预览高。标记已经绝对定位，不需要 flex。 */
+  display: block;
+  margin: 3px 0;
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+/* 预览的列表标记画在内容盒外面（`list-style-position: outside`）。
+   Crepe 把标记放在 li 的行内，正文会比预览右移 27px；
+   这里把标记按绝对定位挪回内容左边，正文起点才和预览一致。 */
+.notes-milk .ProseMirror .milkdown-list-item-block li .label-wrapper {
+  position: absolute;
+  left: -20px;
+  top: 0;
+  width: 20px;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  flex: none;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  color: var(--text);
+}
+.notes-milk .ProseMirror .milkdown-list-item-block li .children {
+  min-width: 0;
+  flex: 1;
+}
+.notes-milk .ProseMirror .milkdown-list-item-block li .label-wrapper .label {
+  width: auto;
+  height: auto;
+  padding: 0;
+  text-align: left;
+}
+/* 预览的圆点来自原生 `::marker`：12.5px 字号下直径约 4px，圆心落在文字基线附近。
+   这里按同一尺寸和垂直位置画，别再大 5px、高挂在行首。 */
+.notes-milk .ProseMirror .md-list-bullet {
+  display: block;
+  width: 4px;
+  height: 4px;
+  margin: 9.5px auto 0;
+  border-radius: 50%;
+  background: currentColor;
+  /* 和预览的原生标记对齐：标记盒比这里右半像素。 */
+  transform: translateX(0.5px);
+}
+/* 预览的无序标记按源码记号换形状：`-` 实心圆、`*` 空心圆、`+` 方块。
+   必须用直接子选择器：标记的 class 挂在整个项的容器上，而子列表也在这个容器里，
+   写成后代选择器会让深层圆点套用祖先的形状（四级以后全是空心圆）。 */
+.notes-milk .ProseMirror .md-li-circle > .list-item > .label-wrapper .md-list-bullet {
+  box-sizing: border-box;
+  width: 4px;
+  height: 4px;
+  margin-top: 9.5px;
+  border: 1px solid currentColor;
+  background: transparent;
+}
+.notes-milk .ProseMirror .md-li-square > .list-item > .label-wrapper .md-list-bullet {
+  width: 4px;
+  height: 4px;
+  margin-top: 9.5px;
+  border-radius: 0;
+}
+.notes-milk .ProseMirror .md-list-num {
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.7;
+  /* 原生 ::marker 的「1.」比居中位置右半像素。 */
+  transform: translateX(0.5px);
+}
+.notes-milk .ProseMirror .md-task-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 13px;
+  height: 13px;
+  /* 居中的标记盒要再左移 3px，复选框才落在预览 `li.md-task` 那个 x 上；
+     正文补 2px，和预览「复选框 + 7px 间距」后的起点对齐。 */
+  margin: 4px 0 0 -3px;
+  /* 预览用的是原生复选框：未勾选是白底、#767676 细边、2.5px 圆角的小方块；
+     勾上是 accent 实心、深色勾。这里照着画，不要再画成空心描边。 */
+  border: 1px solid #767676;
+  border-radius: 2.5px;
+  background: #fff;
+  color: #3b3b3b;
+  line-height: 1;
+  cursor: pointer;
+}
+.notes-milk .ProseMirror .md-task-box.is-checked {
+  background: var(--accent2);
+  border-color: var(--accent2);
+  /* 勾用 CSS 画：预览那枚是原生复选框的粗折线，字符「✓」太细。 */
+  font-size: 0;
+}
+.notes-milk .ProseMirror .md-task-box.is-checked::after {
+  content: '';
+  box-sizing: border-box;
+  width: 8px;
+  height: 4px;
+  margin-top: -2px;
+  border-left: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+}
+/* 浅色主题的原生复选框是 accent 底、白勾。 */
+body.light-theme .notes-milk .ProseMirror .md-task-box.is-checked {
+  color: #fff;
+}
+/* 预览任务项的正文从复选框右侧 7px 起排；实时档的正文起点在 li 左缘，
+   补这 2px 才能和预览的「-18px 外边距 + 13px 框 + 7px 间距」重合。 */
+.notes-milk .ProseMirror .milkdown-list-item-block li.list-item:has(> .label-wrapper .md-task-box) > .children {
+  padding-left: 2px;
+}
+.notes-milk .ProseMirror .milkdown-table-block {
+  margin: 8px 0;
+  overflow-x: auto;
+}
+.notes-milk .ProseMirror .milkdown-table-block table {
+  border-collapse: collapse;
+  font-size: 11.5px;
+  width: 100%;
+}
+.notes-milk .ProseMirror .milkdown-table-block th,
+.notes-milk .ProseMirror .milkdown-table-block td {
+  border: var(--md-table-bw, 1px) solid var(--md-table-bc, var(--border));
+  padding: 5px 9px;
+  text-align: left;
+  vertical-align: top;
+  font-size: 11.5px;
+}
+.notes-milk .ProseMirror .milkdown-table-block th {
+  background: var(--surface2);
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+/* ProseMirror 给编辑器里的表格 reset 了 `table-layout: fixed`（原生表格靠拖拽
+   写列宽属性）。预览在实时档里画出来的表格同样是一张 <table>，会连带着吃到这条
+   reset —— 列宽被均分、格子换行位置全变，整张表比预览矮一截。还原成预览的 auto。 */
+.notes-milk .ProseMirror .md-table:not(.md-table-fixed) {
+  table-layout: auto;
+}
+/*
+ * 实时档里 <table> 的 used overflow 是 hidden(Chromium 在编辑器里对表格按
+ * 裁剪切算),而预览画出来的行 / 列手柄、横向线上的 + 全都定位在表格**外面** ——
+ * 会被裁掉,看得见也点不到。预览档的表格没有这层(overflow 是 visible),
+ * 这里显式放开,实时档和预览档的手柄才有同一套命中区。
+ */
+.notes-milk .ProseMirror .md-table {
+  overflow: visible;
+}
+.notes-milk .ProseMirror img.md-img {
+  max-width: 100%;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  display: block;
+  margin: 6px 0;
+  cursor: zoom-in;
+}
+.notes-milk .ProseMirror sub,
+.notes-milk .ProseMirror sup { font-size: 0.75em; line-height: 0; }
+.notes-milk .ProseMirror mark {
+  background: var(--wash-yellow);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 1px;
+}
+/* 源码记号的占位：方括号、`[!NOTE]`、两侧控制字符在界面上不显示。
+   文档里还在，写回源码时照旧带着。 */
+/* 占位两侧的记号不显示，但**仍留在排版里**：用 display:none 的话，段落末尾
+   的闭记号在布局里没有位置，浏览器报回的插入点只能落在它前面，接着输入的字
+   就插进占位里，记号随之错位。零字号让它不占宽度，光标还能落在它前后。 */
+.notes-milk .ProseMirror .md-src-hidden {
+  font-size: 0;
+  line-height: 0;
+  letter-spacing: 0;
+  color: transparent;
+}
+/* 占位边界上的零宽光标锚点：不占宽高，只把选区从零字号记号里挪到段落元素上，
+   光标才有正常高度。与提示块标题那枚 `.md-callout-caret` 同一手法。 */
+.notes-milk .ProseMirror .md-slot-caret {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  vertical-align: baseline;
+}
+/* 高亮、上下标：与预览同一套视觉。用装饰加 class，不能换成 <mark>/<sub> 标签。 */
+.notes-milk .ProseMirror .md-hl {
+  background: var(--wash-yellow);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 1px;
+  box-decoration-break: clone;
+}
+.notes-milk .ProseMirror .md-sub {
+  font-size: 0.75em;
+  line-height: 0;
+  vertical-align: sub;
+}
+.notes-milk .ProseMirror .md-sup {
+  font-size: 0.75em;
+  line-height: 0;
+  vertical-align: super;
+}
+/* 双链：与预览同色、同下划线；未解析的仍是灰点线，点了就地新建。 */
+.notes-milk .ProseMirror .md-wikilink {
+  color: var(--cyan);
+  text-decoration: underline dotted;
+  text-decoration-color: var(--border2);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.notes-milk .ProseMirror .md-wikilink:hover {
+  color: var(--accent2);
+  text-decoration-style: solid;
+}
+.notes-milk .ProseMirror .md-wikilink.unresolved { color: var(--dim); }
+.notes-milk .ProseMirror .md-wikilink-embed-unsupported {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: var(--surface3);
+  color: var(--dim);
+  font-size: 11.5px;
+}
+/* 提示块：整段引用变成预览那张卡片。装饰把 md-quote 换成了 md-callout，
+   这里再按卡片重排一遍，免得 Crepe 的引用边距混进来。
+   预览的卡片是「标题行 + .md-callout-body」：正文层有 4/12/10 的内边距，
+   首尾块的外边距归零。实时档没有这层包裹，就把同一套留白落到 blockquote
+   上（标题行负边距占满整宽，正文块首尾单独收边），内里的高度才对得上。 */
+.notes-milk .ProseMirror blockquote.md-callout,
+.notes-milk .ProseMirror blockquote.md-quote.md-callout {
+  margin: 10px 0;
+  /* 对应 `.md-callout-body` 的左右 12、底 10；上 4 由标题行后第一块的
+     上边距承担（见下方 `+ *` 规则）。 */
+  padding: 0 12px 10px;
+  border: 1px solid var(--callout-line);
+  border-left-width: 3px;
+  border-radius: 8px;
+  background: var(--callout-bg);
+  color: var(--text);
+  font-size: inherit;
+  line-height: 1.75;
+  overflow: clip;
+  overflow-clip-margin: 24px;
+}
+/* 标题行要能就地输入：这里**不能**用 flex。预览那张卡片是只读的，flex + gap
+   排出来最省事；但可编辑的段落一旦成了 flex 容器，键入的空格会变成独立的匿名
+   flex 项，浏览器报回来的插入点落在它前面 —— `> [!tip] 标题` 里的空格会被挤到
+   标题后面，源码就写成 `[!TIP]标题 `。保持块级 + 行内流，图标 / 标签用外边距。 */
+.notes-milk .ProseMirror blockquote.md-callout .md-callout-hd {
+  /* 预览的 `.md-callout-hd` 是全局 flex 规则（5240 行附近），这里必须显式盖回块级。 */
+  display: block;
+  margin: 0 -12px;
+  padding: 8px 12px 0;
+  color: var(--callout-fg);
+  font-size: 12.5px;
+  /* 预览只给了正文 1.7，标题行按正文根的 1.75 走，整张卡片才和预览一样高（67）。 */
+  line-height: 1.75;
+  font-weight: 600;
+  /* 这一行能就地编辑：文本光标 + 明显的光标颜色，别被当成只读卡片标题。 */
+  cursor: text;
+  caret-color: var(--callout-fg);
+}
+.notes-milk .ProseMirror blockquote.md-callout .md-callout-hd:hover {
+  background: color-mix(in srgb, var(--callout-fg) 8%, transparent);
+}
+.notes-milk .ProseMirror blockquote.md-callout .md-callout-hd i {
+  font-size: 11.5px;
+  margin-right: 7px;
+  vertical-align: -0.08em;
+}
+.notes-milk .ProseMirror blockquote.md-callout .md-callout-hd .md-callout-label {
+  margin-right: 7px;
+}
+/* 空标题行末尾的零宽光标锚点：不占宽高，只把选区从隐藏占位里挪到段落元素上，
+   光标才有正常高度。 */
+.notes-milk .ProseMirror blockquote.md-callout .md-callout-hd .md-callout-caret {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  vertical-align: baseline;
+}
+.notes-milk .ProseMirror blockquote.md-callout > p.md-p {
+  margin: 0;
+  padding: 0;
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+/* 标题行也是 p.md-p：上面那条比单类名的标题规则更具体，
+   这里用同样的 p 限定写在后面，内边距和行高才盖得回来。 */
+.notes-milk .ProseMirror blockquote.md-callout > p.md-callout-hd {
+  margin: 0 -12px;
+  padding: 8px 12px 0;
+  /* 预览只给了正文 1.7，标题行按正文根的 1.75 走，整张卡片才和预览一样高（67）。 */
+  line-height: 1.75;
+}
+/* 卡片正文里的标题用预览的基础层级（15 / 14 / 12.5 / 12），边距 6/2、行高 1.5。
+   首块的上边距会被下面的 `+ *` 规则盖成 4（预览正文层有 4px 上内边距）。 */
+.notes-milk .ProseMirror blockquote.md-callout .md-h {
+  margin: 6px 0 2px;
+  /* Crepe 的 reset 给 h1–h6 各垫了上下 2px;预览的标题是 div,没有这层。 */
+  padding: 0;
+  line-height: 1.5;
+  color: var(--text);
+}
+.notes-milk .ProseMirror blockquote.md-callout .md-h1 { font-size: 15px; }
+.notes-milk .ProseMirror blockquote.md-callout .md-h2 { font-size: 14px; }
+.notes-milk .ProseMirror blockquote.md-callout .md-h3 { font-size: 12.5px; }
+.notes-milk .ProseMirror blockquote.md-callout .md-h4 { font-size: 12px; }
+.notes-milk .ProseMirror blockquote.md-callout .md-p + .md-h,
+.notes-milk .ProseMirror blockquote.md-callout .md-list + .md-h { margin-top: 10px; }
+/* 预览正文层有 4px 上内边距；实时档没有这层，挂在标题行后第一块的上边距上。
+   第一块若是预览画的围栏 / 媒体，内层自己的上边距也归零（预览也这样收）。 */
+.notes-milk .ProseMirror blockquote.md-callout > .md-callout-hd + * { margin-top: 4px; }
+/* 段落再单独写一条更具体的：`p.md-p + p.md-p` 的 6px 比上面那条通用规则重。 */
+.notes-milk .ProseMirror blockquote.md-callout > p.md-callout-hd + p.md-p { margin-top: 4px; }
+/* 标题行后面紧跟标题时，`p.md-p + .md-h` 的 10px 会比 `hd + *` 的 4px 重；
+   预览的标题在 body 里是首块，只有 4px 上内边距。 */
+.notes-milk .ProseMirror blockquote.md-callout > p.md-callout-hd + .md-h { margin-top: 4px; }
+.notes-milk .ProseMirror blockquote.md-callout > .md-callout-hd + .md-live-table > :first-child,
+.notes-milk .ProseMirror blockquote.md-callout > .md-callout-hd + .md-live-fence > :first-child,
+.notes-milk .ProseMirror blockquote.md-callout > .md-callout-hd + .md-live-html > :first-child,
+.notes-milk .ProseMirror blockquote.md-callout > .md-callout-hd + .md-live-media > :first-child {
+  margin-top: 0;
+}
+/* 正文段落的 `+` 兄弟规则会再塞 6px，多出一条缝，整张卡片就比预览高。
+   标题行与第一块之间的 4px 由上面那条规则给，这里别盖掉。 */
+.notes-milk .ProseMirror blockquote.md-callout p.md-p:not(.md-callout-hd) + p.md-p { margin-top: 0; }
+/* 预览把正文层最后一块的下边距归零、底部留白交给内边距。实时档的最后一块
+   后面常跟着隐藏的源码节点（display:none），`:last-child` 够不着，用 `:has`
+   找「后面没有可见兄弟」的那一块。 */
+.notes-milk .ProseMirror blockquote.md-callout > *:not(.md-callout-hd):not(.md-src-hidden):not(.md-live-fence-src):not(.md-live-html-src):not(.md-live-media-src):not(.md-live-table-src):not(:has(~ *:not(.md-callout-hd):not(.md-src-hidden):not(.md-live-fence-src):not(.md-live-html-src):not(.md-live-media-src):not(.md-live-table-src))) {
+  margin-bottom: 0;
+}
+/* 围栏 / 表格 / 媒体画出来的最后一块：内层元素自己的下边距也要收掉，否则会从
+   widget 里透出来，卡片又高出一截。 */
+.notes-milk .ProseMirror blockquote.md-callout > .md-live-table:not(:has(~ *:not(.md-callout-hd):not(.md-src-hidden):not(.md-live-fence-src):not(.md-live-html-src):not(.md-live-media-src):not(.md-live-table-src))) > :last-child,
+.notes-milk .ProseMirror blockquote.md-callout > .md-live-fence:not(:has(~ *:not(.md-callout-hd):not(.md-src-hidden):not(.md-live-fence-src):not(.md-live-html-src):not(.md-live-media-src):not(.md-live-table-src))) > :last-child,
+.notes-milk .ProseMirror blockquote.md-callout > .md-live-html:not(:has(~ *:not(.md-callout-hd):not(.md-src-hidden):not(.md-live-fence-src):not(.md-live-html-src):not(.md-live-media-src):not(.md-live-table-src))) > :last-child,
+.notes-milk .ProseMirror blockquote.md-callout > .md-live-media:not(:has(~ *:not(.md-callout-hd):not(.md-src-hidden):not(.md-live-fence-src):not(.md-live-html-src):not(.md-live-media-src):not(.md-live-table-src))) > :last-child {
+  margin-bottom: 0;
+}
+/* 列表按预览的度量：12.5px / 1.7，外层 4px，嵌套收 2px 并右移 4px。 */
+.notes-milk .ProseMirror ul.md-list,
+.notes-milk .ProseMirror ol.md-list {
+  margin: 4px 0;
+  /* Crepe 的 reset 会把这档缩进清零，列表标记就贴到正文左缘了。 */
+  padding-left: 20px;
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+.notes-milk .ProseMirror .md-list .md-list {
+  margin: 2px 0 2px 4px;
+}
+/* 引用（不是提示块）里的列表跟着引用正文的字号，和预览 `.md-quote .md-list { font-size: inherit }`
+   一致；提示块里的列表仍是 12.5 / 1.7。 */
+.notes-milk .ProseMirror blockquote.md-quote:not(.md-callout) ul.md-list,
+.notes-milk .ProseMirror blockquote.md-quote:not(.md-callout) ol.md-list,
+.notes-milk .ProseMirror blockquote.md-quote:not(.md-callout) .milkdown-list-item-block li.list-item,
+.notes-milk .ProseMirror blockquote.md-quote:not(.md-callout) .md-list-num {
+  font-size: inherit;
+}
+/* 任务项按预览那样排成 flex 行：预览的 `li.md-task` 是 flex，子列表的上下外边距
+   不会从 li 里漏出去；实时档的普通 li 是块，漏出去就比预览矮一小截。 */
+.notes-milk .ProseMirror .milkdown-list-item-block li.list-item:has(.label.checked),
+.notes-milk .ProseMirror .milkdown-list-item-block li.list-item:has(.label.unchecked) {
+  display: flex;
+  align-items: flex-start;
+}
+.notes-milk .ProseMirror .milkdown-list-item-block li.list-item:has(.label.checked) > .children,
+.notes-milk .ProseMirror .milkdown-list-item-block li.list-item:has(.label.unchecked) > .children {
+  flex: 1;
+  min-width: 0;
+}
+/* 预览里已经排好的块，放进 Crepe 里也要保住自己的间距。
+   Crepe 的 `.milkdown *` 把 margin/padding 全部清零，单类名规则跟它同级，
+   后加载的 reset 会赢；这里连上 `.notes-milk .milkdown` 提高一级。 */
+.notes-milk .milkdown .md-diagram { margin: 10px 0; }
+.notes-milk .milkdown .md-mermaid { padding: 12px 14px; }
+.notes-milk .milkdown .md-mermaid-tools { padding: 2px; }
+.notes-milk .milkdown .md-math-block { margin: 0.6em 0; }
+.notes-milk .milkdown .md-embed { margin: 10px 0; }
+.notes-milk .milkdown .md-media { margin: 8px 0; }
+.notes-milk .milkdown .md-code-block { margin: 8px 0; }
+/* 预览块里的围栏代码（格子里的 bash、折叠块里的 json…）样式归 `.md-code` 管；
+   上面那条行内代码规则特异度更高，会把里面的 `<code>` 又画成小胶囊。 */
+.notes-milk .milkdown .ProseMirror .md-code code {
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  word-break: inherit;
+}
+/* Crepe 的 `.milkdown .ProseMirror pre { padding: 10px }` 也会压过预览那条
+   11px/14px 的内边距，代码块矮 2px。 */
+.notes-milk .milkdown .ProseMirror pre.md-code {
+  padding: 11px 14px;
+}
+.notes-milk .milkdown .md-table-block { margin: 8px 0; }
+/* Crepe 的 `.milkdown * { margin: 0 }` 连预览块里的 `.md-table-wrap` 也压平了。
+   格子里的块由 `.md-cell-body` 管首尾外边距，嵌套表的上下间距全靠 wrap 这 8px ——
+   不还回去嵌套表格那行会矮 16px。只限格子里：围栏表格在实时档本来就靠块自己的
+   8px 间距，再补 wrap 会多出一截。 */
+.notes-milk .milkdown .md-cell-body .md-table-wrap {
+  margin: 8px 0;
+}
+/* 格子里的块由预览的 `.md-cell-body` 管：首尾外边距压掉（app-chrome.css 的
+   `> :first-child` / `> :last-child`）、列表字号跟格子走。上面这几条为了绕开
+   Crepe 的 reset 提过特异度，会连格子里的预览块一起改，这里按同样的特异度
+   把预览的度量还回去 —— 否则同一张表在实时档里每一行都高出一截。 */
+.notes-milk .milkdown .md-cell-body > :first-child {
+  margin-top: 0;
+}
+.notes-milk .milkdown .md-cell-body > :last-child {
+  margin-bottom: 0;
+}
+.notes-milk .ProseMirror .md-cell-body ul.md-list,
+.notes-milk .ProseMirror .md-cell-body ol.md-list {
+  font-size: inherit;
+  /* 预览格子里列表的行高来自 `.md-list` 的 1.7（随继承来的字号算）；inherit 会拿到
+     单元格的 1.75，两行就多出 1px。 */
+  line-height: 1.7;
+}
+.notes-milk .milkdown .md-table-block.framed {
+  padding: var(--md-table-col-gutter) var(--md-table-add-size) var(--md-table-add-size) 0;
+}
+/* 折叠块 / 对齐块里再套的标题和提示块：预览里它们同样走全局那几条外边距。 */
+.notes-milk .milkdown .md-live-fence .md-h,
+.notes-milk .milkdown .md-live-html .md-h { margin: 6px 0 2px; }
+.notes-milk .milkdown .md-live-fence .md-callout,
+.notes-milk .milkdown .md-live-html .md-callout { margin: 10px 0; }
+/* 表格块右侧 24px / 底部 24px 是预览留给新增条的，表格因此窄 24px。 */
+.notes-milk .ProseMirror .milkdown-table-block {
+  margin: 8px 0;
+  padding: 20px 24px 24px 0;
+}
+/* 图片节点后面的占位光标不要占一行，否则图片段落比预览高。
+   ProseMirror 自己的样式给分隔图加了 `display: inline !important`，这里只能同样加 !important。
+   只对**含图片的段落**生效：空段落里的 trailingBreak 是它唯一的高度来源，
+   一起藏掉的话回车新起的那一段高度为 0，光标和输入都落不进去。 */
+.notes-milk .ProseMirror img.ProseMirror-separator,
+.notes-milk .ProseMirror p:has(img.md-img) > .ProseMirror-trailingBreak { display: none !important; }
+/* 实时档的图没有预览那层 `.md-media-box` 包着，直接排在段落里。
+   用 inline-block 才带上和预览一样的基线留白（预览 290 = 272 + 上下外边距 + 基线缝）。 */
+.notes-milk .ProseMirror p.md-p > img.md-img {
+  display: inline-block;
+  /* Crepe 的 reset 把图片按 bottom 对齐，贴着底边就少一道基线缝，段落矮 6px。 */
+  vertical-align: baseline;
+}
+/* 媒体段落被整段接管后，源段落藏起来、接管块是 div，预览里 `.md-p + .md-p` 的
+   6px 段间距就没了 —— 文档里第一张图会比预览高 6px。按预览的相邻关系补回来。 */
+.notes-milk .ProseMirror > p.md-p + .md-live-media { margin-top: 6px; }
+/* 已经被预览盖住的围栏源码：藏起来，别和上面画好的那块重复。
+   折叠块 / 对齐块 / 图片同样是整段源码，盖住后一起藏。 */
+.notes-milk .ProseMirror .md-live-fence-src,
+.notes-milk .ProseMirror .md-live-html-src,
+.notes-milk .ProseMirror .md-live-media-src,
+.notes-milk .ProseMirror .md-live-table-src { display: none; }
+.md-live {
+  display: inline;
+  min-width: 1em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  outline: none;
+  caret-color: var(--accent);
+}
+.md-h > .md-live,
+.md-p > .md-live,
+.md-quote > .md-live,
+.md-callout-hd > .md-live {
+  display: block;
+}
+/* 代码围栏的编辑面是等宽源码。围栏起止行留在外面，这里只放正文。 */
+.md-code > .md-live {
+  display: block;
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+}
+/* 链接套上之后的地址框。它跟在链接文字后面，写回时只进地址，不进文字。 */
+.md-live-href {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--surface-2, rgba(127, 127, 127, 0.16));
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 0.85em;
+  outline: 1px solid var(--accent);
 }
 
 /* 文末「链接到这篇」。放在 .notes-preview 里、正文 body 之外:
@@ -3221,7 +4496,8 @@ body.cm-block-dragging {
   cursor: default;
 }
 /* 不能只靠 hidden 属性:作者样式里的 display:flex/block 会盖过 UA 的 [hidden] */
-.notes-preview-body .md-fold-hidden {
+.notes-preview-body .md-fold-hidden,
+.notes-milk .md-fold-hidden {
   display: none !important;
 }
 
@@ -3302,6 +4578,61 @@ body.cm-block-dragging {
 }
 .notes-preview-body .md-details-body > :last-child {
   margin-bottom: 0;
+}
+
+/*
+ * 实时档的折叠块是真节点：标题是一行输入框，正文是节点的 contentDOM。
+ * 外框、三角、间距都沿用上面预览那一套，只把 title 做成「看不见的输入框」。
+ */
+.notes-preview-body .md-live-details:not([open]) > .md-live-details-body {
+  display: none;
+}
+/*
+ * 实时档的列表 / 表格规则带 `.notes-milk .ProseMirror`，比上面
+ * `.md-details-body > :first-child` 更具体；折叠块首尾那 4px 会被它们顶回来，
+ * 高度和预览差一截。这里抬一级，收掉同一对外边距。
+ */
+.notes-milk .ProseMirror .md-live-details-body > :first-child {
+  margin-top: 0;
+}
+.notes-milk .ProseMirror .md-live-details-body > :last-child {
+  margin-bottom: 0;
+}
+/* 表格在实时档外面多包了一层 widget，首尾外边距落在它里面的表格上。 */
+.notes-milk .ProseMirror .md-live-details-body > :first-child > :first-child {
+  margin-top: 0;
+}
+.notes-milk .ProseMirror .md-live-details-body > :last-child > :last-child {
+  margin-bottom: 0;
+}
+.notes-preview-body .md-live-details-head {
+  /* 预览的 summary 是 pointer（整行可点）。这里只有三角收起，标题本身要编辑。 */
+  cursor: default;
+  /* 标题为空时也要有一个能点的三角区域（预览的 ::before 只有 10px 宽）。 */
+  user-select: none;
+}
+.notes-preview-body .md-live-details-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  caret-color: var(--accent2);
+  user-select: text;
+}
+.notes-preview-body .md-live-details-title::placeholder {
+  color: var(--dim);
+  font-weight: 400;
+}
+.notes-preview-body .md-live-details-selected {
+  outline: 1px solid var(--accent2);
+  outline-offset: 2px;
 }
 
 /* 上下标:字号压到 0.75em 并把基线抬/压下去 —— 与浏览器默认一致,只是跟着正文字号走 */
@@ -3502,6 +4833,34 @@ body.cm-block-dragging {
   gap: 8px;
   padding: 10px 12px;
   border-top: 1px solid var(--border);
+}
+/* 勾选框和名字是一行;更新按钮在 label 外面,点它不会把勾选一起切掉。 */
+.note-ref-picker-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+.note-ref-picker-row.is-changed {
+  background: var(--wash-yellow, rgba(251, 191, 36, 0.14));
+}
+.note-ref-picker-row.is-stale .note-ref-picker-label {
+  color: var(--dim);
+  text-decoration: line-through;
+}
+.note-ref-picker-act {
+  flex-shrink: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dim);
+  cursor: pointer;
+  padding: 2px 4px;
+  font-size: 10px;
+}
+.note-ref-picker-act:hover {
+  color: var(--text);
 }
 
 @media (max-width: 860px) {
@@ -3767,8 +5126,136 @@ body.cm-block-dragging {
   background: var(--wash-accent);
   color: var(--accent2);
 }
+/* ── 图片选择器 ──
+   与表格选择器同一个浮层壳、同样往上开。三个入口装在同一个面板里:
+   拖入 / 粘贴区、贴链接输入框、本地选文件(点拖入区打开系统选择器)。
+   面板自己可聚焦 —— 打开后直接 ⌘V 就能贴图,不用先点一下。 */
+.notes-image-picker {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  left: -6px;
+  z-index: 30;
+  width: 270px;
+  padding: 9px;
+  border: 1px solid var(--border2);
+  border-radius: 9px;
+  background: var(--menu-bg);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  outline: none;
+}
+.notes-image-picker.dragging .notes-image-drop {
+  border-color: var(--accent2);
+  background: var(--wash-accent);
+}
+.notes-image-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  padding: 14px 10px;
+  border: 1px dashed var(--border2);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.notes-image-drop:hover {
+  border-color: var(--accent2);
+  color: var(--accent2);
+}
+.notes-image-drop:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.notes-image-sub {
+  color: var(--dim);
+  font-size: 10.5px;
+}
+.notes-image-link {
+  display: flex;
+  gap: 5px;
+  margin-top: 8px;
+}
+.notes-image-link input {
+  flex: 1;
+  min-width: 0;
+  height: 27px;
+  padding: 0 7px;
+  border: 1px solid var(--border2);
+  border-radius: 6px;
+  background: var(--surface3);
+  color: var(--text);
+  font: inherit;
+  font-size: 11.5px;
+  outline: none;
+}
+.notes-image-link input:focus {
+  border-color: var(--accent2);
+}
+.notes-image-insert {
+  flex: none;
+  height: 27px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent2);
+  color: var(--bg);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.notes-image-insert:disabled {
+  background: var(--surface3);
+  color: var(--dim);
+  cursor: default;
+}
+.notes-image-error {
+  margin-top: 6px;
+  color: #f87171;
+  font-size: 10.5px;
+  line-height: 1.45;
+  word-break: break-all;
+}
 .notes-toolbar-spacer {
   flex: 1;
+}
+/* 源码的布局开关,坐在字数左边。实时档不渲染。 */
+.notes-toolbar-layout {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.notes-layout-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dim);
+  cursor: pointer;
+  font-size: 11px;
+}
+.notes-layout-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.notes-layout-btn.active {
+  background: var(--wash-accent);
+  color: var(--accent2);
+}
+.notes-toolbar-layout .notes-sync-btn {
+  width: 26px;
+  height: 24px;
+  border: 0;
+  border-radius: 5px;
 }
 .notes-toolbar-count,
 .notes-toolbar-hint {
@@ -4073,7 +5560,7 @@ video.md-media {
 /*
  * 悬停态:一圈描边 + 一个角柄。**五种媒体统一**用这一套,没有「点一下选中」。
  *
- * 为什么能靠悬停:角柄画在盒子边框之外(-7px),但它仍是盒子的**后代** ——
+ * 为什么能靠悬停:角柄画在盒子边框之外(-10px),但它仍是盒子的**后代** ——
  * 指针从盒子里移到角柄上时,盒子依然算 :hover,不会「一离开就消失、抓不到」。
  */
 .md-media-box.resizable:hover,
@@ -4090,20 +5577,47 @@ video.md-media {
 }
 .md-resize-handle {
   position: absolute;
-  right: -7px;
-  bottom: -7px;
-  width: 14px;
-  height: 14px;
-  border: 2px solid var(--surface);
-  border-radius: 50%;
-  background: var(--accent2);
+  right: -10px;
+  bottom: -10px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--accent2);
+  border-radius: 6px;
+  background: var(--menu-bg);
+  color: var(--accent2);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.24);
   cursor: nwse-resize;
-  z-index: 2;
+  /* 必须压过 .live-module-layer(z-index 9):实时档的模块外框是挂在编辑器
+     外面的浮层,不抬高角柄的话外框描边会直接从按钮中间穿过去,像被线划开。
+     11 仍低于右上角查找面板(12),不会盖住它。 */
+  z-index: 11;
   /* 平时完全透明(元素还在,所以悬停到它上面时盒子依然算 :hover),悬停才显形 */
   opacity: 0;
   /* 盒子是 line-height: 0 的,角柄里的图标要自己撑起来 */
   line-height: 1;
   touch-action: none;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+/* 和删除角标同一套图标语言:左上 → 右下画双箭头(顺着右下角往外拉),
+   2px 线宽与垃圾桶图标一致,悬停填色。 */
+.md-resize-handle::after {
+  content: '';
+  width: 12px;
+  height: 12px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 11V5h6'/%3E%3Cpath d='M19 13v6h-6'/%3E%3Cpath d='M5 5 19 19'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 11V5h6'/%3E%3Cpath d='M19 13v6h-6'/%3E%3Cpath d='M5 5 19 19'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+.md-resize-handle:hover {
+  background: var(--accent2);
+  color: var(--bg);
 }
 
 /*
@@ -4142,7 +5656,7 @@ video.md-media {
 }
 
 /* ── 表格边框的两级配置 ──
-   `--md-table-bw` / `--md-table-bc` 由设置页(全局)或 ```table 围栏(单表)给出。
+   `--md-table-bw` / `--md-table-bc` 由设置页(全局)或表头上方的 `<!-- table: -->` 注释(单表)给出。
    没有变量时退回原来的 1px + --border。 */
 .md-table th,
 .md-table td {
@@ -4151,7 +5665,7 @@ video.md-media {
   border-color: var(--md-table-bc, var(--border));
 }
 /*
- * 单表底色(````table head=… fill=…````)。
+ * 单表底色(`<!-- table: head=… fill=… -->`)。
  *
  * 只给**真的设了底色**的表挂选择器(data-head / data-fill):否则 `color-mix(transparent …)`
  * 会让所有表的表头底色悄悄变透明一档。
@@ -4172,7 +5686,7 @@ video.md-media {
 }
 
 /*
- * 排版表格(````table layout````):它是一张**网格**,不是数据表 ——
+ * 排版表格(`<!-- table: layout -->`):它是一张**网格**,不是数据表 ——
  * 不带边框,而且第一行**不再当表头**(去掉底色 / 加粗 / 不换行那套)。
  *
  * 为什么非要有这个开关:GFM 的表格必须有分隔行,所以「左图右文」这种两格版式
@@ -4278,9 +5792,9 @@ video.md-media {
    用后代选择器会把这套「往内让出 24px 新增条」的定位套到它们头上 ——
    图片的角柄会跑到图片内部,而不是贴着右下角(已经踩过)。 */
 .md-table-block > .md-resize-handle {
-  right: calc(var(--md-table-add-size, 24px) - 7px);
-  bottom: calc(var(--md-table-add-size, 24px) - 7px);
-  z-index: 4;
+  right: calc(var(--md-table-add-size, 24px) - 10px);
+  bottom: calc(var(--md-table-add-size, 24px) - 10px);
+  z-index: 11;
   opacity: 0;
 }
 .md-table-block.resizable:hover > .md-resize-handle,
@@ -4312,8 +5826,9 @@ video.md-media {
 }
 
 /* ── 行 / 列控制框 ──
-   只有可编辑的表格才渲染(.framed)。行 / 列手柄默认**完全隐藏**,只有鼠标移出格子、
-   进入左侧 / 上方的外侧留白时才显形;右侧 / 底部的新增条仍随整个表格悬停显形。
+   只有可编辑的表格才渲染(.framed)。行 / 列手柄默认**完全隐藏**,只有指针真的进到
+   左侧 / 上方那条外侧留白(也就是手柄自己那块)时才显形;指针在格子里时不出现,
+   行 / 列的高亮框也跟着手柄一起。右侧 / 底部的新增条同理,只在指针落到它们身上时显形。
    两个手柄都在格子外面,但背景继承格子、尺寸与行高 / 列宽对齐,看起来像格子伸出来的一截。 */
 
 /* 手柄的框永远存在:表格无框(bw=0)时退回标准 1px,有框时跟随表格线宽。
@@ -4321,7 +5836,8 @@ video.md-media {
    画 ±半个线宽的,两者这样才会落在同一条线上(1px/2px/3px 都成立)。
    线宽来自 .md-table-block 上的 --md-table-line,悬停高亮框用的是同一条。 */
 /* 行手柄:贴在表格左侧外面,与行高/边框对齐,看起来像这一行多出来的一格。
-   按钮盒严格等于单元格的 border box;视觉边框由 ::before 承担。 */
+   按钮盒严格等于单元格的 border box;视觉边框由 ::before 承担。
+   填充色也用同一组圆角 —— 选中时整块变成强调色,靠外的两个角不能露成直角。 */
 .md-table-row-handle {
   position: absolute;
   top: calc(-0.5 * var(--md-table-bw, 1px));
@@ -4335,6 +5851,7 @@ video.md-media {
   padding: 0;
   box-sizing: border-box;
   border: 0;
+  border-radius: 4px 0 0 4px;
   background: inherit;
   color: var(--dim);
   font-size: 10px;
@@ -4355,11 +5872,12 @@ video.md-media {
   pointer-events: none;
   transition: border-color 0.12s ease;
 }
+/* 与右上角删除角标、右下角缩放柄同一套交互色：激活即填强调色、图标反色。 */
 .md-table-row-handle:not(.locked).active,
 .md-table-row-handle:not(.locked):hover,
 .md-table-row-handle:not(.locked).dragging {
-  background: var(--wash-accent);
-  color: var(--accent2);
+  background: var(--accent2);
+  color: var(--bg);
 }
 .md-table-row-handle:not(.locked).active::before,
 .md-table-row-handle:not(.locked):hover::before,
@@ -4384,7 +5902,8 @@ video.md-media {
 }
 
 /* 列手柄:贴在表头上方外面,与列宽/表头底色对齐。
-   与行手柄同理:按钮盒等于单元格 border box,视觉边框由 ::before 承担。 */
+   与行手柄同理:按钮盒等于单元格 border box,视觉边框由 ::before 承担;
+   选中填色也沿同一条上圆角,两角不再盖出方角。 */
 .md-table-col-handle {
   position: absolute;
   top: calc(-1 * var(--md-table-col-gutter, 20px));
@@ -4398,6 +5917,7 @@ video.md-media {
   padding: 0;
   box-sizing: border-box;
   border: 0;
+  border-radius: 5px 5px 0 0;
   background: inherit;
   color: var(--dim);
   font-size: 10px;
@@ -4421,8 +5941,8 @@ video.md-media {
 .md-table-col-handle.active,
 .md-table-col-handle:hover,
 .md-table-col-handle.dragging {
-  background: var(--wash-accent);
-  color: var(--accent2);
+  background: var(--accent2);
+  color: var(--bg);
 }
 .md-table-col-handle.active::before,
 .md-table-col-handle:hover::before,
@@ -4437,7 +5957,9 @@ video.md-media {
   cursor: grabbing;
 }
 
-/* 右侧 / 底部新增条:虚线框 + 一个 +,视觉上像跨行 / 跨列的合并单元格。
+/* 右侧 / 底部新增条:像贴在表格外面的一格 —— 外框与表格外框同宽同色、严格对齐,
+   靠外的两个角收圆,贴着表格的那条边不画线,与表格边框直线相接。
+   悬停时外框里铺一层淡强调色(与选中行 / 列同一条,收在圆角内),+ 号用强调色。
    它们跟随整个表格的悬停,而不是单行 / 单列。 */
 .md-table-add-col,
 .md-table-add-row {
@@ -4446,7 +5968,9 @@ video.md-media {
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1px dashed var(--border2);
+  box-sizing: border-box;
+  padding: 0;
+  border: 0;
   background: transparent;
   color: var(--muted);
   cursor: pointer;
@@ -4454,29 +5978,59 @@ video.md-media {
   opacity: 0;
   /* 平时不可见但可命中:只有鼠标移到表格外侧、靠近右边 / 底边时才亮出加号 */
   pointer-events: auto;
-  transition: opacity 0.12s ease;
+  transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
 }
-.md-table-add-col:hover,
-.md-table-add-row:hover {
-  opacity: 1;
+/* 外框画在 ::before 上,box 与按钮盒重合(inset: 0)。
+   表格的 collapsed border 是画在表格盒**里侧**的(格线在表格边内半个线宽处),
+   而按钮盒的右 / 下边正好是表格盒的右 / 下边 —— 所以贴住按钮盒画线,线就与
+   表格外框同一条、同粗细。⚠ 不要学行 / 列手柄的 -0.5 线宽外扩:手柄的定位基准
+   是格子,和这里不同,套过来会整体偏半个线宽。 */
+.md-table-add-col::before,
+.md-table-add-row::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: var(--md-table-line, 1px) solid var(--md-table-bc, var(--border));
+  /* 悬停底色也画在这一层:按钮盒是直角矩形,铺在按钮上会盖到圆角外面,
+     圆角就看不出来了。钉在带圆角的外框上、并裁到内沿,底色才和边框一起收住。 */
+  background-clip: padding-box;
+  pointer-events: none;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
 }
+/* 位置全由块上的留白定:块 = 上留白 + 表格 + 右 / 下各一条新增条,
+   所以右 / 下两条边就是新增条的外沿,表格的边就是它们的内沿。
+   不用量出来的表格宽高 —— 量值在宽度变化后会过期,条会错开几像素。 */
 .md-table-add-col {
   top: var(--md-table-col-gutter, 20px);
-  width: 24px;
+  right: 0;
+  bottom: var(--md-table-add-size, 24px);
+  width: var(--md-table-add-size, 24px);
+}
+/* 左边贴着表格右边框:不画线、左两角是直角,与表格线直线相接。 */
+.md-table-add-col::before {
   border-left: 0;
   border-radius: 0 6px 6px 0;
 }
 .md-table-add-row {
   left: 0;
-  height: 24px;
+  right: var(--md-table-add-size, 24px);
+  bottom: 0;
+  height: var(--md-table-add-size, 24px);
+}
+/* 上边贴着表格下边框:同理,上两角保持直角。 */
+.md-table-add-row::before {
   border-top: 0;
   border-radius: 0 0 6px 6px;
 }
 .md-table-add-col:hover,
 .md-table-add-row:hover {
-  border-color: var(--accent2);
-  background: var(--wash-accent);
+  opacity: 1;
   color: var(--accent2);
+}
+/* 底色铺在带圆角的外框里(见上),不是铺在直角的按钮盒上。 */
+.md-table-add-col:hover::before,
+.md-table-add-row:hover::before {
+  background: color-mix(in srgb, var(--accent2) 15%, transparent);
 }
 
 /* 选中行 / 列:一整块背景色，不画边框线，避免在格子接缝处断裂。
@@ -4585,6 +6139,26 @@ video.md-media {
   font: 9px ui-monospace, Menlo, monospace;
 }
 
+/* 列菜单顶部的按列对齐(默认 / 左 / 中 / 右) */
+.md-table-align-row {
+  display: flex;
+  gap: 2px;
+  margin-bottom: 4px;
+  padding: 2px 2px 6px;
+  border-bottom: 1px solid var(--border);
+}
+.md-table-selection-menu .md-table-align-row button {
+  width: auto;
+  flex: 1;
+  height: 24px;
+  justify-content: center;
+  padding: 0;
+}
+.md-table-selection-menu .md-table-align-row button.active {
+  background: var(--wash-accent);
+  color: var(--accent2);
+}
+
 /* 拖动中的行 / 列变淡,落点线负责指示位置 */
 .md-table tr.md-row-dragging > td {
   opacity: 0.4;
@@ -4609,7 +6183,7 @@ video.md-media {
 }
 
 /* ── 列边界 / 行边界的可视提示 ──
-   拖它们改列宽与行高,数字写回 ````table 围栏的 `cols=` / `rows=`。
+   拖它们改列宽与行高,数字写回表头上方注释的 `cols=` / `rows=`。
 
    ⚠ 它们画在表格**上方的一层**里,而且**不吃指针事件** —— 「按下时命中了哪条线」是在
    表格的 pointerdown 里按坐标算的(见 TableView 的 hitEdge)。这样列边界能横跨整表高度、
@@ -4638,6 +6212,9 @@ video.md-media {
 }
 .md-table-block[data-active].resizable:hover > .md-resize-handle {
   opacity: 0;
+  /* 角柄抬到了菜单之上(z-index 11 > 6),收起时必须同时让出指针:
+     否则菜单压住的那 20px 方角还在透明地抢点击。 */
+  pointer-events: none;
 }
 .md-table-block[data-active]:hover .md-table-guides {
   opacity: 0;
@@ -4652,9 +6229,49 @@ video.md-media {
 }
 .md-table-block:has(.md-table-row-handle:hover, .md-table-col-handle:hover) > .md-resize-handle {
   opacity: 0;
+  pointer-events: none;
+}
+/* 新增行 / 列条也是表格自己的操作面:悬停时同样收起表格外框与角柄,
+   只留这条自己与表格外框对齐的那圈线,再铺一层与选中行 / 列同色的淡强调色。 */
+.md-table-block:has(.md-table-add-col:hover, .md-table-add-row:hover) .md-table {
+  outline: none;
+}
+.md-table-block:has(.md-table-add-col:hover, .md-table-add-row:hover) > .md-resize-handle {
+  opacity: 0;
+  pointer-events: none;
+}
+/*
+ * 格子里的媒体 / 图表 / 嵌入 / 嵌套表格自己有角柄时，外层表格的角柄让位。
+ * 版式表格最后一格铺满时，两个角柄会只差十几像素、叠在同一个角上（看起来像
+ * 出现了两个按钮）。内层优先，与单击选模块的规则一致；把指针移到格子外面
+ * 或表头的文字格上，外层表格的角柄仍然照常出现。
+ */
+.md-table-block:has(
+  .md-media-box.resizable:hover,
+  .md-diagram.resizable:hover,
+  .md-embed.resizable:hover,
+  .md-table-block.resizable:hover
+) > .md-resize-handle {
+  opacity: 0;
+  pointer-events: none;
 }
 .md-table-block:has(.md-table-row-handle:hover, .md-table-col-handle:hover) .md-table-guides {
   opacity: 0;
+}
+/*
+ * 行 / 列交互期间，格子里媒体 / 图表 / 嵌套表格的角柄和模块外框一起收起。
+ * 模块外框那一层（LiveModuleSelect 的 tableInteractionActive）已经隐藏，内层角柄
+ * 若还留着，就会看到「有角柄、没有外框」的半截状态。规则要和那边的判断一起改。
+ *
+ * ⚠ 只收实时档：预览档没有模块外框，描边是 `.md-media-box.resizable:hover` 的原生
+ * outline，和角柄本来就是同一套 :hover —— 这里收掉角柄反而会变成「有框没柄」。
+ * 权重 7，高于上面几种 :hover 显示角柄的规则（权重 4）。
+ */
+.notes-milk[data-live-modules] .md-table-block[data-active] .md-media-box.resizable .md-resize-handle,
+.notes-milk[data-live-modules] .md-table-block[data-active] .md-diagram.resizable .md-resize-handle,
+.notes-milk[data-live-modules] .md-table-block[data-active] .md-table-block.resizable > .md-resize-handle {
+  opacity: 0;
+  pointer-events: none;
 }
 .md-col-resize,
 .md-row-resize {
@@ -4697,7 +6314,7 @@ video.md-media {
 }
 
 /* ── 列边界 / 行边界手柄 ──
-   拖它们改列宽与行高,数字写回 ````table 围栏的 `cols=` / `rows=`。
+   拖它们改列宽与行高,数字写回表头上方注释的 `cols=` / `rows=`。
    与行 / 列手柄同一套:平时完全藏起来,鼠标移到那一列 / 那一行时才出现 ——
    一张表上挂满手柄会把内容淹掉。 */
 .md-col-resize,
@@ -4793,7 +6410,7 @@ video.md-media {
   border: 1px solid var(--border2);
   border-radius: 10px;
   /*
-   * ⚠ 不能写 `overflow: hidden`:角柄定位在媒体右下角外侧(-7px),会被直接裁掉,
+   * ⚠ 不能写 `overflow: hidden`:角柄定位在媒体右下角外侧(-10px),会被直接裁掉,
    * 嵌入就变成了「能选中但拖不动」。圆角改由 iframe 自己带(见 .md-embed-frame)。
    */
   background: var(--surface2);
@@ -4813,6 +6430,12 @@ video.md-media {
   display: flex;
   align-items: center;
   gap: 7px;
+  /* 卡片定过宽后是 fit-content:地址栏里那条完整 URL 的 max-content 会把卡片
+     的固有宽度撑开。嵌入被拖得比地址栏还窄时,卡片不肯跟着缩,角柄就落到
+     卡片里面去了(拖动前后不在同一个角上)。宽度记 0、最小宽度取满卡片:
+     地址栏照常铺满,但不参与卡片的固有宽度计算。 */
+  width: 0;
+  min-width: 100%;
   padding: 6px 10px;
   border-bottom: 1px solid var(--border);
   color: var(--muted);
@@ -4830,13 +6453,47 @@ video.md-media {
   white-space: nowrap;
   font-family: 'SF Mono', Menlo, monospace;
 }
-.md-embed-open {
+/* 地址栏右侧的动作组:在浏览器打开 / 编辑嵌入。
+   两个都做成同一枚 22×20 的小方块按钮 —— 之前是 10px 的裸图标,看不出能点,
+   命中区也只有一个字形大。平时铺一层极淡的 --hover 让它们读作按钮,悬停再提亮
+   一档、图标提到 --text;和代码块的复制按钮是同一套语言。 */
+.md-embed-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
   flex-shrink: 0;
-  color: var(--dim);
-  font-size: 10px;
 }
-.md-embed-open:hover {
-  color: var(--accent2);
+/* ⚠ 选择器带上 .md-embed-actions:Crepe 的 reset 是 `.milkdown button`
+   (0,1,1),会把按钮的 background / border 清掉 —— 实时档里编辑按钮就在
+   .milkdown 里,不带这一层就只剩一个裸图标。 */
+.md-embed-actions .md-embed-open,
+.md-embed-actions .md-embed-edit {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: var(--hover);
+  color: var(--muted);
+  font-size: 11px;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.md-embed-actions .md-embed-open:hover,
+.md-embed-actions .md-embed-edit:hover {
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  color: var(--text);
+}
+.md-embed-actions .md-embed-open:focus-visible,
+.md-embed-actions .md-embed-edit:focus-visible {
+  outline: 2px solid var(--accent2);
+  outline-offset: 1px;
 }
 /* 底色给白:多数站点假定白底,透明会让未设背景的页面在深色主题下变成一片糊 */
 .md-embed-frame {
@@ -4947,6 +6604,60 @@ video.md-media {
   margin: 0.6em 0;
   overflow-x: auto;
   text-align: center;
+}
+/* 块级公式右上角的编辑按钮：悬停才显形，和图表工具的观感一致 */
+.md-math-block:has(> .md-block-edit) {
+  position: relative;
+}
+.md-block-edit {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg2, var(--bg));
+  color: var(--dim);
+  font-size: 10px;
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 120ms ease;
+}
+.md-math-block:hover .md-block-edit,
+.md-block-edit:focus-visible {
+  opacity: 1;
+}
+.md-block-edit:hover {
+  color: var(--accent2);
+}
+/* 公式编辑框 */
+.math-box .math-input {
+  width: 100%;
+  min-height: 120px;
+  resize: vertical;
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  line-height: 1.5;
+}
+/* 对齐块正文编辑框：同样是源码框，但内容是一小段 Markdown */
+.align-box .align-input {
+  width: 100%;
+  min-height: 140px;
+  resize: vertical;
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  line-height: 1.5;
+}
+.math-preview {
+  margin-top: 10px;
+  padding: 14px 10px;
+  min-height: 54px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg2, transparent);
+  text-align: center;
+}
+.math-preview-empty {
+  color: var(--dim);
+  font-size: 12px;
 }
 .md-math {
   color: var(--text);
@@ -5069,7 +6780,7 @@ video.md-media {
 /* 放大查看由全局 MediaLightbox 承担(styles/app-chrome.css),这里不再保留遮罩样式 */
 
 /* ══════════════════════════════════════════════════════════════════
-   联动滚动开关(元数据行里的一个小按钮)
+   联动滚动开关。跟分栏一起放在底栏右侧,只在分栏时出现。
    ══════════════════════════════════════════════════════════════════ */
 
 .notes-sync-btn {

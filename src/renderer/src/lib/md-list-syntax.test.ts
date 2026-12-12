@@ -81,6 +81,11 @@ describe('parseListLine:宽松写法', () => {
     // 带尾随空白的标准空任务仍交给上游
     expect(parseListLine('- [ ] ')).toMatchObject({ task: true, canonical: true })
   })
+
+  it('只有标记的空列表项也认:写回空项时 mdast 会省掉标记后的空白', () => {
+    expect(parseListLine('-')).toMatchObject({ marker: '-', gap: '', content: '', task: false })
+    expect(parseListLine('1.')).toMatchObject({ marker: '1.', ordered: true, number: 1, content: '' })
+  })
 })
 
 describe('parseListLine:不能误判', () => {
@@ -100,7 +105,6 @@ describe('parseListLine:不能误判', () => {
   it('没有列表标记、或标记后无空白又不是任务 → null', () => {
     expect(parseListLine('正文')).toBeNull()
     expect(parseListLine('-foo')).toBeNull()
-    expect(parseListLine('-')).toBeNull()
     expect(parseListLine('1.[] 甲')).toBeNull()
     expect(parseListLine('-[text](https://x)')).toBeNull()
   })
@@ -195,6 +199,13 @@ describe('缩进', () => {
     expect(indentMarkdownLines(['- 甲', ''], [0], 'out')).toBeNull()
     expect(indentMarkdownLines(['- 甲', ''], [0], 'in')).toEqual(new Map([[0, '  - 甲']]))
   })
+
+  it('上一项是空的 `-` 时按它的内容列缩进,不跨过它去算更深一级', () => {
+    expect(indentMarkdownLines(['- 甲', '  - 乙', '-', '丙'], [3], 'in')?.get(3)).toBe('  丙')
+    expect(
+      indentMarkdownLines(['> - 甲', '>   - 乙', '> -', '>', '> 丙'], [4], 'in')?.get(4)
+    ).toBe('>   丙')
+  })
 })
 
 describe('空行分组边界:1 个透明,连续 2 个结束上下文', () => {
@@ -220,12 +231,12 @@ describe('空行分组边界:1 个透明,连续 2 个结束上下文', () => {
   })
 
   it('缩进换标记:跨 1 个空行仍按上级,跨 2 个空行按无上级', () => {
-    expect(indentMarkdownLines(['- 甲', '', '  - 乙'], [2], 'in')?.get(2)).toBe('    + 乙')
+    expect(indentMarkdownLines(['- 甲', '', '  - 乙'], [2], 'in')?.get(2)).toBe('    * 乙')
     expect(indentMarkdownLines(['- 甲', '', '', '  - 乙'], [3], 'in')?.get(3)).toBe('    - 乙')
   })
 
   it('反向缩进时按最近父项换标记', () => {
-    expect(indentMarkdownLines(['- 父', '    - 子A', '  - 子B'], [2], 'in')?.get(2)).toBe('    + 子B')
+    expect(indentMarkdownLines(['- 父', '    - 子A', '  - 子B'], [2], 'in')?.get(2)).toBe('    * 子B')
   })
 })
 
@@ -237,16 +248,16 @@ describe('indentMarkdownLines:标记跟随上一级', () => {
     options: IndentOptions = {}
   ): Map<number, string> | null => indentMarkdownLines(lines, targets, dir, 2, options)
 
-  it('上级 - → 本级 +', () => {
-    expect(plan(['- 甲', '  - 乙'], [1])?.get(1)).toBe('    + 乙')
+  it('上级 - → 本级 *', () => {
+    expect(plan(['- 甲', '  - 乙'], [1])?.get(1)).toBe('    * 乙')
   })
 
-  it('上级 + → 本级 *', () => {
-    expect(plan(['+ 甲', '+ 乙'], [1])?.get(1)).toBe('  * 乙')
+  it('上级 * → 本级 +', () => {
+    expect(plan(['* 甲', '* 乙'], [1])?.get(1)).toBe('  + 乙')
   })
 
-  it('上级 * → 本级 -', () => {
-    expect(plan(['* 甲', '* 乙'], [1])?.get(1)).toBe('  - 乙')
+  it('上级 + → 本级 -', () => {
+    expect(plan(['+ 甲', '+ 乙'], [1])?.get(1)).toBe('  - 乙')
   })
 
   it('没有上级时落回基础标记 -', () => {
@@ -260,26 +271,35 @@ describe('indentMarkdownLines:标记跟随上一级', () => {
 
   it('多选时逐行按各自的上一级算', () => {
     const out = plan(['* 甲', '* 乙', '* 丙'], [1, 2])
-    expect(out?.get(1)).toBe('  - 乙')
-    expect(out?.get(2)).toBe('  - 丙')
+    expect(out?.get(1)).toBe('  + 乙')
+    expect(out?.get(2)).toBe('  + 丙')
   })
 
   it('乱序传入也按行号升序处理,父项先更新', () => {
     const out = plan(['- 甲', '  - 乙'], [1, 0])
     expect(out?.get(0)).toBe('  - 甲')
-    expect(out?.get(1)).toBe('    + 乙')
+    expect(out?.get(1)).toBe('    * 乙')
+  })
+
+  it('多行一起反缩进按各自原来的上一级退一档,不会整条链散平', () => {
+    // 这是上面「缩进后按有序上级换档」那组的输出,整批退回来应还原到原样。
+    const out = plan(['  1. 甲', '     a. 乙', '      i. 丙', '         1. 丁'], [0, 1, 2, 3], 'out')
+    expect(out?.get(0)).toBe('1. 甲')
+    expect(out?.get(1)).toBe('  a. 乙')
+    expect(out?.get(2)).toBe('    i. 丙')
+    expect(out?.get(3)).toBe('      1. 丁')
   })
 
   it('反缩进按新的上一级重算', () => {
-    expect(plan(['- 甲', '  * 乙', '    + 丙'], [2], 'out')?.get(2)).toBe('  + 丙')
+    expect(plan(['- 甲', '  * 乙', '    + 丙'], [2], 'out')?.get(2)).toBe('  * 丙')
   })
 
   it('有序上级的无序孩子用 -;任务自身不改标记,但可作为上级', () => {
     expect(plan(['1. 甲', '  - 乙'], [1])?.get(1)).toBe('    - 乙')
     expect(plan(['- [ ] 甲'], [0])?.get(0)).toBe('  - [ ] 甲')
     expect(plan(['* [x] 甲'], [0])?.get(0)).toBe('  * [x] 甲')
-    expect(plan(['- [ ] 甲', '  - 乙'], [1])?.get(1)).toBe('    + 乙')
-    expect(plan(['* [x] 甲', '  - 乙'], [1])?.get(1)).toBe('    - 乙')
+    expect(plan(['- [ ] 甲', '  - 乙'], [1])?.get(1)).toBe('    * 乙')
+    expect(plan(['* [x] 甲', '  - 乙'], [1])?.get(1)).toBe('    + 乙')
   })
 
   it('有序项缩进后按有序上级的个数换档:1. → a. → i. → 1.', () => {
@@ -287,15 +307,15 @@ describe('indentMarkdownLines:标记跟随上一级', () => {
     const out = plan(lines, [0, 1, 2, 3])
     // 顶格没有有序上级,档位不变,序号也不动
     expect(out?.get(0)).toBe('  1. 甲')
-    expect(out?.get(1)).toBe('    a. 乙')
+    expect(out?.get(1)).toBe('     a. 乙')
     expect(out?.get(2)).toBe('      i. 丙')
-    expect(out?.get(3)).toBe('        1. 丁')
+    expect(out?.get(3)).toBe('         1. 丁')
   })
 
   it('同一批里第二个有序项接着前一个编号', () => {
     const out = plan(['1. 甲', '1. 乙', '1. 丙'], [1, 2])
-    expect(out?.get(1)).toBe('  a. 乙')
-    expect(out?.get(2)).toBe('  b. 丙')
+    expect(out?.get(1)).toBe('   a. 乙')
+    expect(out?.get(2)).toBe('   b. 丙')
   })
 
   it('反缩进回到父列表时接上下一个十进制编号', () => {
@@ -307,7 +327,7 @@ describe('indentMarkdownLines:标记跟随上一级', () => {
   })
 
   it('分隔符跟着这一行:1) 缩进成 a)', () => {
-    expect(plan(['1) 甲', '1) 乙'], [1])?.get(1)).toBe('  a) 乙')
+    expect(plan(['1) 甲', '1) 乙'], [1])?.get(1)).toBe('   a) 乙')
   })
 
   it('有序任务只缩进,不写成 a. [ ]', () => {
@@ -315,7 +335,7 @@ describe('indentMarkdownLines:标记跟随上一级', () => {
   })
 
   it('续行要落在上级的内容列之内', () => {
-    expect(plan(['- 甲', '  续行', '  - 乙'], [2])?.get(2)).toBe('    + 乙')
+    expect(plan(['- 甲', '  续行', '  - 乙'], [2])?.get(2)).toBe('    * 乙')
     expect(plan(['- 甲', ' 段', '  - 乙'], [2])?.get(2)).toBe('    - 乙')
   })
 
@@ -334,7 +354,7 @@ describe('indentMarkdownLines:标记跟随上一级', () => {
   })
 
   it('引用内按引用后的上级算;跨引用上下文不算上级', () => {
-    expect(plan(['> - 甲', '>   - 乙'], [1])?.get(1)).toBe('>     + 乙')
+    expect(plan(['> - 甲', '>   - 乙'], [1])?.get(1)).toBe('>     * 乙')
     expect(plan(['> - 甲', '  - 乙'], [1])?.get(1)).toBe('    - 乙')
   })
 

@@ -59,8 +59,8 @@ This one is right-aligned
 > | 8080 | node |
 
 (A table **inside a quote or callout behaves exactly like one in the body** — resizing columns and
-rows, double-clicking a cell, adding rows and columns all work. The fence and every re-laid-out line
-carry the `> ` prefix, so nothing escapes the quote. Diagrams, images and embeds are the same.)
+rows, double-clicking a cell, adding rows and columns all work. The style comment and every
+re-laid-out line carry the `> ` prefix, so nothing escapes the quote. Diagrams, images and embeds are the same.)
 
 All six heading levels work. This note only uses `#` and `##`; the four lines below are
 what `###` down to `######` look like:
@@ -166,28 +166,39 @@ dragging out rows and columns.
 follows. Under the table there are **add row / add column**, and each row and column has a delete
 button on its right.
 
-The default border style lives under **Settings › Notes › Table style**; a single table can override it:
+The default border style lives under **Settings › Notes › Table style**; a single table overrides it
+with one line of HTML comment right above the table (other editors hide the comment and still show a
+normal table):
 
-```table border=none
+<!-- table: border=none -->
 | Borderless | Still readable via alignment |
 |---|---|
 | A | B |
-```
 
-```table border=thick color=#8b5cf6
+<!-- table: border=thick color=#8b5cf6 -->
 | Thick | Purple |
 |---|---|
 | A | B |
-```
 
-Width goes in the fence too (without it the table fills the column). **Dragging the table's
+Width goes in the comment too (without it the table fills the column). **Dragging the table's
 bottom-right corner changes it as well**, and writes the number back here on release:
 
-```table width=320
+<!-- table: width=320 -->
 | Fixed at 320 | Second column |
 |---|---|
 | A | B |
-```
+
+When there are many options, write them one per line with `-->` closing on its own line — it is
+still a standard HTML comment, so other editors hide it just the same:
+
+<!-- table:
+  border=thin
+  color=#0f766e
+  width=420
+-->
+| Multi-line comment | One option per line |
+|---|---|
+| A | B |
 
 **A cell can hold block content too** — one line of source, with `<br>` as the line separator
 (write a literal pipe as `\|`, otherwise it splits the column):
@@ -211,14 +222,14 @@ following the cell would be a circular dependency (table width needs the cell wi
 table width).
 
 ⚠ **That inner table cannot be resized on its own** — there is nowhere to store the numbers: a cell
-is a single line of source, and column widths can only live in a ````table fence, which means
-inserting lines.
+is a single line of source, and column widths can only live in the style comment above the table,
+which means inserting a line.
 
 So no handles ever appear on it, and the outer table's column lines are **broken around it** (a line
 crossing it would look like the inner table's, while dragging it would resize the outer one). To
 change it, resize the **outer** table's columns and it follows.
 
-**Column widths and row heights** go in the fence as well: `cols=200,100,auto` (`auto` = size to
+**Column widths and row heights** go in the style comment as well: `cols=200,100,auto` (`auto` = size to
 content) and `rows=80,40` (**minimum** heights, row 1 is the header). Omit them and nothing changes.
 
 In the preview you can also **drag a column or row boundary**; the number is written back on release,
@@ -238,10 +249,9 @@ header** (no background, no bold, no nowrap). This is what "image left, text rig
 requires a separator row, so the content can only live in the first row, and that row renders as a
 header by default.
 
-```table layout cols=120,auto rows=120
+<!-- table: layout cols=120,auto rows=120 -->
 | ![](assets/sample.png) | **Port check**<br>See what is holding 8080, then decide.<br>The image scales with this column. |
 |---|---|
-```
 
 `layout` combines with `cols=` / `rows=` / `width=`, and the cells still take lists, code blocks,
 diagrams and nested tables.

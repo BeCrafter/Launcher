@@ -110,9 +110,65 @@ describe('行内:删除线 / 转义 / autolink', () => {
     expect(html('\\`不是代码\\`')).not.toContain('md-code-inline')
   })
 
+  it('任意 ASCII 标点都能转义(CommonMark),写回时 remark 加的 \\: \\= \\@ 不露反斜杠', () => {
+    expect(html('https\\://example.com')).toContain('https://example.com')
+    expect(html('https\\://example.com')).not.toContain('\\')
+    expect(html('\\=x')).toContain('=x')
+    expect(html('user\\@example.com')).toContain('user@example.com')
+    // 行内代码里的反斜杠是字面,照旧保留。
+    expect(html('`a\\:b`')).toContain('a\\:b')
+  })
+
   it('角括号 autolink;裸 URL 仍然不渲染(与基础模式同一约定)', () => {
     expect(html('<https://example.com>')).toContain('md-link')
     expect(html('见 https://example.com 一游')).not.toContain('md-link')
+  })
+
+  it('硬换行:行尾两个空格 / 反斜杠都画成 <br>,软换行不动', () => {
+    // 两个空格结尾 → 换行;空格本身不进正文。
+    expect(html('第一行  \n第二行')).toContain('第一行<br/>第二行')
+    // 反斜杠结尾 → 换行;反斜杠不留在画面上。
+    expect(html('第一行\\\n第二行')).toContain('第一行<br/>第二行')
+    expect(html('第一行\\\n第二行')).not.toContain('\\')
+    // 三个、四个空格同理。
+    expect(html('第一行    \n第二行')).toContain('<br/>')
+    // 只有一个空格是软换行,交给 HTML 折成空格。
+    expect(html('第一行 \n第二行')).not.toContain('<br')
+    // 强调里的硬换行也生效。
+    expect(html('**甲  \n乙**')).toContain('<strong>甲<br/>乙</strong>')
+    // 被转义的反斜杠(`\\`)不是硬换行。
+    expect(html('甲\\\\\n乙')).not.toContain('<br')
+    // 行内代码里的两空格 + 换行是字面内容,不成行。
+    expect(html('`甲  \n乙`')).toContain('md-code-inline')
+    expect(html('`甲  \n乙`')).not.toContain('<br')
+  })
+
+  it('HTML 实体按 CommonMark 解码;转义写法与行内代码里保持字面', () => {
+    expect(html('&copy; &#169; &#xA9;')).toContain('© © ©')
+    expect(html('&nbsp;')).toContain(' ')
+    // 反斜杠转义的是 `&`,后面的 `copy;` 是普通文字,不能拼成实体。
+    expect(html('\\&copy;')).toContain('&amp;copy;')
+    // 行内代码是字面量。
+    expect(html('`&copy;`')).toContain('&amp;copy;')
+    // 不认识的实体原样留着(和 GFM 一样)。
+    expect(html('&notarealentity;')).toContain('&amp;notarealentity;')
+  })
+
+  it('图片 / 链接的 title 不算进地址', () => {
+    const resolved = renderToStaticMarkup(
+      <>
+        {renderMarkdown('![a](b.png "标题")', 't', {
+          extended: true,
+          resolveImage: (url) => `file:///${url}`
+        })}
+      </>
+    )
+    expect(resolved).toContain('src="file:///b.png"')
+    expect(resolved).not.toContain('标题')
+    expect(html('[a](https://x "标题")')).toContain('href="https://x"')
+    expect(html('[a](https://x "标题")')).not.toContain('标题')
+    // 地址本身带空格(粘贴图片的名字)照旧整段当地址,不被当成 title。
+    expect(html('![a](assets/Pasted image 20261009150211.png)')).toContain('md-img-chip')
   })
 })
 
@@ -220,6 +276,16 @@ describe('块级:任务清单', () => {
 })
 
 describe('块级:嵌套列表', () => {
+  it('列表项的续行:缩进的与惰性的都算在本项里,行间是 <br>', () => {
+    expect(html('- 甲\n  续行')).toContain('<li style="list-style-type:disc">甲<br/>续行</li>')
+    // 惰性续行(不缩进)也属于这一项(CommonMark / 实时档同一口径)。
+    const lazy = html('- 甲\n接续')
+    expect(lazy).toContain('甲<br/>接续')
+    expect(lazy).not.toContain('</ul><p')
+    // 空行之后是新块,不在这一层合并。
+    expect(html('- 甲\n\n续行')).toContain('</ul><p class="md-p">续行</p>')
+  })
+
   it('三层嵌套', () => {
     const out = html('- 一\n  - 二\n    - 三')
     expect(out.match(/<ul class="md-list">/g)?.length).toBe(3)
@@ -335,39 +401,39 @@ describe('块级:嵌套列表', () => {
   })
 
   // 标记样式只跟源码符号走,不按深度递进;同一缩进混用符号仍是一个列表。
-  it('无序标记按源码符号逐项渲染:- ● / + ○ / * ▪', () => {
+  it('无序标记按源码符号逐项渲染:- ● / * ○ / + ▪', () => {
     const out = html('- 甲\n+ 乙\n* 丙')
     expect(out.match(/<ul class="md-list">/g)?.length).toBe(1)
     expect(out).toContain('<li style="list-style-type:disc">甲</li>')
-    expect(out).toContain('<li style="list-style-type:circle">乙</li>')
-    expect(out).toContain('<li style="list-style-type:square">丙</li>')
+    expect(out).toContain('<li style="list-style-type:square">乙</li>')
+    expect(out).toContain('<li style="list-style-type:circle">丙</li>')
   })
 
   it('同缩进混用符号 + 空行仍是同一个列表,各显示各的标记', () => {
     const out = html('- 甲\n\n+ 乙')
     expect(out.match(/<ul class="md-list">/g)?.length).toBe(1)
     expect(out).toContain('style="list-style-type:disc">甲')
-    expect(out).toContain('style="list-style-type:circle">乙')
+    expect(out).toContain('style="list-style-type:square">乙')
   })
 
   // 符号矩阵:父项是 - / + / * 时,子项仍各按自己的符号渲染,层级只看缩进。
   for (const parent of ['-', '+', '*'] as const) {
     it(`父项 \`${parent}\` 下的三种符号各自渲染`, () => {
-      const own = { '-': 'disc', '+': 'circle', '*': 'square' } as const
+      const own = { '-': 'disc', '+': 'square', '*': 'circle' } as const
       const out = html(`${parent} 父\n  - 子减\n  + 子加\n  * 子星`)
       expect(out.match(/<ul class="md-list">/g)?.length).toBe(2)
       expect(out).toContain(`style="list-style-type:${own[parent]}">父`)
       expect(out).toContain('style="list-style-type:disc">子减')
-      expect(out).toContain('style="list-style-type:circle">子加')
-      expect(out).toContain('style="list-style-type:square">子星')
+      expect(out).toContain('style="list-style-type:square">子加')
+      expect(out).toContain('style="list-style-type:circle">子星')
     })
   }
 
-  it('列表从 + 或 * 开始时就是空心圆 / 方块,不要求上面先有 -', () => {
+  it('列表从 + 或 * 开始时就是方块 / 空心圆,不要求上面先有 -', () => {
     const out = html('+ 甲\n* 乙')
     expect(out.match(/<ul class="md-list">/g)?.length).toBe(1)
-    expect(out).toContain('style="list-style-type:circle">甲')
-    expect(out).toContain('style="list-style-type:square">乙')
+    expect(out).toContain('style="list-style-type:square">甲')
+    expect(out).toContain('style="list-style-type:circle">乙')
     expect(out).not.toContain('list-style-type:disc')
   })
 
@@ -491,7 +557,7 @@ describe('块级:嵌套列表', () => {
   it('嵌套项同样按自己的符号显示标记', () => {
     const out = html('- 父\n  * 子')
     expect(out).toContain('list-style-type:disc')
-    expect(out).toContain('list-style-type:square')
+    expect(out).toContain('list-style-type:circle')
   })
 
   it('任务项与有序项不写内联 list-style-type', () => {
@@ -532,6 +598,13 @@ describe('块级:标题层级 / 表格对齐 / 语义', () => {
     expect(out).toContain('text-align:left')
     expect(out).toContain('text-align:center')
     expect(out).toContain('text-align:right')
+  })
+
+  it('GFM 表格首尾竖线可省', () => {
+    const out = html('甲 | 乙\n---|---\n1 | 2')
+    expect(out).toContain('md-table')
+    expect(out).toContain('>甲<')
+    expect(out).toContain('>2<')
   })
 })
 
@@ -593,9 +666,39 @@ describe('表格单元格里的块级内容', () => {
 
   it('**cols= 的项数超过列数时,不能凭空多造列**(否则整张表会被撑爆)', () => {
     // 表格列数 = max(colgroup, 单元格数)。多出来的 <col> 会真的多造出列来 ——
-    // 源文里 2 列的表渲染成 4 列、宽到 1317px,右边全是空白。踩过:删掉一列后围栏里还留着旧列宽。
-    const out = html('```table cols=100,200,300,400\n| a | b |\n|---|---|\n| 1 | 2 |\n```')
+    // 源文里 2 列的表渲染成 4 列、宽到 1317px,右边全是空白。踩过:删掉一列后注释里还留着旧列宽。
+    const out = html('<!-- table: cols=100,200,300,400 -->\n| a | b |\n|---|---|\n| 1 | 2 |')
     expect(out.match(/<col /g)?.length).toBe(2)
+  })
+
+  it('样式注释本身不渲染成字;表格照常出,并且带上 data-head / data-fill', () => {
+    const out = html('<!-- table: border=none head=#8b5cf6 fill=#f5f3ff -->\n| a | b |\n|---|---|\n| 1 | 2 |')
+    expect(out).not.toContain('table: border=none')
+    expect(out).toContain('md-table-scope')
+    expect(out).toContain('data-head')
+    expect(out).toContain('data-fill')
+  })
+
+  it('多行样式注释同样生效,并且整段不露字', () => {
+    const out = html(
+      '<!-- table:\n  border=none\n  width=400\n  cols=100,200\n-->\n| a | b |\n|---|---|\n| 1 | 2 |'
+    )
+    expect(out).toContain('md-table-scope')
+    expect(out).not.toContain('table:')
+    expect(out).not.toContain('width=400')
+    expect(out.match(/<col /g)?.length).toBe(2)
+  })
+
+  it('多行注释和表头之间隔了空行 → 样式照样生效(实时档写回会补这个空行)', () => {
+    const out = html('<!-- table:\n  border=none\n-->\n\n| a | b |\n|---|---|\n| 1 | 2 |')
+    expect(out).toContain('md-table-scope')
+    expect(out).not.toContain('table:')
+  })
+
+  it('普通 HTML 注释按注释处理,不渲染成字', () => {
+    const out = html('前文\n\n<!-- 这是注释 -->\n\n| a | b |\n|---|---|\n| 1 | 2 |')
+    expect(out).not.toContain('这是注释')
+    expect(out).toContain('md-table-block')
   })
 
   it('普通位置的图仍然可编辑', () => {
@@ -745,6 +848,17 @@ describe('图片与链接:地址里带空格', () => {
 })
 
 describe('代码块:高亮与语言角标', () => {
+  it('四个空格开头是缩进代码块;段落里缩进的续行不算', () => {
+    const out = html('    缩进代码\n    第二行')
+    expect(out).toContain('<pre class="md-code"><code>缩进代码\n第二行</code></pre>')
+    // 缩进代码不能打断段落:跟在段落后面的缩进行仍是段落文字。
+    const para = html('段落\n    续行')
+    expect(para).toContain('段落\n    续行')
+    expect(para).not.toContain('md-code')
+    // 空行隔开的两个缩进行属于同一个代码块(空行保留在正文里)。
+    expect(html('    甲\n\n    乙')).toContain('甲\n\n乙')
+  })
+
   it('不传 highlight 时退化成纯文本(帮助页/AI 消息的默认行为)', () => {
     const out = html('```js\nconst a = 1\n```')
     expect(out).toContain('md-code')
@@ -880,6 +994,14 @@ describe('行锚点(编辑区 ↔ 预览区联动滚动)', () => {
     )
     expect(withFlag).toBe('<div class="md-h md-h1">标题</div>')
   })
+
+  // 实时档只把正文拆成一段一段重排；行号与回写位置仍要按整篇算，
+  // 否则表格 / 图表 / 媒体拖完会写回上面几行去。
+  it('baseLine 把行号挪到整篇的坐标上', () => {
+    const out = html('# 标题\n\n正文', { extended: true, lineAnchors: true, baseLine: 5 })
+    expect(out).toContain('data-line="5"') // 标题
+    expect(out).toContain('data-line="7"') // 正文
+  })
 })
 
 // ════════════ 提示块(GitHub / Obsidian callout)════════════
@@ -928,6 +1050,13 @@ describe('提示块渲染', () => {
     const out = html('> [!TIP] 我自己的标题\n> 正文')
     expect(out).toContain('我自己的标题')
     expect(out).not.toContain('>Tip<')
+  })
+
+  it('自定义标题里的行内记号也按 Markdown 渲染', () => {
+    const out = html('> [!TIP] 标题 ==高亮== **粗**\n> 正文')
+    expect(out).toContain('md-callout-hd')
+    expect(out).toContain('<mark class="md-hl">高亮</mark>')
+    expect(out).toContain('<strong>粗</strong>')
   })
 
   it('calloutLabel 决定默认标题(笔记页传 i18n 的「警告」)', () => {
@@ -1068,6 +1197,17 @@ describe('引用块:正文按块渲染', () => {
     const out = html('> **粗**的与 `code`')
     expect(out).toContain('<strong>粗</strong>')
     expect(out).toContain('md-code-inline')
+  })
+
+  it('惰性续行:不带 > 的段落行算在引用里,块的开头不算', () => {
+    const lazy = html('> 引用\n接续')
+    expect(lazy.match(/class="md-quote"/g)?.length).toBe(1)
+    expect(lazy).toContain('引用\n接续')
+    expect(lazy).not.toContain('</blockquote><p')
+    // 分隔线不能惰性续进去。
+    expect(html('> 引用\n---')).toContain('md-hr')
+    // 列表项后面不带 > 的普通行仍留在引用外(与实时档的列表续行规则不同,见缺口文档)。
+    expect(html('> - 甲\n接续')).toContain('</blockquote><p class="md-p">接续</p>')
   })
 
   it('基础模式(帮助页 / AI 消息)同样按块渲染 —— 同一处毛病,两条路都修', () => {

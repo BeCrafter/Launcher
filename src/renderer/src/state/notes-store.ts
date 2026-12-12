@@ -17,6 +17,7 @@ import {
   type NoteRef
 } from '@shared/notes'
 import { slugifyNoteTitle } from '@shared/note-slug'
+import { repairSourceSentinels } from '@shared/source-sentinel'
 import { normalizeTag } from '../lib/note-tags'
 import { dataSource } from '../data'
 import { getCurrentLang, makeT } from '../i18n'
@@ -137,7 +138,11 @@ function readExpanded(): Set<string> {
   }
 }
 
-export type NotesViewMode = 'split' | 'edit' | 'preview'
+/**
+ * 实时是主界面。源码是第二种视图,分栏只是源码上的对照开关(左源码、右只读排版)。
+ * 只读排版不再单独成一档。
+ */
+export type NotesViewMode = 'live' | 'edit' | 'split'
 
 /** 编辑缓冲:与 Note 的区别是它没有 body 之外的派生字段,且 revision 会被保存回写 */
 export interface NoteDraft {
@@ -221,6 +226,16 @@ function lsSet(key: string, value: string): void {
 function readLs<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
   const v = lsGet(key)
   return allowed.includes(v as T) ? (v as T) : fallback
+}
+
+/**
+ * 上次打开的视图。旧版把「只预览」也写进同一个键,那个值现在回到实时:
+ * 只读排版只出现在源码分栏的右栏,不再单独占一个按钮。
+ */
+function readViewMode(): NotesViewMode {
+  const stored = lsGet(VIEW_MODE_LS_KEY)
+  if (stored === 'edit' || stored === 'split' || stored === 'live') return stored
+  return 'live'
 }
 
 interface NotesState {
@@ -361,7 +376,10 @@ function draftOf(note: Note, unclosed = false): NoteDraft {
   return {
     id: note.id,
     title: note.title,
-    body: note.body,
+    // 旧版本 bug 可能把实时档占位写进磁盘（`m0` + U+E000 方块）。
+    // 所有打开笔记都经过这里：先自愈，预览 / 源码档也不会再显示坏字符，
+    // 用户下次保存时修复结果随之落盘。
+    body: repairSourceSentinels(note.body),
     tags: note.tags,
     refs: note.refs,
     pinned: note.pinned,
@@ -491,7 +509,7 @@ export const useNotesStore = create<NotesState>((set, get) => {
     conflict: null,
     moving: false,
     moveLand: null,
-    viewMode: readLs(VIEW_MODE_LS_KEY, ['split', 'edit', 'preview'] as const, 'split'),
+    viewMode: readViewMode(),
     splitRatio: 0.5,
     scrollSync: lsGet(SCROLL_SYNC_LS_KEY) !== '0',
 

@@ -2,6 +2,8 @@
 //
 // 为什么必须挂到根级:rail 与编辑区都是 overflow:auto,浮层挂在里面会被裁掉。
 // 同 AgentCardMenu 的注释里记着的那条理由。
+//
+// readonly:笔记锁住或 refs 段认不出时仍可以打开已关联名单,但不能添加、移除或更新链接。
 
 import { create } from 'zustand'
 
@@ -9,7 +11,8 @@ interface NoteRefPickerState {
   open: boolean
   x: number
   y: number
-  openAt(x: number, y: number): void
+  readonly: boolean
+  openAt(x: number, y: number, opts?: { readonly?: boolean }): void
   close(): void
 }
 
@@ -17,10 +20,11 @@ export const useNoteRefPickerStore = create<NoteRefPickerState>((set) => ({
   open: false,
   x: 0,
   y: 0,
-  openAt(x, y) {
-    set({ open: true, x, y })
+  readonly: false,
+  openAt(x, y, opts) {
+    set({ open: true, x, y, readonly: opts?.readonly === true })
   },
   close() {
-    set({ open: false })
+    set({ open: false, readonly: false })
   }
 }))

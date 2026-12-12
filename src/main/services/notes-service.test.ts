@@ -2073,3 +2073,36 @@ describe('白板引用跟随改名 / 移动', () => {
     expect(saved.elements[1].customData).toEqual({ launcher: { kind: 'note', id: '文档' } })
   })
 })
+
+describe('实时档占位的历史损坏自愈', () => {
+  it('读到旧版写坏的标题时返回干净正文，摘要里也没有占位', async () => {
+    const svc = makeService()
+    const mark = String.fromCharCode(0xe000)
+    const note = await svc.create({ title: '自愈', body: '占位' })
+    const file = join(svc.dir(), `${note.id}.md`)
+    const text = readFileSync(file, 'utf8')
+    writeFileSync(file, text.replace('占位', `> [!TIP] 标题、m0${mark}代码块${mark}`), 'utf8')
+
+    const got = await svc.read(note.id)
+    expect(got?.body).toBe('> [!TIP] 标题、==代码块==')
+    expect(got?.excerpt ?? '').not.toContain(mark)
+    expect(got?.excerpt ?? '').not.toContain('m0')
+  })
+
+  it('保存时先修复占位再落盘', async () => {
+    const svc = makeService()
+    const mark = String.fromCharCode(0xe000)
+    const note = await svc.create({ title: '保存自愈', body: '甲' })
+
+    const saved = await svc.save({
+      id: note.id,
+      body: `乙 m0${mark}丙${mark}`,
+      expectedRevision: note.revision
+    })
+    expect(saved.ok).toBe(true)
+    if (!saved.ok || !('note' in saved)) return
+    expect(saved.note.body).toBe('乙 ==丙==')
+    expect(read(svc.dir(), `${note.id}.md`)).toContain('乙 ==丙==')
+    expect(read(svc.dir(), `${note.id}.md`)).not.toContain(mark)
+  })
+})

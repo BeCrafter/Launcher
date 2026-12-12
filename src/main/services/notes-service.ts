@@ -78,6 +78,7 @@ import {
 } from '../../shared/notes'
 import { decodeTextBytes, encodeTextBytes, normalizeEol } from '../../shared/text-file'
 import { extractNoteLinks } from '../../shared/wikilinks'
+import { repairSourceSentinels } from '../../shared/source-sentinel'
 import { resolveContainedFile } from '../domains/note-file'
 import { importPathsIntoNotes, resolveNoteFile as resolveFileInNotes } from './note-import'
 import {
@@ -452,7 +453,9 @@ export function createNotesService(opts: {
   function parse(id: string, text: string, mtimeMs: number, size: number, birthMs: number): Parsed {
     const split = splitFrontmatter(text)
     const { fields, issues, refsUnparsed } = readFrontmatter(split)
-    const body = bodyText(split)
+    // 旧版本可能把实时档占位写进了磁盘：读出来时统一自愈，摘要 / 搜索 / AI / 编辑器
+    // 都拿到干净正文。下次保存时修复结果落盘。
+    const body = repairSourceSentinels(bodyText(split))
     // 出站链接顺手抽出来,供渲染层反查「链接到这篇」。只存限量快照,没有链接就不写字段。
     const links = extractNoteLinks(body)
     return {
@@ -736,7 +739,7 @@ export function createNotesService(opts: {
       }
       const composed = composeNoteMarkdown({
         raw: text,
-        body: input.body,
+        body: repairSourceSentinels(input.body),
         meta: input.meta ?? {},
         createdIso: localIso(birthOf(st, st.mtimeMs)),
         nowIso: localIso(now()),
@@ -816,7 +819,7 @@ export function createNotesService(opts: {
       if (input.stickyTheme !== undefined && input.stickyTheme !== '') fields.stickyTheme = input.stickyTheme
       if (input.stickyShade !== undefined && input.stickyShade !== '') fields.stickyShade = input.stickyShade
 
-      const body = input.body ?? ''
+      const body = repairSourceSentinels(input.body ?? '')
       const text = assembleFile({
         bom: false,
         eol: '\n',
@@ -848,14 +851,16 @@ export function createNotesService(opts: {
       if (input.force !== true && input.expectedRevision !== revision) {
         return { ok: false, kind: 'conflict', latest: toNote(parsedFromDisk(id, file, text)) }
       }
-      if (Buffer.byteLength(input.body, 'utf8') > MAX_NOTE_BYTES) {
+      // 占位是编辑器内部的东西，任何写入路径都不许把它带到磁盘上。
+      const body = repairSourceSentinels(input.body)
+      if (Buffer.byteLength(body, 'utf8') > MAX_NOTE_BYTES) {
         return { ok: false, kind: 'too-large', message: '正文超过 1 MiB 上限,未写入' }
       }
 
       const st = statSync(file)
       const composed = composeNoteMarkdown({
         raw: text,
-        body: input.body,
+        body,
         meta: input.meta ?? {},
         createdIso: localIso(birthOf(st, st.mtimeMs)),
         nowIso: localIso(now()),
@@ -923,7 +928,7 @@ export function createNotesService(opts: {
         bom: split.bom,
         eol: split.eol,
         frontmatterLines: patchFrontmatter(split, patch),
-        body: bodyText(split)
+        body: repairSourceSentinels(bodyText(split))
       })
 
       if (nextId === id) {
@@ -1093,7 +1098,7 @@ export function createNotesService(opts: {
             bom: split.bom,
             eol: split.eol,
             frontmatterLines: patchFrontmatter(split, { title: baseNameOf(next) }),
-            body: bodyText(split)
+            body: repairSourceSentinels(bodyText(split))
           })
           const tmp = `${file}.tmp`
           writeFileSync(tmp, out, 'utf8')

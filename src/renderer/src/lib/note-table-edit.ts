@@ -6,7 +6,15 @@
 // 为什么重排整块而不是只改那一行:表格的价值一半在列对齐,只改一行会让它错位;
 // 而且列增删本来就必须动所有行。重排只动空白,不动任何单元格内容。
 
-import { clampTableWidth, parseTableOptions, type TableOptions } from '@shared/note-table-style'
+import {
+  clampTableWidth,
+  formatTableStyleCommentLines,
+  isHtmlCommentClose,
+  isTableStyleCommentOpen,
+  parseTableOptions,
+  tableStyleCommentBlockPayload,
+  type TableOptions
+} from '@shared/note-table-style'
 import { linePrefix } from './note-media-size'
 
 export type TableAlign = 'left' | 'center' | 'right' | null
@@ -28,14 +36,20 @@ export interface TableBlock {
   rows: string[][]
 }
 
-/** 一行是不是表格行:`| a | b |` */
+/**
+ * 一行是不是表格行。GFM 允许省略首尾竖线（`甲 | 乙` 与 `| 甲 | 乙 |` 等价），
+ * 只要求行里有一个没转义的竖线作分隔符。`\|` 是格子里的字面竖线，不算。
+ */
 export function isTableRow(line: string): boolean {
-  return /^\s*\|.*\|\s*$/.test(line)
+  return /(^|[^\\])\|/.test(line)
 }
 
-/** 一行是不是分隔行:`|---|:--:|` */
+/**
+ * 一行是不是分隔行：`|---|:--:|`，首尾竖线同样可省（`--- | ---`）。
+ * 不能只写破折号 —— 那是 Setext 标题的下划线。
+ */
 export function isTableSep(line: string): boolean {
-  return /^\s*\|[\s:|-]+\|\s*$/.test(line) && line.includes('-')
+  return /^[\s:|-]+$/.test(line.trim()) && line.includes('-') && line.includes('|')
 }
 
 /**
@@ -172,55 +186,143 @@ const clone = (t: TableBlock): TableBlock => ({
   rows: t.rows.map((r) => [...r])
 })
 
-/** 块菜单需要的表格元信息 —— 从**块起始行**读,不管它现在是普通表还是围栏表 */
+/** 块菜单需要的表格元信息 —— 从**表头行或它上面的样式注释行**读 */
 export interface TableMeta {
   /**
-   * 菜单写回时用的锚点:普通表 = 表头行,围栏表 = 围栏开启行。
-   * 引用/提示块里的表格要用它而不是外层块的行号 —— 一个引用块里可能住着好几张表。
+   * 菜单写回时用的锚点。首次给普通表加样式会在表头上方插一行注释,表格整体下移;
+   * 同一个锚点前后都能读到这张表,菜单连续调多个选项时不会因为行号漂移而写错地方。
    */
   anchor: number
   /** 表头那一行(0 起) */
   line: number
   /** 最后一行表格行(含) */
   to: number
-  /** 是否已有 ````table 围栏 */
-  fenced: boolean
+  /** 表头上方是否有样式声明注释 */
+  styled: boolean
   options: TableOptions
   aligns: TableAlign[]
   cols: number
   rows: number
 }
 
+/** 表头上方的一段样式注释（可能是一行，也可能是 `<!-- table:` … `-->` 多行） */
+export interface TableStyleCommentBlock {
+  /** 注释第一行（含） */
+  from: number
+  /** 注释最后一行 —— 也就是 `-->` 那行（含） */
+  to: number
+  payload: string
+  /** 用户原本就写成多行（写回时保持多行，不压回一行） */
+  multiline: boolean
+}
+
+/**
+ * 表格上方允许隔空行：实时档写回时 remark 会在段落与表格这两个块之间补一个空行，
+ * 注释因此被推得离表头一行远。语义没变（仍是 HTML 注释 + 表格），继续认。
+ */
+export function isBlankGapLine(line: string | undefined, prefix: string): boolean {
+  if (line === undefined) return false
+  const own = linePrefix(line)
+  const sameDepth = (line.match(/>/g) ?? []).length === (prefix.match(/>/g) ?? []).length
+  return sameDepth && line.slice(own.length).trim() === ''
+}
+
+/**
+ * 表头上方紧贴的一段样式注释（必须与前缀相同；中间可以隔空行）。
+ *
+ * 返回注释的行区间与选项；没有注释返回 null。空注释(`<!-- table: -->`)
+ * 也算「有」—— 它和没写一样不覆盖任何项，但写回时还要接着改这一段。
+ *
+ * 多行注释只认「`<!-- table:` 开头、`-->` 收尾、中间没有空行」——
+ * 中间有空行时宁可当作普通 HTML 注释，不去猜它的范围。
+ */
+export function tableStyleCommentAbove(
+  lines: string[],
+  headerLine: number,
+  prefix: string
+): TableStyleCommentBlock | null {
+  let to = headerLine - 1
+  while (to >= 0 && isBlankGapLine(lines[to], prefix)) to -= 1
+  if (to < 0) return null
+  const endRaw = lines[to]
+  if (endRaw === undefined || !endRaw.startsWith(prefix)) return null
+  if (!isHtmlCommentClose(endRaw.slice(prefix.length))) return null
+
+  let from = to
+  for (; from >= 0; from -= 1) {
+    const raw = lines[from]
+    if (raw === undefined || !raw.startsWith(prefix)) return null
+    const bare = raw.slice(prefix.length)
+    if (bare.trim() === '') return null
+    if (isTableStyleCommentOpen(bare)) break
+    // 往上撞到另一个 HTML 注释的开头 —— 不是同一段
+    if (/^\s*<!--/.test(bare)) return null
+  }
+  if (from < 0) return null
+
+  const blockLines = lines.slice(from, to + 1).map((raw) => raw.slice(prefix.length))
+  const payload = tableStyleCommentBlockPayload(blockLines, 0, blockLines.length - 1)
+  if (payload === null) return null
+  return { from, to, payload, multiline: to > from }
+}
+
+/**
+ * 某一行落在哪一段样式注释里（点注释上任意一行都能反查到表）。
+ *
+ * 注释内容行可能有自己的缩进 / 引用前缀，所以**先向上找到开头那一行**，
+ * 再用开头行的前缀切后面的行 —— 不能拿内容行自己的 `linePrefix` 当容器前缀。
+ */
+function styleCommentAround(lines: string[], line: number): TableStyleCommentBlock | null {
+  let from = line
+  for (; from >= 0; from -= 1) {
+    const raw = lines[from]
+    if (raw === undefined || raw.trim() === '') return null
+    const prefix = linePrefix(raw)
+    const rest = raw.slice(prefix.length).trim()
+    if (isTableStyleCommentOpen(rest)) break
+    if (rest.startsWith('<!--')) return null
+  }
+  if (from < 0) return null
+  const prefix = linePrefix(lines[from]!)
+
+  for (let to = from; to < lines.length; to += 1) {
+    const raw = lines[to]
+    if (raw === undefined || !raw.startsWith(prefix)) return null
+    if (to > from && raw.trim() === '') return null
+    if (!isHtmlCommentClose(raw.slice(prefix.length))) continue
+    if (to < line) return null
+    const blockLines = lines.slice(from, to + 1).map((row) => row.slice(prefix.length))
+    const payload = tableStyleCommentBlockPayload(blockLines, 0, blockLines.length - 1)
+    return payload === null ? null : { from, to, payload, multiline: to > from }
+  }
+  return null
+}
+
 /**
  * 读一张表在源码里的样子。
  *
- * `anchor` 是**写回锚点**,可能指向:
- *   · 普通表格的表头行;
- *   · ````table 围栏的开启行。
+ * `anchor` 可以是表头行，也可以是紧贴表头的样式注释（单行或多行的任意一行）——
+ * 菜单连续操作时第一次插注释会让行号整体下移，同一个锚点必须两种都认。
  *
- * 独立表格直接用 `block.from`;引用 / 提示块里的表格用 findTableMetaAtLine 反查。
- *
- * 为什么锚点前后都不变:首次给普通表加样式会就地插两行围栏,表格整体下移;
- * 而围栏正好插在锚点那一行上 —— 同一个锚点前后都能读到这张表,
- * 菜单连续调多个选项时不会因为行号漂移而写错地方。
+ * 独立表格直接用 `block.from`；引用 / 提示块里的表格用 findTableMetaAtLine 反查。
  */
 export function readTableMeta(body: string, anchor: number): TableMeta | null {
   const lines = body.split('\n')
   const raw = lines[anchor]
   if (raw === undefined) return null
-  const prefix = linePrefix(raw)
-  const bare = raw.slice(prefix.length)
-  const fence = /^\s*(`{3,}|~{3,})table\b([\s\S]*)$/i.exec(bare)
-  const fenced = fence !== null
-  const line = fenced ? anchor + 1 : anchor
+  // 锚点落在注释里 → 表头在注释块结束的下一行；落在表头就原样用
+  const block = styleCommentAround(lines, anchor)
+  const line = block !== null ? block.to + 1 : anchor
   const hit = at(body, line)
   if (hit === null) return null
+  // 前缀取**表头那一行**：锚点若在注释内容行上，它自己的缩进不是容器前缀
+  const style = tableStyleCommentAbove(lines, line, linePrefix(lines[line] ?? ''))
   return {
-    anchor,
+    anchor: line,
     line,
     to: hit.t.to,
-    fenced,
-    options: fenced ? parseTableOptions(fence[2] ?? '') : parseTableOptions(''),
+    styled: style !== null,
+    options: parseTableOptions(style?.payload ?? ''),
     aligns: [...hit.t.aligns],
     cols: colCount(hit.t),
     rows: hit.t.rows.length
@@ -230,11 +332,11 @@ export function readTableMeta(body: string, anchor: number): TableMeta | null {
 /**
  * 从**正文某一行**反查它属于哪张表。
  *
- * 块级定位(`block.from`)对独立表格够用,但引用 / 提示块里的表格是外层块的一部分 ——
- * 用户点在表行上时,块的起始行并不是表格的起始行。这里按「连续表格行」向上找表头,
- * 再看表头上方一行是不是围栏,得到一个可写回的锚点。
+ * 块级定位(`block.from`)对独立表格够用，但引用 / 提示块里的表格是外层块的一部分 ——
+ * 用户点在表行上时，块的起始行并不是表格的起始行。这里按「连续表格行」向上找表头，
+ * 再看表头上方是不是样式注释，得到一个可写回的锚点。
  *
- * 只有**落在表行、分隔行或收尾围栏**上才算;点在表格下面的空行不应误开表格设置。
+ * 只有**落在表行、分隔行或样式注释**上才算；点在表格下面的空行不应误开表格设置。
  */
 export function findTableMetaAtLine(body: string, line: number): TableMeta | null {
   const lines = body.split('\n')
@@ -248,11 +350,17 @@ export function findTableMetaAtLine(body: string, line: number): TableMeta | nul
 
   const cur = bareOf(line)
   if (cur === null) return null
-  // 点开围栏的开启行:它自己就是锚点
-  if (/^\s*(`{3,}|~{3,})table\b/i.test(cur)) return readTableMeta(body, line)
-
-  const closing = /^\s*(`{3,}|~{3,})\s*$/.test(cur)
-  if (!isTableRow(cur) && !closing) return null
+  // 点在样式注释里(单行或多行的任意一行):表格就在这一段的下方(可能隔空行)
+  const comment = styleCommentAround(lines, line)
+  if (comment !== null) {
+    const container = linePrefix(lines[comment.from] ?? '')
+    let tableLine = comment.to + 1
+    while (tableLine < lines.length && isBlankGapLine(lines[tableLine], container)) tableLine += 1
+    const next = lines[tableLine]
+    if (next === undefined || !next.startsWith(container)) return null
+    return isTableRow(next.slice(container.length)) ? readTableMeta(body, tableLine) : null
+  }
+  if (!isTableRow(cur)) return null
 
   let start = line
   while (start > 0) {
@@ -264,17 +372,33 @@ export function findTableMetaAtLine(body: string, line: number): TableMeta | nul
   const sep = bareOf(start + 1)
   if (header === null || !isTableRow(header) || sep === null || !isTableSep(sep)) return null
 
-  const above = start > 0 ? bareOf(start - 1) : null
-  const anchor = above !== null && /^\s*(`{3,}|~{3,})table\b/i.test(above) ? start - 1 : start
-  return readTableMeta(body, anchor)
+  return readTableMeta(body, start)
 }
 
-/** 整表列对齐(菜单只给「整表」一档;按列的编辑留给预览里的表格工具) */
+/** 整表列对齐(菜单只给「整表」一档;按列的编辑见下面的 setTableColumnAlignInBody) */
 export function setTableAlignInBody(body: string, line: number, align: TableAlign): string | null {
   const hit = at(body, line)
   if (hit === null) return null
   const t = clone(hit.t)
   t.aligns = t.aligns.map(() => align)
+  return splice({ ...hit, t })
+}
+
+/**
+ * 只改一列的对齐。GFM 的对齐本来就写在分隔行里(`:---` / `:---:` / `---:`),
+ * 所以按列改就是把那一格换掉、整块重排 —— 和整表对齐同一个口径。
+ */
+export function setTableColumnAlignInBody(
+  body: string,
+  line: number,
+  col: number,
+  align: TableAlign
+): string | null {
+  const hit = at(body, line)
+  if (hit === null) return null
+  if (col < 0 || col >= colCount(hit.t)) return null
+  const t = clone(hit.t)
+  t.aligns[col] = align
   return splice({ ...hit, t })
 }
 
@@ -301,6 +425,55 @@ export function setTableCell(
     r[col] = value
   }
   return splice({ ...hit, t })
+}
+
+const CELL_BR_RE = /<br\s*\/?>/gi
+
+/**
+ * 删掉表格格子里由 `<br>` 分隔的一段（或连续几段）。
+ *
+ * 表格格子里的模块不是 ProseMirror 节点，删除只能回写正文；但直接剪原行会把
+ * `|` 列结构写坏。这里走和双击改格子同一条路：先解析成表格模型，改这一格的值，
+ * 再整块重排写回 —— 行列数、`\|` 转义、引用前缀都由现有逻辑保证。
+ *
+ * `segFrom / segTo` 是格子值按 `<br>` 切开的段号（含首尾）。
+ * 删除时顺带吃掉相邻的一个分隔符，避免留下 `a<br><br>b`。
+ */
+export function deleteTableCellRange(
+  body: string,
+  tableLine: number,
+  row: number,
+  col: number,
+  segFrom: number,
+  segTo: number
+): string | null {
+  const hit = at(body, tableLine)
+  if (hit === null) return null
+  const t = clone(hit.t)
+  const cols = colCount(t)
+  if (col < 0 || col >= cols || segFrom < 0 || segTo < segFrom) return null
+  const cells = row === 0 ? t.header : t.rows[row - 1]
+  if (cells === undefined) return null
+  const raw = cells[col] ?? ''
+
+  const seps: { from: number; to: number }[] = []
+  CELL_BR_RE.lastIndex = 0
+  let m: RegExpExecArray | null
+  while ((m = CELL_BR_RE.exec(raw)) !== null) {
+    seps.push({ from: m.index, to: m.index + m[0].length })
+  }
+  const segments = seps.length + 1
+  if (segTo >= segments) return null
+
+  // 段 i 的范围：前一个分隔符结束 → 后一个分隔符开始
+  const segStart = (i: number): number => (i === 0 ? 0 : seps[i - 1]!.to)
+  const segEnd = (i: number): number => (i === seps.length ? raw.length : seps[i]!.from)
+  let from = segStart(segFrom)
+  let to = segEnd(segTo)
+  if (segFrom > 0) from = seps[segFrom - 1]!.from
+  else if (segTo < seps.length) to = seps[segTo]!.to
+  const value = raw.slice(0, from) + raw.slice(to)
+  return setTableCell(body, tableLine, row, col, value)
 }
 
 /** 在第 `row` 行**之后**插一行(0 = 表头之后、正文第一行之前) */
@@ -438,23 +611,26 @@ export function cellFromEditText(text: string): string {
 export { TABLE_WIDTH_MAX, TABLE_WIDTH_MIN, clampTableWidth } from '@shared/note-table-style'
 
 /**
- * 改表格围栏里的一个选项(宽度 / 列宽 / 行高),返回新的正文。
+ * 改表格的样式选项(宽度 / 列宽 / 行高 / 边框…),返回新的正文。
  *
- * 这些尺寸**只能存在 ````table 围栏的选项里**(GFM 表格语法没有属性位),所以:
- *   · 已经包在围栏里 → 改/加那一个键,**其它键原样保留**(改列宽不该把 border=none 抹掉);
- *   · 没包 → **就地包一层**。这会改动用户文件的结构,但那是「拖动改尺寸」的唯一落点 ——
- *     不包的话拖完一刷新就没了,比不做还糟。围栏本身在 Obsidian/GitHub 上只是一段
- *     普通代码块,不破坏可移植性(内容仍然是标准 GFM 表格)。
+ * 这些尺寸**只能存在表格上方的样式注释里**(GFM 表格语法没有属性位),所以:
+ *   · 上面已有注释 → 改/加那一个键,**其它键原样保留**(改列宽不该把 border=none 抹掉);
+ *   · 没有注释 → **在表头上方插一段注释**。这会改动用户文件的结构,但那是「拖动改尺寸」
+ *     的唯一落点 —— 不插的话拖完一刷新就没了,比不做还糟。插入的只是 HTML 注释,
+ *     表格本身仍是标准 GFM。
  *
- * `value` 为 null = 删掉这个键。
+ * 注释短时一行写完;选项多到一行太长(或原来就写成多行)时改成多行形态,
+ * 每项一行,免得源码里拖出一条看不见头的长行。
+ *
+ * `value` 为 null = 删掉这个键;所有键都删掉时整段注释一并移除。
  */
 export function setTableOptionsInBody(
   body: string,
-  table: { line: number; to: number; fenced: boolean },
+  table: { line: number; to: number },
   opts: ReadonlyArray<readonly [string, string | null]>
 ): string | null {
   const lines = body.split('\n')
-  const { line, to, fenced } = table
+  const { line, to } = table
   if (line < 0 || to >= lines.length || to < line) return null
 
   const wanted = opts
@@ -462,42 +638,39 @@ export function setTableOptionsInBody(
     // layout 是唯一一个**裸词**开关,不能写成 layout=true
     .map(([k, v]) => (k.toLowerCase() === 'layout' ? 'layout' : `${k}=${v}`))
   const keys = new Set(opts.map(([k]) => k.toLowerCase()))
-  // 前缀取自**表格那一行**:围栏行与表格行在同一个引用层里,前缀必然相同
+  // 前缀取自**表格那一行**:注释与表格行在同一个引用层里,前缀必然相同
   const prefix = linePrefix(lines[line]!)
 
-  if (fenced) {
-    // 围栏的开启行在表格上一行
-    const open = line - 1
-    if (open < 0) return null
-    const openLine = lines[open]!
-    // 前缀对不上就**不动手** —— 宁可什么都不改,也不要写坏
-    if (!openLine.startsWith(prefix)) return null
-    const bare = openLine.slice(prefix.length)
-    const m = /^\s*(`{3,}|~{3,})table\b\s*/.exec(bare)
-    if (m === null) return null
-    const kept = bare
-      .slice(m[0].length)
+  const style = tableStyleCommentAbove(lines, line, prefix)
+  if (style !== null) {
+    const kept = style.payload
       .split(/\s+/)
       .filter((t) => t !== '' && !keys.has((t.split('=')[0] ?? '').toLowerCase()))
     const all = kept.concat(wanted)
-    lines[open] = prefix + (all.length > 0 ? `${m[1]}table ${all.join(' ')}` : `${m[1]}table`)
+    const count = style.to - style.from + 1
+    if (all.length === 0) {
+      lines.splice(style.from, count)
+    } else {
+      const formatted = formatTableStyleCommentLines(all, { multiline: style.multiline })
+      lines.splice(style.from, count, ...formatted.map((row) => prefix + row))
+    }
     return lines.join('\n')
   }
 
-  if (wanted.length === 0) return null // 没围栏又没值 —— 没什么可改的
-  lines.splice(line, 0, `${prefix}\`\`\`table ${wanted.join(' ')}`)
-  lines.splice(to + 2, 0, `${prefix}\`\`\``)
+  if (wanted.length === 0) return null // 没注释又没值 —— 没什么可改的
+  const formatted = formatTableStyleCommentLines(wanted)
+  lines.splice(line, 0, ...formatted.map((row) => prefix + row))
   return lines.join('\n')
 }
 
 /**
  * 改**一个**选项(最常用的一档)。
- * 多个一起改(列宽 + 整表宽度)必须走 setTableOptionsInBody:没围栏时第一次调用会插入两行,
+ * 多个一起改(列宽 + 整表宽度)必须走 setTableOptionsInBody:没注释时第一次调用会插一行,
  * 行号就变了,第二次再按老行号去改会写错地方。
  */
 export function setTableOptionInBody(
   body: string,
-  table: { line: number; to: number; fenced: boolean },
+  table: { line: number; to: number },
   key: string,
   value: string | null
 ): string | null {
@@ -507,7 +680,7 @@ export function setTableOptionInBody(
 /** 改整表宽度(最常用的一档,单独留个名字) */
 export function setTableWidthInBody(
   body: string,
-  table: { line: number; to: number; fenced: boolean },
+  table: { line: number; to: number },
   width: number | null
 ): string | null {
   return setTableOptionInBody(body, table, 'width', width === null ? null : String(clampTableWidth(width)))

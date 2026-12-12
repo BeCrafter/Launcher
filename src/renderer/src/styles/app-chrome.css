@@ -972,7 +972,7 @@ body.light-theme .skeleton-row {
 .md-table.md-table-fixed .md-cell-body .md-table {
   width: 100%;
 }
-/* 格子里那张表**自己**带了 ````table width=` 围栏时,仍然听它自己的 */
+/* 格子里那张表**自己**带了 `<!-- table: width= -->` 注释时,仍然听它自己的 */
 .md-cell-body .md-table-scope .md-table-wrap .md-table {
   width: var(--md-table-w, auto);
 }

@@ -14,10 +14,16 @@ const HEIGHTS = [240, 380, 520, 720] as const
 
 export function EmbedDialog({
   open,
+  initial = null,
   onClose,
   onInsert
 }: {
   open: boolean
+  /**
+   * 编辑已有嵌入时带进来的地址与高度；null = 新建。
+   * 高度可能是拖角柄拖出来的任意值，不在预设里也要回显。
+   */
+  initial?: { url: string; height: number | null } | null
   onClose: () => void
   onInsert: (spec: { url: string; height: number | null }) => void
 }): React.JSX.Element | null {
@@ -26,18 +32,24 @@ export function EmbedDialog({
   const [height, setHeight] = useState<number | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
 
-  // 每次打开都清空:上次那个地址留着只会让人误插
+  // 每次打开都按初始值重来:新建清空，编辑带回当前地址 / 高度
   useEffect(() => {
     if (!open) return
-    setUrl('')
-    setHeight(null)
+    setUrl(initial?.url ?? '')
+    setHeight(initial?.height ?? null)
     requestAnimationFrame(() => inputRef.current?.focus())
-  }, [open])
+  }, [open, initial?.url, initial?.height])
 
   if (!open) return null
 
+  const editing = initial !== null
   const trimmed = url.trim()
   const remote = /^https?:\/\//i.test(trimmed)
+  // 拖出来的高度不在预设档里:补一个当前值的按钮，否则打开编辑框看不出它定过多高。
+  const heights =
+    height !== null && !(HEIGHTS as readonly number[]).includes(height)
+      ? [...HEIGHTS, height].sort((a, b) => a - b)
+      : [...HEIGHTS]
 
   const submit = (): void => {
     if (trimmed === '') return
@@ -51,7 +63,7 @@ export function EmbedDialog({
         <div className="modal-hdr">
           <span className="modal-title">
             <i className="fa-solid fa-globe" style={{ color: 'var(--accent2)', marginRight: 7 }} />
-            <span>{t('notes.embed.title')}</span>
+            <span>{t(editing ? 'notes.embed.editTitle' : 'notes.embed.title')}</span>
           </span>
           <button className="modal-close" onClick={onClose} aria-label={t('common.close')}>
             <i className="fa-solid fa-xmark" />
@@ -84,7 +96,7 @@ export function EmbedDialog({
             >
               {t('notes.embed.heightAuto')}
             </button>
-            {HEIGHTS.map((h) => (
+            {heights.map((h) => (
               <button
                 key={h}
                 type="button"
@@ -108,7 +120,8 @@ export function EmbedDialog({
             <span>{t('common.cancel')}</span>
           </button>
           <button className="d-btn accent" disabled={trimmed === ''} onClick={submit}>
-            <i className="fa-solid fa-check" /> <span>{t('notes.embed.insert')}</span>
+            <i className="fa-solid fa-check" />{' '}
+            <span>{t(editing ? 'notes.embed.save' : 'notes.embed.insert')}</span>
           </button>
         </div>
       </div>

@@ -2,13 +2,28 @@
 //
 // 挂到根级(App.tsx)—— rail 与编辑区都是 overflow:auto,挂里面会被裁掉。
 // 数据取自各域已加载的 store,不额外发 IPC:用户要挂的必然是刚刚在界面上看到的那一个。
+//
+// 不另列「已关联」。已经挂上的就在这份列表里勾着:勾上即关联,取消即移除。
+// 元数据行不再一条条铺芯片,只留一枚按钮打开这里。
 
 import { useEffect, useMemo, useState } from 'react'
 import type { NoteRef } from '@shared/notes'
 import { Modal } from '../../components/Modal'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { useT } from '../../hooks/useT'
-import { EMPTY_OVERRIDES, refForAgent, refForCron, refForService, refKey, uniqueByRefKey } from '../../lib/note-refs'
+import {
+  EMPTY_OVERRIDES,
+  refForAgent,
+  refForCron,
+  refForService,
+  refKey,
+  refTypeIcon,
+  refTypeLabel,
+  resolveRef,
+  uniqueByRefKey,
+  useRefContext,
+  type RefResolution
+} from '../../lib/note-refs'
 import { serviceIdentityKey } from '@shared/service-identity'
 import { useAgentsStore } from '../../state/agents-store'
 import { useCronStore } from '../../state/cron-store'
@@ -30,11 +45,17 @@ interface Row {
   icon: string
 }
 
+interface LinkMatch {
+  ref: NoteRef
+  changed: Extract<RefResolution, { state: 'changed' }> | null
+}
+
 export function NoteRefPicker(): React.JSX.Element {
   const t = useT()
   const open = useNoteRefPickerStore((s) => s.open)
   const x = useNoteRefPickerStore((s) => s.x)
   const y = useNoteRefPickerStore((s) => s.y)
+  const readonly = useNoteRefPickerStore((s) => s.readonly)
   const close = useNoteRefPickerStore((s) => s.close)
 
   const agents = useAgentsStore((s) => s.agents)
@@ -42,17 +63,15 @@ export function NoteRefPicker(): React.JSX.Element {
   const services = useServicesStore((s) => s.services)
   const overrides = useSettingsStore((s) => s.settings?.serviceOverrides ?? EMPTY_OVERRIDES)
   const addRef = useNotesStore((s) => s.addRef)
+  const removeRef = useNotesStore((s) => s.removeRef)
   // ⚠ 空数组兜底必须是同一个引用:内联 `?? []` 会让选择器每次返回新数组 → 无限重渲染
   const existing = useNotesStore((s) => s.draft?.refs ?? EMPTY_REFS)
+  const ctx = useRefContext()
 
   const [q, setQ] = useState('')
-  const [picked, setPicked] = useState<Set<string>>(new Set())
 
   useEffect(() => {
-    if (open) {
-      setQ('')
-      setPicked(new Set())
-    }
+    if (open) setQ('')
   }, [open])
 
   const groups = useMemo(() => {
@@ -87,24 +106,79 @@ export function NoteRefPicker(): React.JSX.Element {
     ].filter((g) => g.rows.length > 0)
   }, [agents, crons, services, overrides, q, t])
 
-  const already = new Set(existing.map(refKey))
-  const total = groups.reduce((n, g) => n + g.rows.length, 0)
+  const linked = uniqueByRefKey(existing, refKey)
+  const qNorm = q.trim().toLowerCase()
+  const queryHit = (label: string): boolean => qNorm === '' || label.toLowerCase().includes(qNorm)
+
+  function matchFor(row: Row): LinkMatch | null {
+    const id = refKey(row.ref)
+    for (const r of linked) {
+      if (refKey(r) !== id) continue
+      const res = resolveRef(r, ctx)
+      if (res.state === 'stale') return null
+      return { ref: r, changed: res.state === 'changed' ? res : null }
+    }
+    for (const r of linked) {
+      const res = resolveRef(r, ctx)
+      if (res.state !== 'changed') continue
+      const hit =
+        (res.target.kind === 'agent' && row.ref.type === 'agent' && res.target.id === row.ref.key) ||
+        (res.target.kind === 'cron' && row.ref.type === 'cron' && res.target.id === row.ref.key)
+      if (hit) return { ref: r, changed: res }
+    }
+    return null
+  }
+
+  const shown = (['agent', 'cron', 'service'] as const).flatMap((key) => {
+    const live = groups.find((g) => g.key === key)
+    const stale = linked.filter(
+      (r) => r.type === key && resolveRef(r, ctx).state === 'stale' && queryHit(r.label)
+    )
+    const rows = live?.rows ?? []
+    if (rows.length === 0 && stale.length === 0) return []
+    const title =
+      live?.title ??
+      (key === 'agent'
+        ? t('notes.ref.picker.groupAgent')
+        : key === 'cron'
+          ? t('notes.ref.picker.groupCron')
+          : t('notes.ref.picker.groupService'))
+    return [{ key, title, rows, stale }]
+  })
+  const otherStale = linked.filter(
+    (r) => r.type !== 'agent' && r.type !== 'cron' && r.type !== 'service' && resolveRef(r, ctx).state === 'stale' && queryHit(r.label)
+  )
+  const total = shown.reduce((n, g) => n + g.rows.length + g.stale.length, 0) + otherStale.length
 
   const left = Math.min(x, window.innerWidth - PANEL_W - 12)
   const top = Math.min(y, window.innerHeight - PANEL_H - 12)
 
-  function confirm(): void {
-    let added = 0
-    for (const g of groups) {
-      for (const row of g.rows) {
-        const id = refKey(row.ref)
-        if (!picked.has(id) || already.has(id)) continue
-        addRef(row.ref)
-        added++
-      }
+  function toggleRow(row: Row, match: LinkMatch | null, checked: boolean): void {
+    if (readonly) return
+    if (checked) {
+      if (match) return
+      addRef(row.ref)
+      showToast(t('toast.noteRefAdded'), '#4ade80', 'fa-link')
+      return
     }
-    close()
-    if (added > 0) showToast(t('toast.noteRefAdded'), '#4ade80', 'fa-link')
+    if (match) removeRef(match.ref)
+  }
+
+  function updateLink(old: NoteRef, res: Extract<RefResolution, { state: 'changed' }>): void {
+    const next: NoteRef =
+      res.target.kind === 'agent'
+        ? { type: 'agent', key: res.target.id, label: res.label, detail: old.detail }
+        : res.target.kind === 'cron'
+          ? { type: 'cron', key: res.target.id, label: res.label, detail: old.detail }
+          : { type: 'service', key: old.key, label: res.label, detail: old.detail }
+    removeRef(old)
+    addRef(next)
+    showToast(t('toast.noteRefUpdated'), '#4ade80', 'fa-link')
+  }
+
+  function rowTitle(row: Row, match: LinkMatch | null): string {
+    if (match?.changed) return t('notes.ref.changed.title')
+    return `${refTypeLabel(row.ref.type, t)} · ${row.ref.label}`
   }
 
   return (
@@ -120,7 +194,7 @@ export function NoteRefPicker(): React.JSX.Element {
         <div className="note-ref-picker-search">
           <i className="fa-solid fa-magnifying-glass" />
           <input
-            autoFocus
+            autoFocus={!readonly}
             value={q}
             placeholder={t('notes.ref.picker.search')}
             onChange={(e) => setQ(e.target.value)}
@@ -128,41 +202,81 @@ export function NoteRefPicker(): React.JSX.Element {
         </div>
         <div className="note-ref-picker-body">
           {total === 0 && <EmptyState icon="fa-regular fa-face-meh" text={t('notes.ref.picker.empty')} />}
-          {groups.map((g) => (
+          {shown.map((g) => (
             <div key={g.key} className="note-ref-picker-group">
               <div className="note-ref-picker-group-title">{g.title}</div>
-              {g.rows.map((row) => {
-                const id = refKey(row.ref)
-                const isAlready = already.has(id)
-                return (
-                  <label key={id} className={'note-ref-picker-row' + (isAlready ? ' disabled' : '')}>
+              {g.stale.map((r) => (
+                <div key={refKey(r)} className="note-ref-picker-row is-stale">
+                  <label className="note-ref-picker-check" title={t('notes.ref.stale.title')}>
                     <input
                       type="checkbox"
-                      disabled={isAlready}
-                      checked={picked.has(id)}
+                      disabled={readonly}
+                      checked
                       onChange={(e) => {
-                        const next = new Set(picked)
-                        if (e.target.checked) next.add(id)
-                        else next.delete(id)
-                        setPicked(next)
+                        if (!readonly && !e.target.checked) removeRef(r)
                       }}
                     />
-                    <i className={row.icon} />
-                    <span className="note-ref-picker-label">{row.ref.label}</span>
-                    <span className="note-ref-picker-sub">{isAlready ? t('notes.ref.picker.added') : row.sub}</span>
+                    <i className={refTypeIcon(r.type)} />
+                    <span className="note-ref-picker-label">{r.label}</span>
+                    <span className="note-ref-picker-sub">{t('notes.ref.stale')}</span>
                   </label>
+                </div>
+              ))}
+              {g.rows.map((row) => {
+                const match = matchFor(row)
+                const id = refKey(row.ref)
+                return (
+                  <div key={id} className={'note-ref-picker-row' + (match?.changed ? ' is-changed' : '')}>
+                    <label className="note-ref-picker-check" title={rowTitle(row, match)}>
+                      <input
+                        type="checkbox"
+                        disabled={readonly}
+                        checked={match !== null}
+                        onChange={(e) => toggleRow(row, match, e.target.checked)}
+                      />
+                      <i className={row.icon} />
+                      <span className="note-ref-picker-label">{row.ref.label}</span>
+                      <span className="note-ref-picker-sub">{row.sub}</span>
+                    </label>
+                    {match?.changed && !readonly && (
+                      <button
+                        type="button"
+                        className="note-ref-picker-act"
+                        title={t('notes.ref.update')}
+                        onClick={() => {
+                          if (match?.changed) updateLink(match.ref, match.changed)
+                        }}
+                      >
+                        <i className="fa-solid fa-rotate" />
+                      </button>
+                    )}
+                  </div>
                 )
               })}
             </div>
           ))}
-        </div>
-        <div className="note-ref-picker-ft">
-          <button type="button" className="d-btn" onClick={close}>
-            <span>{t('common.cancel')}</span>
-          </button>
-          <button type="button" className="d-btn accent" disabled={picked.size === 0} onClick={confirm}>
-            <span>{picked.size > 0 ? t('notes.ref.picker.addN').replace('{N}', String(picked.size)) : t('notes.ref.picker.add')}</span>
-          </button>
+          {otherStale.length > 0 && (
+            <div className="note-ref-picker-group">
+              <div className="note-ref-picker-group-title">{t('notes.ref.type.unknown')}</div>
+              {otherStale.map((r) => (
+                <div key={refKey(r)} className="note-ref-picker-row is-stale">
+                  <label className="note-ref-picker-check" title={t('notes.ref.stale.title')}>
+                    <input
+                      type="checkbox"
+                      disabled={readonly}
+                      checked
+                      onChange={(e) => {
+                        if (!readonly && !e.target.checked) removeRef(r)
+                      }}
+                    />
+                    <i className="fa-regular fa-circle-question" />
+                    <span className="note-ref-picker-label">{r.label}</span>
+                    <span className="note-ref-picker-sub">{t('notes.ref.stale')}</span>
+                  </label>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </Modal>

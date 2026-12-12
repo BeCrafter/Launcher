@@ -49,7 +49,8 @@ export function applyWrap(view: EditorView, before: string, after?: string): voi
     changes: { from, to, insert: edit.insert },
     selection: { anchor: edit.anchor, head: edit.head }
   })
-  if (!view.hasFocus) view.focus()
+  // 实时档的源码区是藏起来的。它没有焦点时不要抢回来，否则排好版的那一块会失焦。
+  if (view.dom.offsetParent !== null && !view.hasFocus) view.focus()
 }
 
 /**

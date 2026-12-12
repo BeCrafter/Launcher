@@ -231,19 +231,30 @@ export default [
   {
     id: 'basics/open-note-split',
     area: 'basics',
-    title: '打开笔记:编辑区与预览同时渲染,默认分栏',
+    title: '打开笔记:分栏下源码与只读排版同时在,底栏分栏按下,右栏不是第二个实时编辑器',
     tags: ['smoke'],
     fixture: BASIC,
     async run(ctx, t) {
       eq(await ctx.body(), `${BASIC}\n`, '正文与夹具一致')
-      ok(await ctx.editorVisible(), '编辑区可见')
-      ok(await ctx.previewVisible(), '预览区可见')
-      ok(await ctx.previewExists(), '预览正文已渲染')
+      ok(await ctx.editorVisible(), '分栏:源码区可见')
+      ok(await ctx.previewVisible(), '分栏:只读排版可见')
       const modes = await ctx.cdp.json(
-        `[...document.querySelectorAll('.notes-mode-btn')].map((el) => el.getAttribute('aria-pressed'))`
+        `[...document.querySelectorAll('.notes-mode-btn')].map((el) => el.getAttribute('aria-label'))`
       )
-      eq(modes, ['true', 'false', 'false'], '默认选中「分栏」')
-      includes(await ctx.previewText(), '第一节第一段。', '预览渲染出正文')
+      eq(modes, ['实时'], '分栏时顶上只留一枚「实时」,点它回到实时档')
+      eq(
+        await ctx.cdp.eval(
+          `document.querySelector('.notes-layout-btn[aria-label="分栏对照"]')?.getAttribute('aria-pressed')`
+        ),
+        'true',
+        '底栏的分栏按钮按下'
+      )
+      eq(
+        await ctx.cdp.eval(`document.querySelector('.notes-milk') === null`),
+        true,
+        '分栏右栏不是第二个实时编辑器'
+      )
+      includes(await ctx.previewText(), '第一节第一段。', '右栏按排版显示正文')
     }
   },
 
@@ -303,21 +314,43 @@ export default [
   {
     id: 'basics/view-modes',
     area: 'basics',
-    title: '视图模式:编辑隐藏预览、预览隐藏编辑、分栏两者都在',
+    title: '视图:实时只见排版,源码只见源码,源码下才能开分栏对照',
     tags: ['smoke'],
     fixture: BASIC,
     async run(ctx, t) {
-      await ctx.setMode('edit')
-      ok(await ctx.editorVisible(), '编辑模式:编辑区可见')
-      ok(!(await ctx.previewVisible()), '编辑模式:预览隐藏')
+      await ctx.setMode('live')
+      ok(!(await ctx.editorVisible()), '实时:源码区隐藏')
+      ok(await ctx.previewVisible(), '实时:排版可见')
+      eq(
+        await ctx.cdp.eval(`document.querySelector('.notes-layout-btn[aria-label="分栏对照"]') === null`),
+        true,
+        '实时下没有分栏按钮'
+      )
+      eq(
+        await ctx.cdp.eval(`document.querySelector('.notes-mode-btn')?.getAttribute('aria-label')`),
+        '源码',
+        '实时下那一枚按钮写的是源码'
+      )
 
-      await ctx.setMode('preview')
-      ok(!(await ctx.editorVisible()), '预览模式:编辑区隐藏')
-      ok(await ctx.previewVisible(), '预览模式:预览可见')
+      await ctx.setMode('edit')
+      ok(await ctx.editorVisible(), '源码:源码区可见')
+      ok(!(await ctx.previewVisible()), '源码:右栏不渲染')
+      eq(
+        await ctx.cdp.eval(
+          `document.querySelector('.notes-layout-btn[aria-label="分栏对照"]')?.getAttribute('aria-pressed')`
+        ),
+        'false',
+        '源码下出现分栏按钮,默认未开'
+      )
 
       await ctx.setMode('split')
-      ok(await ctx.editorVisible(), '分栏:编辑区可见')
-      ok(await ctx.previewVisible(), '分栏:预览可见')
+      ok(await ctx.editorVisible(), '分栏:源码区可见')
+      ok(await ctx.previewVisible(), '分栏:右栏只读排版可见')
+      eq(
+        await ctx.cdp.eval(`document.querySelector('.notes-milk') === null`),
+        true,
+        '分栏右栏不是第二个实时编辑器'
+      )
     }
   },
 

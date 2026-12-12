@@ -16,6 +16,10 @@ import './styles/ai.css'
 import './styles/app-chrome.css'
 import './styles/help.css'
 import 'katex/dist/katex.min.css'
+// Crepe 的主题要在 notes.css 之前：它的 reset(`.milkdown *` 清 margin/padding)
+// 与预览那套单类名规则同级，后加载的赢。实时档里预览画的块要沿用预览的
+// padding / margin，所以把 Crepe 放前面，notes.css 覆盖它。
+import '@milkdown/crepe/theme/common/style.css'
 import './styles/notes.css'
 import App from './App'
 import { AppErrorBoundary } from './boot/ErrorBoundary'

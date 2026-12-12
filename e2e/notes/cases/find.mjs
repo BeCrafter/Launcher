@@ -1,6 +1,6 @@
 import { eq, ok } from '../lib/assert.mjs'
 import { sleep } from '../lib/cdp.mjs'
-import { BASIC, FIND, FIND_REPLACE, LONG } from '../lib/fixtures.mjs'
+import { BASIC, FIND, FIND_LIVE, FIND_RENDERED, FIND_REPLACE, LONG } from '../lib/fixtures.mjs'
 
 /**
  * 编辑器内查找 / 替换。
@@ -28,17 +28,38 @@ function activeIndexIs(index) {
   })()`
 }
 
-async function openFind(ctx, withReplace = false) {
-  await ctx.focus()
+/** 预览 / 实时不把焦点送进藏起来的源码区,快捷键照样开面板。 */
+async function openFindHere(ctx, withReplace = false) {
   await ctx.pressLetter('f', withReplace ? CMD_ALT : CMD)
   await ctx.cdp.waitFor(PANEL_OPEN, { message: '查找面板打开' })
-  // 面板会在会话内记住上一次的选项;用例之间要回到默认,否则计数随上一条用例漂移
+  await resetFindOptions(ctx)
+}
+
+async function resetFindOptions(ctx) {
   await ctx.cdp.eval(`(() => {
     [...document.querySelectorAll('.notes-find-opt[aria-pressed="true"]')].forEach((el) => el.click())
     document.querySelector('.notes-find-input')?.focus()
     return true
   })()`)
   await sleep(80)
+}
+
+function highlightsEmpty() {
+  return `(() => {
+    const size = (name) => {
+      const set = CSS.highlights?.get(name)
+      return set === undefined ? 0 : [...set].length
+    }
+    return size('notes-find-match') === 0 && size('notes-find-active') === 0
+  })()`
+}
+
+async function openFind(ctx, withReplace = false) {
+  await ctx.focus()
+  await ctx.pressLetter('f', withReplace ? CMD_ALT : CMD)
+  await ctx.cdp.waitFor(PANEL_OPEN, { message: '查找面板打开' })
+  // 面板会在会话内记住上一次的选项;用例之间要回到默认,否则计数随上一条用例漂移
+  await resetFindOptions(ctx)
 }
 
 /** 替换行里的输入框(与查询框同 class,靠结构区分)。 */
@@ -257,24 +278,179 @@ export default [
   },
 
   {
-    id: 'find/preview-switches-split',
+    id: 'find/preview-in-place',
     area: 'find',
-    title: '纯预览下按 ⌘F:自动切到分栏,面板可见',
+    title: '实时档按 ⌘F 不切视图:面板在排版栏里,可见命中铺在排好版的正文上',
     tags: ['find', 'preview'],
-    fixture: FIND,
+    fixture: LONG,
     async run(ctx) {
-      await ctx.setMode('preview')
-      await ctx.pressLetter('f', CMD)
+      await ctx.setMode('live')
+      await openFindHere(ctx)
       await ctx.cdp.waitFor(
-        `document.querySelectorAll('.notes-mode-btn')[0]?.getAttribute('aria-pressed') === 'true'`,
-        { message: '⌘F 把视图切到分栏' }
+        `document.querySelector('.notes-mode-btn[aria-label="源码"]') !== null && document.querySelector('.notes-milk') !== null`,
+        { message: '⌘F 后仍是实时档' }
       )
       await ctx.cdp.waitFor(
         `(() => {
-          const el = document.querySelector('.notes-find')
-          return el !== null && el.offsetParent !== null
+          const bars = [...document.querySelectorAll('.notes-find')]
+          if (bars.length !== 1) return false
+          const el = bars[0]
+          return el.closest('.notes-preview-pane') !== null && el.offsetParent !== null
         })()`,
-        { message: '分栏下查找面板可见' }
+        { message: '只有一个查找面板,且在预览栏里可见' }
+      )
+      await ctx.cdp.type('第12节第6段')
+      await waitCount(ctx, '1 / 1')
+      await ctx.cdp.waitFor(
+        `(() => {
+          const set = CSS.highlights?.get('notes-find-match')
+          if (set === undefined) return false
+          const texts = [...set].map((range) => range.toString())
+          if (texts.length !== 1 || texts[0] !== '第12节第6段') return false
+          const active = CSS.highlights?.get('notes-find-active')
+          const range = active === undefined ? undefined : [...active][0]
+          const scroller = document.querySelector('.notes-preview')
+          if (range === undefined || scroller === null) return false
+          const m = range.getBoundingClientRect()
+          const s = scroller.getBoundingClientRect()
+          return m.width > 0 && m.top >= s.top - 1 && m.bottom <= s.bottom + 1
+        })()`,
+        { message: '高亮就是这一句,并且落在预览视口内' }
+      )
+      await ctx.press('Escape')
+      await ctx.cdp.waitFor(`document.querySelector('.notes-find') === null`, {
+        message: 'Esc 关闭面板'
+      })
+      await ctx.cdp.waitFor(highlightsEmpty(), { message: '关闭后高亮清空' })
+    }
+  },
+
+  {
+    id: 'find/live-in-place',
+    area: 'find',
+    title: '实时档按 ⌘F 不切视图:可见字高亮,记号只计数;替换写回源文,查询框里的 ⌘Z 不改正文',
+    tags: ['find', 'live', 'replace'],
+    fixture: FIND_LIVE,
+    async run(ctx) {
+      await ctx.setMode('live')
+      await ctx.cdp.waitFor(`document.querySelector('.notes-milk .ProseMirror') !== null`, {
+        message: '实时档正文已挂上',
+        timeout: 15000
+      })
+      await openFindHere(ctx)
+      await ctx.cdp.waitFor(
+        `document.querySelector('.notes-mode-btn[aria-label="源码"]') !== null && document.querySelector('.notes-milk') !== null`,
+        { message: '⌘F 后仍是实时档' }
+      )
+      eq(
+        await ctx.cdp.eval(`document.querySelectorAll('.notes-find').length`),
+        1,
+        '只出现一个查找面板'
+      )
+
+      await ctx.cdp.type('alpha')
+      await waitCount(ctx, '1 / 3')
+      await ctx.cdp.waitFor(
+        `(() => {
+          const set = CSS.highlights?.get('notes-find-match')
+          if (set === undefined) return false
+          const texts = [...set].map((range) => range.toString())
+          return texts.length >= 1 && texts.every((text) => text === 'alpha')
+        })()`,
+        { message: '高亮文字全是 alpha' }
+      )
+
+      await setQuery(ctx, '粗体')
+      await ctx.cdp.waitFor(
+        `(() => {
+          const count = document.querySelector('.notes-find-count')?.textContent?.trim()
+          const set = CSS.highlights?.get('notes-find-match')
+          if (count !== '1 / 1' || set === undefined) return false
+          const texts = [...set].map((range) => range.toString())
+          return texts.length === 1 && texts[0] === '粗体'
+        })()`,
+        { message: '只高亮排好版的粗体' }
+      )
+
+      await setQuery(ctx, '**')
+      await ctx.cdp.waitFor(
+        `(() => {
+          const count = document.querySelector('.notes-find-count')?.textContent?.trim()
+          const set = CSS.highlights?.get('notes-find-match')
+          const empty = set === undefined || [...set].length === 0
+          return count === '1 / 2' && empty
+        })()`,
+        { message: '记号计入计数,但没有字形可铺' }
+      )
+
+      await setQuery(ctx, '粗体')
+      await waitCount(ctx, '1 / 1')
+      await ctx.pressLetter('f', CMD_ALT)
+      await ctx.cdp.waitFor(`document.querySelector('.notes-find-replace') !== null`, {
+        message: '⌘⌥F 展开替换行'
+      })
+      await setReplacement(ctx, '斜体')
+      await ctx.cdp.eval(`document.querySelectorAll('.notes-find-text-btn')[0]?.click()`)
+      await waitBody(ctx, '**斜体**')
+      ok(!(await ctx.body()).includes('粗体'), '源文里的粗体已被替换')
+
+      await ctx.cdp.eval(`document.querySelector('.notes-find-input')?.focus()`)
+      await sleep(40)
+      await ctx.pressLetter('z', CMD)
+      await sleep(200)
+      ok((await ctx.body()).includes('**斜体**'), '查询框里的 ⌘Z 不改正文')
+      ok(!(await ctx.body()).includes('粗体'), '查询框里的 ⌘Z 不把粗体带回来')
+
+      await ctx.press('Escape')
+      await ctx.cdp.waitFor(`document.querySelector('.notes-find') === null`, {
+        message: 'Esc 关闭面板'
+      })
+      await ctx.pressLetter('z', CMD)
+      await waitBody(ctx, '**粗体**')
+      ok(!(await ctx.body()).includes('斜体'), 'Esc 后再 ⌘Z 退回替换')
+    }
+  },
+
+  {
+    id: 'find/preview-replace',
+    area: 'find',
+    title: '实时档里替换:计数含表格格子,全部替换后排版同步,Esc 再 ⌘Z 恢复且不离开实时档',
+    tags: ['find', 'preview', 'replace'],
+    fixture: FIND_RENDERED,
+    async run(ctx) {
+      const before = await ctx.body()
+      await ctx.setMode('live')
+      await openFindHere(ctx, true)
+      await ctx.cdp.waitFor(`document.querySelector('.notes-find-replace') !== null`, {
+        message: '⌘⌥F 展开替换行'
+      })
+      await ctx.cdp.type('cat')
+      await waitCount(ctx, '1 / 2')
+      await setReplacement(ctx, 'dog')
+
+      await ctx.cdp.eval(`document.querySelectorAll('.notes-find-text-btn')[0]?.click()`)
+      await waitBody(ctx, '| cat | dog |')
+      await waitCount(ctx, '1 / 1')
+      ok((await ctx.body()).includes('\ndog\n'), '单次替换只改段落里那一处')
+
+      await ctx.cdp.eval(`document.querySelectorAll('.notes-find-text-btn')[1]?.click()`)
+      await ctx.waitForNode(async () => !(await ctx.body()).includes('cat'), '全部替换后源文不再有 cat')
+      await ctx.cdp.waitFor(
+        `!(document.querySelector('.notes-milk .ProseMirror')?.textContent ?? '').includes('cat')`,
+        { message: '排版同步,格子里的 cat 也没了' }
+      )
+      await ctx.cdp.waitFor(highlightsEmpty(), { message: '没有剩余命中,高亮清空' })
+
+      await ctx.press('Escape')
+      await ctx.cdp.waitFor(`document.querySelector('.notes-find') === null`, {
+        message: 'Esc 关闭面板'
+      })
+      await ctx.pressLetter('z', CMD)
+      await ctx.pressLetter('z', CMD)
+      await ctx.waitForNode(async () => (await ctx.body()) === before, '两次撤销恢复替换前的正文')
+      await ctx.cdp.waitFor(
+        `document.querySelector('.notes-mode-btn[aria-label="源码"]') !== null && document.querySelector('.notes-milk') !== null`,
+        { message: '撤销后仍是实时档' }
       )
     }
   },

@@ -13,7 +13,12 @@
 
 import type { Parser } from '@lezer/common'
 import type { StreamParser } from '@codemirror/streamparser'
-import { StreamLanguage, type Language } from '@codemirror/language'
+import {
+  StreamLanguage,
+  LanguageDescription,
+  LanguageSupport,
+  type Language
+} from '@codemirror/language'
 import { javascriptLanguage, jsxLanguage, tsxLanguage, typescriptLanguage } from '@codemirror/lang-javascript'
 import { jsonLanguage } from '@codemirror/lang-json'
 import { htmlLanguage } from '@codemirror/lang-html'
@@ -214,6 +219,31 @@ export function languageFor(lang: string): Language | null {
 /** 语言 → Parser;不认识返回 null。预览侧自渲染只要 parser */
 export function parserFor(lang: string): Parser | null {
   return languageFor(lang)?.parser ?? null
+}
+
+let descriptions: LanguageDescription[] | null = null
+
+/**
+ * 实时档代码围栏用的语言表：规范名 + 它的全部别名。
+ * 和预览查的是同一张 LANGS / ALIASES，于是两边认得的语言一致。
+ */
+export function languageDescriptions(): LanguageDescription[] {
+  if (descriptions !== null) return descriptions
+  const aliasesOf = new Map<string, string[]>()
+  for (const [alias, name] of Object.entries(ALIASES)) {
+    const list = aliasesOf.get(name) ?? []
+    list.push(alias)
+    aliasesOf.set(name, list)
+  }
+  descriptions = Object.entries(LANGS).map(([name, language]) =>
+    LanguageDescription.of({
+      name,
+      alias: [name, ...(aliasesOf.get(name) ?? [])],
+      // Language 只是语法本身；编辑器 reconfigure 要的是带 supporting extensions 的 LanguageSupport。
+      support: new LanguageSupport(language)
+    })
+  )
+  return descriptions
 }
 
 /** 扩展名/文件名 → 文件编辑器用的语言;不认识返回 null(按纯文本编辑) */

@@ -115,9 +115,9 @@ export interface LauncherSettings {
    */
   notesDir: string
   /**
-   * 笔记里表格的默认边框。单张表可以用 ```` ```table border=none ```` 围栏覆盖 ——
-   * 之所以要有全局默认:GFM 的表格语法没有属性位,不给默认值的话每张表都得包一层围栏,
-   * 文件就不再是标准 markdown 了。
+   * 笔记里表格的默认边框。单张表可以在表头上方写一行 `<!-- table: border=none -->` 覆盖 ——
+   * 之所以要有全局默认:GFM 的表格语法没有属性位,不给默认值的话每张表都得写注释,
+   * 默认那套留在设置里,文件仍然是最标准、别的编辑器也认的 markdown。
    */
   notesTableBorder: TableBorder
   /** 表格边框颜色;**空串 = 跟主题**(用 --border) */

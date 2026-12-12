@@ -58,10 +58,11 @@ const CANONICAL_TASK_RE = /^\[[ xX]\][ \t]/
 export const THEMATIC_BREAK_RE = /^ {0,3}(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})$/
 
 /**
- * 无序标记的上下级关系:上级 `-` → 本级 `+`、`+` → `*`、`*` → `-`。
- * 与预览的标记样式映射同源(`-` ● / `+` ○ / `*` ▪),缩进后样式自然递进一级。
+ * 无序标记的上下级关系:上级 `-` → 本级 `*`、`*` → `+`、`+` → `-`。
+ * 与预览的标记样式映射同源(`-` ● / `*` ○ / `+` ▪),缩进后样式自然递进一级。
+ * 顺序按业内常见的 `- * +` 循环;三种符号同时出现仍是一个列表(预览、GFM 都这么认)。
  */
-const CHILD_MARKER: Record<string, string> = { '-': '+', '+': '*', '*': '-' }
+const CHILD_MARKER: Record<string, string> = { '-': '*', '*': '+', '+': '-' }
 
 const ROMAN_VALUES: Readonly<Record<string, number>> = {
   i: 1,
@@ -187,9 +188,12 @@ export function parseListLine(line: string): ListLineSyntax | null {
   const after = body.slice(match[0].length)
   const taskMatch = TASK_MARK_RE.exec(after)
 
-  // 无空白只有一种合法情况:无序标记直接贴着任务括号(`-[]` / `-[x]`)。
-  // `-foo`、`1.[]`、`a.[]` 仍不是列表。
-  if (gap === '' && (ordered || taskMatch === null)) return null
+  // 无空白有两种合法情况:无序标记直接贴着任务括号(`-[]` / `-[x]`),
+  // 或者标记后面什么都没有 —— 空列表项写回时 mdast 会把标记后的空白省掉,
+  // 源码里就是一行 `-`(有序是 `1.`)。不认它的话,缩进时向上找上级会跨过
+  // 这一项,把段落的缩进算成更深一级。
+  // `-foo`、`1.[]`、`a.[]` 这类仍不是列表。
+  if (gap === '' && after !== '' && (ordered || taskMatch === null)) return null
 
   const task = taskMatch !== null
   const checked = task && taskMatch[1].toLowerCase() === 'x'
@@ -249,9 +253,11 @@ export function indentMarkdownLine(line: string, dir: 'in' | 'out', width = 2): 
   const quoteMatch = QUOTE_PREFIX_RE.exec(line)
   const quote = quoteMatch === null ? '' : quoteMatch[1]
   const rest = line.slice(quote.length)
-  if (dir === 'in') return `${quote}${' '.repeat(width)}${rest}`
-  const out = /^(?: {1,2}|\t)/.exec(rest)
-  return out === null ? line : `${quote}${rest.slice(out[0].length)}`
+  if (dir === 'in') return `${quote}${' '.repeat(Math.max(0, width))}${rest}`
+  let remove = 0
+  if (rest[0] === '\t') remove = 1
+  else while (remove < width && rest[remove] === ' ') remove += 1
+  return remove === 0 ? line : `${quote}${rest.slice(remove)}`
 }
 
 /** 引用前缀之后的主体(无引用时就是整行)。 */
@@ -447,6 +453,53 @@ function parentMarkerOf(
   return '-'
 }
 
+interface ListParent {
+  /** 上级行首缩进(相对引用前缀)。 */
+  indent: number
+  /** 上级正文的起始列,等于缩进 + 标记 + 标记后的空白。 */
+  content: number
+}
+
+/**
+ * 缩进时参照的上一行列表项。
+ *
+ * `strictBelow` 为 true 时只找**更浅**的一层(反缩进用);否则同一层的上一项
+ * 也可以成为新上级(增加缩进的常规情况)。
+ * 引用层、空行透明规则与 `parentMarkerOf` 保持一致。
+ */
+function listParentOf(
+  lines: readonly string[],
+  index: number,
+  indent: number,
+  quote: string,
+  strictBelow: boolean
+): ListParent | null {
+  const leads: number[] = []
+  let blankRun = 0
+  for (let i = index - 1; i >= 0; i -= 1) {
+    const line = lines[i]
+    if (isBlankInQuote(line, quote)) {
+      blankRun += 1
+      if (blankRun > LIST_BLANK_LIMIT) return null
+      continue
+    }
+    blankRun = 0
+    if (line.trim() === '') return null
+    if ((QUOTE_PREFIX_RE.exec(line)?.[1] ?? '') !== quote) return null
+    const syntax = THEMATIC_BREAK_RE.test(bodyAfterQuote(line)) ? null : parseListLine(line)
+    if (syntax === null) {
+      leads.push(leadWidth(line))
+      continue
+    }
+    if (strictBelow ? syntax.indent.length >= indent : syntax.indent.length > indent) continue
+    const content = syntax.taskFrom - syntax.quote.length
+    // 中间有超出上级内容列的续行:这一项已经不属于这个上级了。
+    if (leads.some((lead) => lead < content)) return null
+    return { indent: syntax.indent.length, content }
+  }
+  return null
+}
+
 /** 把有序标记换成新档位的写法,分隔符和标记后的空白保持不动。 */
 function rewriteOrderedMarker(line: string, syntax: ListLineSyntax, token: string): string {
   const at = syntax.quote.length + syntax.indent.length
@@ -485,7 +538,32 @@ export function indentMarkdownLines(
   for (const index of targets) {
     const line = working[index]
     if (line.trim() === '') continue
-    const next = indentMarkdownLine(line, dir, width)
+    // 缩进一档到底加几个空格由上一级决定:无序 `- ` 是 2,有序 `1. ` 是 3。
+    // 固定加 2 会把有序子项写成 `  2.` —— 和上级同一层,Markdown 解析器不认。
+    const before = parseListLine(line)
+    const quote = before?.quote ?? QUOTE_PREFIX_RE.exec(line)?.[1] ?? ''
+    const currentIndent = before?.indent.length ?? leadWidth(line)
+    let step = width
+    if (dir === 'in') {
+      // 父项也在本批里时用改过之后的版本:后一行接着前一行已经新增的缩进,
+      // 多级选中一起缩进才能逐层叠下去。
+      const parent = listParentOf(working, index, currentIndent, quote, false)
+      if (parent !== null) step = Math.max(width, parent.content - currentIndent)
+    } else {
+      // 反缩进看**改之前**的结构:父项自己也在往外退,拿它更新后的缩进会把
+      // 整条链的差值都算进来,四行一起 Shift+Tab 会一路退到顶格、整段散平。
+      const parent = listParentOf(lines, index, currentIndent, quote, true)
+      if (parent === null) {
+        step = Math.min(width, currentIndent)
+      } else {
+        // 一次最多退掉父项标记那一档(`- ` 2 / `a. ` 3),不能因为这一行
+        // 比父项正文列多缩了几格就一路退到顶格 —— 那样 Tab 再 Shift+Tab
+        // 回不到原样。
+        const markerWidth = parent.content - parent.indent
+        step = Math.max(width, Math.min(currentIndent - parent.indent, markerWidth))
+      }
+    }
+    const next = indentMarkdownLine(line, dir, step)
     // out 且没有缩进可退:这一行不动,也不顺手把标记归一
     if (next === line) continue
     working[index] = next
@@ -505,14 +583,9 @@ export function indentMarkdownLines(
     const tier = orderedContextOf(working, index, syntax.indent.length, syntax.quote, null, null)
       .orderedAncestors % 3
     // 父项若也在本批里,比较要用改过之后的文档,否则子项还看着旧缩进,档位会被算成没变。
-    const prevTier = orderedContextOf(
-      working,
-      index,
-      syntax.indent.length + (dir === 'in' ? -width : width),
-      syntax.quote,
-      null,
-      null
-    ).orderedAncestors % 3
+    // 比较的另一边是这一行缩进**前**的列,不是按固定宽度倒推。
+    const prevTier = orderedContextOf(working, index, currentIndent, syntax.quote, null, null)
+      .orderedAncestors % 3
     // 档位没变:只动空格。顶格 `1.` 再缩进、或 `  1.` 上面是无序,序号都不改。
     // 旧笔记里缩进过的十进制因此也不会被批量改写。
     // 档位变了才换成这一档,序号取同一层同写法的前一个兄弟 + 1。

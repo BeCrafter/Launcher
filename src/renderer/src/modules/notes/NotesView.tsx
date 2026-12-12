@@ -21,11 +21,14 @@ import { resolvePreviewSrc } from '../../lib/note-asset'
 import {
   linePrefix,
   setEmbedSizeInBody,
+  setEmbedSpecInBody,
   setMediaSizeInBody,
   type EmbedRange,
   type MediaSize,
   type MediaTarget
 } from '../../lib/note-media-size'
+import { setMathInBody } from '../../lib/note-math'
+import { findAlignRange, setAlignBody } from '../../lib/note-align'
 import { collectAnchors, editorLineFor, previewScrollFor, type LineAnchor } from '../../lib/scroll-sync'
 import { DEFAULT_FIND_OPTIONS, type FindState } from '../../lib/note-find'
 import {
@@ -33,11 +36,13 @@ import {
   slugifyHeading,
   type CalloutKind,
   type DiagramBlock,
+  type EmbedSpec,
   type TableLabels,
   type WikiLabels
 } from '../../lib/markdown'
 import { TABLE_BORDER_PX } from '@shared/note-table-style'
 import { useSettingsStore } from '../../state/settings-store'
+import { refKey, uniqueByRefKey } from '../../lib/note-refs'
 import { relTime } from '../../lib/rel-time'
 import { showToast } from '../../lib/utils'
 import { referenceNoteInAi } from '../../lib/ai-nav'
@@ -51,6 +56,8 @@ import { useLightboxStore } from '../../state/lightbox-store'
 import { DiagramDialog, type DiagramDialogTarget } from './DiagramDialog'
 import { EmbedDialog } from './EmbedDialog'
 import { MathBlock } from './MathBlock'
+import { MathDialog } from './MathDialog'
+import { AlignDialog } from './AlignDialog'
 import { MermaidBlock } from './MermaidBlock'
 import { NoteEditor, type NoteEditorHandle } from './NoteEditor'
 import { Skeleton } from '../../components/ui/Skeleton'
@@ -60,17 +67,22 @@ import { NoteBacklinks } from './NoteBacklinks'
 import { collectBacklinks } from '../../lib/note-backlinks'
 import { NoteMovePicker } from './NoteMovePicker'
 import { NoteFindBar } from './NoteFindBar'
-import { parseMarkdownBlocks, type MarkdownBlock } from '../../lib/markdown-blocks'
+import { createFindSurface } from './find-surface'
+import { narrowestBlockAtLine, parseMarkdownBlocks, type MarkdownBlock } from '../../lib/markdown-blocks'
 import { buildPreviewOutline } from '../../lib/preview-outline'
-import { applyPreviewFoldDom } from '../../lib/preview-fold'
+import { applyPreviewFoldDom, previewFoldRoot } from '../../lib/preview-fold'
 import { PreviewOutlineRail } from './PreviewOutlineRail'
-import { locatorOf, type BlockLocator } from '../../lib/block-move'
-import { NoteRefChips } from './NoteRefChips'
-import { NoteRefPicker } from './NoteRefPicker'
+import { locatorOf, matchBlockAfterMove, siblingMoveSlot, type BlockLocator } from '../../lib/block-move'
 import { NotesRail } from './NotesRail'
 import { StickyWall } from './StickyWall'
 import { NoteToolbar } from './NoteToolbar'
 import { NotesFooter } from './NotesFooter'
+import { LiveScopeProvider, liveLineAt, renderLiveSlot, type LiveBlock } from './LiveNote'
+import { MilkNote } from './MilkNote'
+import type { MilkdownHost } from './milkdown/host'
+import type { LiveFold } from './milkdown/live-fold'
+import { blankInsertLine, blankParagraphAt, LIVE_GAP, liveBlockAt, type LiveBlockSource } from '../../lib/live-block'
+import { caretOffsetAt } from '../../lib/live-caret'
 import { FileView } from './FileView'
 import { useActiveDocKind } from './doc-actions'
 
@@ -78,6 +90,44 @@ import { useActiveDocKind } from './doc-actions'
 const HIGHLIGHT = highlightCodeNodes
 /** 没有折叠时复用同一个空集合,避免下游 effect 因新建 Set 而重跑 */
 const EMPTY_FOLDED: ReadonlySet<string> = new Set()
+
+/** 插入点附近那一行是不是刚开的空段落。insertBlockBefore 会多补一行，行号会偏一格。 */
+function gapLineNear(body: string, from: number): number | null {
+  for (const index of [from, from + 1, from - 1, from + 2]) {
+    const block = liveBlockAt(body, index)
+    if (block?.text === '' && block.marker === '') return index
+  }
+  return null
+}
+
+/** 文末那一段还没写字。再点文末是进入它，不是再插一段。 */
+function trailingGapLine(body: string): number | null {
+  const lines = body.split('\n')
+  const open = lines.findLastIndex((text) => text === LIVE_GAP)
+  if (open < 0) return null
+  return lines.slice(open + 1).every((text) => text.trim() === '') ? open : null
+}
+
+/** 视图切换的一对实心标。to 是点下去会去的那一档：
+    源码是命令行的 >_，实时是左齐的三行、末行短一截。同一 16 网格。 */
+function NoteViewSwitchGlyph({ to }: { to: 'edit' | 'live' }): React.JSX.Element {
+  return (
+    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      {to === 'edit' ? (
+        <>
+          <path d="M1.45 1.7 8.15 6.7 1.45 11.7 3.85 11.7 10.55 6.7 3.85 1.7Z" />
+          <rect x="8.15" y="12.45" width="6.3" height="2.05" rx="0.45" />
+        </>
+      ) : (
+        <>
+          <rect x="1.6" y="1.9" width="12.8" height="2.25" rx="1.05" />
+          <rect x="1.6" y="6.85" width="12.8" height="2.25" rx="1.05" />
+          <rect x="1.6" y="11.8" width="8.15" height="2.25" rx="1.05" />
+        </>
+      )}
+    </svg>
+  )
+}
 
 export function NotesView(): React.JSX.Element {
   const t = useT()
@@ -94,15 +144,11 @@ export function NotesView(): React.JSX.Element {
   const externalChanged = useNotesStore((s) => s.externalChanged)
   const viewMode = useNotesStore((s) => s.viewMode)
   const splitRatio = useNotesStore((s) => s.splitRatio)
-  const scrollSync = useNotesStore((s) => s.scrollSync)
   const setViewMode = useNotesStore((s) => s.setViewMode)
   const setSplitRatio = useNotesStore((s) => s.setSplitRatio)
-  const toggleScrollSync = useNotesStore((s) => s.toggleScrollSync)
   const setBody = useNotesStore((s) => s.setBody)
   const setTitle = useNotesStore((s) => s.setTitle)
   const toggleTask = useNotesStore((s) => s.toggleTask)
-  const addRef = useNotesStore((s) => s.addRef)
-  const removeRef = useNotesStore((s) => s.removeRef)
   const resolveConflict = useNotesStore((s) => s.resolveConflict)
   const remove = useNotesStore((s) => s.remove)
   const flush = useNotesStore((s) => s.flush)
@@ -116,12 +162,34 @@ export function NotesView(): React.JSX.Element {
   const showStickyWall = selectedFolder === stickyDir && draft === null
 
   const editorRef = useRef<NoteEditorHandle | null>(null)
+  // 实时档的编辑器。底栏用它发命令，源码档不读。换笔记时 MilkNote 会先交 null 再交新的。
+  const [milkHost, setMilkHost] = useState<MilkdownHost | null>(null)
+  const onMilkHost = useCallback((host: MilkdownHost | null) => {
+    setMilkHost(host)
+    // 编辑器是异步建好的。建好时折叠数据已经在 ref 里，补一次装饰。
+    // 第一次装饰算完时目录还没交过来，再补一轮。
+    if (host !== null) {
+      queueMicrotask(() => host.touch())
+      requestAnimationFrame(() => host.touch())
+    }
+  }, [])
   const previewRef = useRef<HTMLDivElement | null>(null)
   const shellRef = useRef<HTMLDivElement | null>(null)
   const [dragging, setDragging] = useState(false)
   const [tagInput, setTagInput] = useState('')
   const [diagram, setDiagram] = useState<DiagramDialogTarget | null>(null)
   const [embedOpen, setEmbedOpen] = useState(false)
+  /** 正在编辑的嵌入：围栏行区间 + 当前地址 / 宽高。null = 新建。 */
+  const [embedEdit, setEmbedEdit] = useState<{
+    range: EmbedRange
+    url: string
+    width: number | null
+    height: number | null
+  } | null>(null)
+  /** 正在编辑的块级公式：行区间 + TeX。null = 没打开。 */
+  const [mathEdit, setMathEdit] = useState<{ range: EmbedRange; tex: string } | null>(null)
+  /** 正在编辑的对齐包裹块：行区间 + 中间的 Markdown。 */
+  const [alignEdit, setAlignEdit] = useState<{ range: EmbedRange; inner: string } | null>(null)
   const [blockMenu, setBlockMenu] = useState<{ block: MarkdownBlock; anchor: DOMRect; line: number } | null>(null)
   const [insertMenu, setInsertMenu] = useState<{
     line: number
@@ -129,6 +197,135 @@ export function NotesView(): React.JSX.Element {
     mode: InsertMenuMode
   } | null>(null)
   const [movePicker, setMovePicker] = useState<BlockLocator | null>(null)
+  /**
+   * 实时档正在编的那一块的起点。范围和文字每次按当前正文重算,撤销才反映得出来;
+   * 编辑面自己认起点,文字没变就不动光标。换笔记或离开这一档才清掉。
+   */
+  const [liveFrom, setLiveFrom] = useState<number | null>(null)
+  const liveCaretRef = useRef<number | null>(null)
+  const livePointRef = useRef<{ x: number; y: number } | null>(null)
+  const liveBlockRef = useRef<LiveBlock | null>(null)
+  /** 刚在空白处插入的空段落。正文更新后按它进入编辑，不在点击当下的旧正文上猜行号。 */
+  const pendingGapRef = useRef<number | null>(null)
+  useEffect(() => {
+    setLiveFrom(null)
+  }, [docSession, viewMode])
+  const found: LiveBlockSource | null =
+    viewMode === 'live' && liveFrom !== null && draft !== null ? liveBlockAt(draft.body, liveFrom) : null
+  const liveBlock: LiveBlock | null =
+    found === null ? null : { ...found, caret: liveCaretRef.current, point: livePointRef.current }
+  liveBlockRef.current = liveBlock
+  if (pendingGapRef.current !== null && draft !== null) {
+    const gapLine = gapLineNear(draft.body, pendingGapRef.current)
+    if (gapLine !== null) {
+      pendingGapRef.current = null
+      liveCaretRef.current = 0
+      livePointRef.current = null
+      if (liveFrom !== gapLine) setLiveFrom(gapLine)
+    }
+  }
+  /**
+   * 落点是在两块之间的空隙里，还是在这一块的盒子上。
+   * 引用、列表的盒子比文字高，点在文字上沿仍是编辑这一块，不能当成插段。
+   * 只有点在盒子外面的空隙（贴着上沿或下沿）才开一段新的。
+   */
+  const clickBand = (el: HTMLElement, y: number): 'above' | 'below' | 'inside' => {
+    const box = el.getBoundingClientRect()
+    if (y < box.top + 3) return 'above'
+    if (y > box.bottom - 3) return 'below'
+    return 'inside'
+  }
+
+  const onLiveClick = (e: React.MouseEvent<HTMLDivElement>): void => {
+    if (e.defaultPrevented || e.button !== 0) return
+    const target = e.target as HTMLElement
+    // 实时档：图片单击交给模块选中层，双击才全屏查看（与预览档单击查看区分开）。
+    const img = target.closest('img.md-img') as HTMLImageElement | null
+    if (
+      img !== null &&
+      e.detail >= 2 &&
+      img.closest('a') === null &&
+      img.closest('.md-resize-handle') === null
+    ) {
+      e.preventDefault()
+      useLightboxStore.getState().open({
+        kind: 'image',
+        src: img.currentSrc || img.src,
+        alt: img.alt || undefined
+      })
+      return
+    }
+    // 点在正文区域里，而不是反向链接、大纲或滚动条上。只有这里的空白才开新段落。
+    const inDocumentSurface = (): boolean => {
+      if (target.closest('.note-backlinks, .preview-outline, .cm-block-handle, .cm-selection-bubble') !== null) {
+        return false
+      }
+      const host = previewRef.current
+      if (host === null) return false
+      if (target.closest('.notes-preview-body, .ProseMirror') !== null) return true
+      const box = host.getBoundingClientRect()
+      return e.clientY >= box.top && e.clientY <= box.bottom && e.clientX <= box.right - 16
+    }
+    // 已经在编辑面里、或点的是复选框 / 链接 / 缩放角柄,不换块。
+    if (target.closest('.md-live, .md-live-href, a, input, .md-resize-handle') !== null) return
+    if (target.closest('button') !== null) return
+    // 实时档的正文是 Milkdown 自己的编辑器。点在里面由它放光标，
+    // 不要按块与块之间的空隙再插一段。只有点在正文外面的空白才在文末追加。
+    if (target.closest('.ProseMirror') !== null) return
+    const line = liveLineAt(target)
+    if (draft === null) return
+    // 点在一块的上半或下半、两块之间的空隙、正文下面的空白：就地开一段新的。
+    // 点在字的正中仍是编辑这一块，不插段。
+    const hit = line === null ? null : (target.closest('[data-line]') as HTMLElement | null)
+    const band = hit === null ? null : clickBand(hit, e.clientY)
+    if (line === null || band === 'above' || band === 'below') {
+      if (!inDocumentSurface()) {
+        setLiveFrom(null)
+        return
+      }
+      const source = editorRef.current?.currentBody() || draft.body
+      // 文末已经有一段还没写字的段落。再点文末是进入它，不再另插一段。
+      if (line === null) {
+        const open = trailingGapLine(source)
+        if (open !== null) {
+          pendingGapRef.current = null
+          liveCaretRef.current = 0
+          livePointRef.current = null
+          setLiveFrom(open)
+          return
+        }
+      }
+      const at = line === null ? source.split('\n').length : blankInsertLine(source, line, band === 'above')
+      const gap = blankParagraphAt(source, at)
+      // 行号超过最后一行时，insertAtLine 会钳回去改最后一行。文末要用能追加的那一条。
+      if (at >= source.split('\n').length) editorRef.current?.insertBlockBefore(at, gap.text, 0)
+      else editorRef.current?.insertAtLine(gap.from, gap.text, 0)
+      const wrote = editorRef.current?.currentBody() || source
+      const opened = gapLineNear(wrote, gap.from) ?? trailingGapLine(wrote)
+      pendingGapRef.current = opened === null ? gap.from : null
+      if (opened !== null) {
+        liveCaretRef.current = 0
+        livePointRef.current = null
+        setLiveFrom(opened)
+      }
+      return
+    }
+    // 代码块的行锚在围栏第一行。点在代码上时改的是围栏正文，不是那一行围栏记号。
+    const fenceBody = target.closest('.md-code, .md-code-block code')
+    const bodyLine = fenceBody instanceof HTMLElement ? Number(fenceBody.getAttribute('data-line')) : NaN
+    const block = liveBlockAt(draft.body, Number.isInteger(bodyLine) ? bodyLine : line)
+    if (block === null) {
+      setLiveFrom(null)
+      return
+    }
+    // 光标落在点中的那个字上,而不是这一块的末尾。点在文字外才放到末尾。
+    // 点的是排好版的文字,记号字符不算在里面,要换算回源码里的位置。
+    const host = fenceBody instanceof HTMLElement ? fenceBody : target.closest('p, li, h1, h2, h3, h4, h5, h6, .md-h, .md-live') ?? target.closest('[data-line]')
+    const visible = host === null ? null : caretOffsetAt(host, e.clientX, e.clientY)
+    liveCaretRef.current = visible
+    livePointRef.current = { x: e.clientX, y: e.clientY }
+    setLiveFrom(block.from)
+  }
   /** 图表 / 嵌入对话框要插到哪一行;`mode` 与插入菜单同一口径 */
   const insertLineRef = useRef<{ line: number; mode: InsertMenuMode } | null>(null)
 
@@ -167,24 +364,60 @@ export function NotesView(): React.JSX.Element {
   )
 
   const previewOutline = useMemo(() => buildPreviewOutline(draft?.body ?? ''), [draft?.body])
+  const liveFoldRef = useRef<LiveFold | null>(null)
+  liveFoldRef.current =
+    viewMode === 'live'
+      ? {
+          headings: previewOutline.headings,
+          folded: foldedKeys,
+          onToggle: toggleHeadingFold
+        }
+      : null
 
   const closeFind = useCallback(() => {
     setFindOpen(false)
     setFindReplace(false)
-    editorRef.current?.focus()
+    const mode = useNotesStore.getState().viewMode
+    if (mode === 'edit' || mode === 'split') {
+      editorRef.current?.focus()
+      return
+    }
+    // 实时档焦点回到排好版的正文，撤销才落在源码上。
+    // 纯预览没有可编辑的正文，不把焦点塞进藏起来的编辑器。
+    if (mode === 'live') {
+      const prose = document.querySelector('.notes-milk .ProseMirror')
+      if (prose instanceof HTMLElement) prose.focus()
+    }
   }, [])
 
-  const openFind = useCallback(
-    (withReplace: boolean) => {
-      const state = useNotesStore.getState()
-      if (state.draft === null) return
-      // 纯预览下编辑区被隐藏,先在分栏里把高亮露出来
-      if (state.viewMode === 'preview') setViewMode('split')
-      setFindOpen(true)
-      setFindReplace((current) => current || withReplace)
-      setFindFocus((nonce) => nonce + 1)
-    },
-    [setViewMode]
+  const openFind = useCallback((withReplace: boolean) => {
+    const state = useNotesStore.getState()
+    if (state.draft === null) return
+    setFindOpen(true)
+    setFindReplace((current) => current || withReplace)
+    setFindFocus((nonce) => nonce + 1)
+  }, [])
+
+  // 预览 / 实时的高亮铺在排好版的正文上；编辑 / 分栏仍画在 CodeMirror 里。
+  // 面板只挂一份，跟着当前档走，所以切档时这份 surface 也换。
+  const findSurface = useMemo(
+    () =>
+      createFindSurface({
+        mode: viewMode,
+        handleRef: editorRef,
+        root: () => {
+          const pane = previewRef.current
+          if (pane === null) return null
+          if (viewMode === 'live') {
+            const prose = pane.querySelector('.notes-milk .ProseMirror')
+            return prose instanceof HTMLElement ? prose : null
+          }
+          const body = pane.querySelector('.notes-preview-body')
+          return body instanceof HTMLElement ? body : null
+        },
+        host: () => milkHost
+      }),
+    [viewMode, milkHost]
   )
 
   // ⌘F 查找 / ⌘⌥F 展开替换 / Esc 关闭。块菜单、插入菜单、移动选择器、模态打开时
@@ -193,6 +426,30 @@ export function NotesView(): React.JSX.Element {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (!hasDraft) return
+      // 预览 / 实时的撤销在捕获阶段就转给隐藏的源码。实时档编辑器自己的
+      // 历史已经关掉，但它仍会拦住 Cmd-Z，冒泡阶段根本到不了这里。
+      // 查找框、表格格子输入框和代码块里的编辑器各自有一份撤销，不抢。
+      const undoTarget = document.activeElement
+      const undoInField =
+        undoTarget instanceof HTMLInputElement ||
+        undoTarget instanceof HTMLTextAreaElement ||
+        undoTarget instanceof HTMLSelectElement ||
+        (undoTarget instanceof HTMLElement &&
+          undoTarget.isContentEditable &&
+          undoTarget.closest('.notes-milk .ProseMirror') === null)
+      if (
+        viewMode === 'live' &&
+        (event.metaKey || event.ctrlKey) &&
+        event.code === 'KeyZ' &&
+        undoTarget?.closest('.cm-content') === null &&
+        !undoInField
+      ) {
+        event.preventDefault()
+        event.stopPropagation()
+        if (event.shiftKey) editorRef.current?.redo()
+        else editorRef.current?.undo()
+        return
+      }
       const overlayOpen =
         document.querySelector(
           '.notes-move-picker, .notes-block-menu, .notes-insert-menu, .modal-mask.open'
@@ -205,14 +462,51 @@ export function NotesView(): React.JSX.Element {
         return
       }
       if (event.defaultPrevented || overlayOpen) return
+      // 实时档的块移动走源码档同一条命令。Option 上下是相邻块，焦点留在预览里。
+      if (
+        viewMode === 'live' &&
+        event.altKey &&
+        (event.code === 'ArrowUp' || event.code === 'ArrowDown')
+      ) {
+        const body = useNotesStore.getState().draft?.body ?? ''
+        const from = liveBlockRef.current?.from
+        const blocks = parseMarkdownBlocks(body)
+        const source = from === undefined ? null : narrowestBlockAtLine(blocks, from)
+        const slot = source === null ? null : siblingMoveSlot(blocks, body.split('\n'), source, event.code === 'ArrowUp' ? 'up' : 'down')
+        const target = slot === null ? undefined : blocks.find((block) => block.id === slot.targetId)
+        if (source !== null && slot !== null && target !== undefined) {
+          event.preventDefault()
+          const before = body
+          editorRef.current?.moveBlock(locatorOf(source), {
+            type: 'block',
+            locator: locatorOf(target),
+            before: slot.before
+          })
+          // 移动之后继续编的是被挪走的那一块，不是它原来占着的行。
+          const after = useNotesStore.getState().draft?.body ?? ''
+          const landed = matchBlockAfterMove(source, before, after)
+          if (landed !== null) {
+            liveCaretRef.current = null
+            livePointRef.current = null
+            setLiveFrom(landed.from)
+            // moveBlock 在源码区可见时会把焦点抢回去。实时档源码区是藏起来的，
+            // 焦点要回到正在编的这一块，否则接下来的 Home、退格都落空。
+            requestAnimationFrame(() => {
+              const live = document.querySelector('.md-live')
+              if (live instanceof HTMLElement) live.focus()
+            })
+          }
+        }
+        return
+      }
       if ((event.metaKey || event.ctrlKey) && event.code === 'KeyF') {
         event.preventDefault()
         openFind(event.altKey)
       }
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [closeFind, findOpen, hasDraft, openFind])
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [closeFind, findOpen, hasDraft, openFind, viewMode])
 
   // 换笔记就关掉「移动到…」—— 源定位器属于上一篇的正文
   useEffect(() => {
@@ -235,11 +529,11 @@ export function NotesView(): React.JSX.Element {
   }, [])
 
   /**
-   * 块菜单开着时,表格设置会就地给普通表补两行围栏 —— 块的行区间随之变化。
+   * 块菜单开着时,表格设置会就地给普通表补一行样式注释 —— 块的行区间随之变化。
    * 菜单里的复制 / 删除 / 下方插入都用快照里的 `block.from/to`,这里让快照跟着正文
-   * 重新定位;否则删表会漏掉收尾围栏,留下一段悬空的 ``` 把后面整篇吞成代码块。
+   * 重新定位;否则删表会漏掉那行注释,把注释留在原地。
    *
-   * 按 `from` 找而不是按行号:插围栏的位置**正好是块的起始行**,所以 from 前后不变。
+   * 按 `from` 找而不是按行号:注释插在块的开头(表格块从注释那行起算),所以 from 前后不变。
    */
   useEffect(() => {
     if (blockMenu === null || draft === null) return
@@ -284,13 +578,17 @@ export function NotesView(): React.JSX.Element {
   const onEditorScroll = useCallback(() => {
     /*
      * ⚠ 只在**分栏**下联动。
-     * 只预览时编辑区是 `display: none` —— 它的 scrollTop / clientHeight 全是 0 这类垃圾值。
-     * 而回写(拖完列宽写回正文)会让编辑区内容被替换、它一动就触发这里,于是拿垃圾值去
-     * 反推预览该滚到哪 → **预览被推到顶部**。用户报过:「只预览里调完列宽,页面回到最上面」。
-     * 只编辑时预览根本不渲染,同理。
+     * 实时档把源码区 `display: none`,它的 scrollTop / clientHeight 全是 0 这类垃圾值。
+     * 而回写(拖完列宽写回正文)会让源码区内容被替换、它一动就触发这里,于是拿垃圾值去
+     * 反推右栏该滚到哪 → **排版被推到顶部**。只源码时右栏根本不渲染,同理。
+     *
+     * 模式和开关在滚动发生时读,不关进这个回调。回调若只跟着 scrollSync 重建,
+     * 从实时切回分栏后这里仍记着旧模式,源码区一滚就直接 return,右栏不再跟着走。
+     * 反过来,从分栏切到实时时旧回调仍以为自己在分栏,藏起来的源码区一滚就把右栏推回顶部。
      */
-    if (viewMode !== 'split') return
-    if (!scrollSync) return
+    const { viewMode: mode, scrollSync: linked } = useNotesStore.getState()
+    if (mode !== 'split') return
+    if (!linked) return
     const ed = editorRef.current
     const pv = previewRef.current
     if (ed === null || pv === null) return
@@ -299,7 +597,7 @@ export function NotesView(): React.JSX.Element {
     const target = Math.min(Math.max(previewScrollFor(anchorsOf(pv), ed.topLine()), 0), max)
     pv.scrollTop = target
     syncLock.current.preview = pv.scrollTop // 读回:浏览器可能把值夹紧
-  }, [scrollSync, anchorsOf])
+  }, [anchorsOf])
 
   /**
    * 预览的滚动位置,「正文变了」之后要按原样放回去。
@@ -325,14 +623,16 @@ export function NotesView(): React.JSX.Element {
       }, 900)
     }
 
-    if (viewMode !== 'split') return // 同上:只有分栏时两边才谈得上「同一处」
-    if (!scrollSync) return
+    // 与编辑侧同一条:模式在滚动发生时读。切回分栏后这边也认得当前视图。
+    const { viewMode: mode, scrollSync: linked } = useNotesStore.getState()
+    if (mode !== 'split') return
+    if (!linked) return
     const ed = editorRef.current
     if (ed === null || pv === null) return
     if (Math.abs(pv.scrollTop - syncLock.current.preview) < 2) return
     ed.scrollToLine(editorLineFor(anchorsOf(pv), pv.scrollTop))
     syncLock.current.editor = ed.scrollMetrics().top
-  }, [scrollSync, anchorsOf, viewMode])
+  }, [anchorsOf])
 
   // 切模式 / 拖分隔条 / 换笔记之后,锚点全都变了 —— 缓存签名靠 scrollHeight,
   // 但宽度变化时高度可能刚好不变,这里显式作废一次
@@ -377,7 +677,9 @@ export function NotesView(): React.JSX.Element {
   useLayoutEffect(() => {
     const pv = previewRef.current
     if (pv === null || viewMode === 'edit') return
-    const body = pv.querySelector<HTMLElement>('.notes-preview-body')
+    // 实时档的折叠按钮是编辑器自己的装饰。塞进标题 DOM 会被当成正文。
+    if (viewMode === 'live') return
+    const body = previewFoldRoot(pv)
     if (body === null) return
     applyPreviewFoldDom(
       body,
@@ -387,6 +689,12 @@ export function NotesView(): React.JSX.Element {
       toggleHeadingFold
     )
   }, [draft?.id, draft?.body, viewMode, foldedKeys, previewOutline, toggleHeadingFold, t])
+
+  // 折叠集合变了，文档没变。通知编辑器重算装饰，按钮和隐藏区间才跟着换。
+  useLayoutEffect(() => {
+    if (viewMode !== 'live' || milkHost === null) return
+    milkHost.touch()
+  }, [viewMode, milkHost, foldedKeys, previewOutline])
 
   const renderDiagram = useCallback(
     (b: DiagramBlock): ReactNode => (
@@ -501,8 +809,8 @@ export function NotesView(): React.JSX.Element {
 
   /**
    * 表格边框的全局默认,以 CSS 变量下发到预览区。
-   * 单张表可以在 ```` ```table border=none ```` 里覆盖 —— 那层壳会自己再设一遍同名变量,
-   * 就近生效(内联样式优先级高于祖先的)。
+   * 单张表可以在表头上方写 `<!-- table: border=none -->` 覆盖 —— 那层 `.md-table-scope`
+   * 会自己再设一遍同名变量,就近生效(内联样式优先级高于祖先的)。
    */
   const tableBorder = settings?.notesTableBorder ?? 'thin'
   const tableColor = settings?.notesTableBorderColor ?? ''
@@ -562,6 +870,33 @@ export function NotesView(): React.JSX.Element {
     [setBody]
   )
 
+  /** 点嵌入地址栏上的铅笔 → 打开编辑框，带回当前地址 / 宽高 */
+  const onEditEmbed = useCallback((range: EmbedRange, spec: EmbedSpec) => {
+    setEmbedEdit({ range, url: spec.url, width: spec.width, height: spec.height })
+  }, [])
+
+  /** 嵌入编辑框的文案。useCallback 是必须的 —— 它是 NotePreview memo 的依赖 */
+  const embedLabels = useMemo(() => ({ edit: t('notes.embed.edit') }), [t])
+
+  /** 点公式右上角的铅笔 → 打开编辑框，带回 TeX 源码 */
+  const onEditMath = useCallback((range: EmbedRange, tex: string) => {
+    setMathEdit({ range, tex })
+  }, [])
+
+  /** 公式编辑框的文案。同样要是稳定引用 */
+  const mathLabels = useMemo(() => ({ edit: t('notes.math.editTitle') }), [t])
+
+  /** 点对齐块右上角的铅笔 → 打开编辑框，带回中间那几行 Markdown */
+  const onEditAlign = useCallback((range: EmbedRange, inner: string) => {
+    // 实时档首画用的正文可能落后一步，按最新正文重找区间，别改到别处。
+    const body = useNotesStore.getState().draft?.body
+    const at = body === undefined ? range : (findAlignRange(body, range, inner) ?? range)
+    // 区间里包着标签行之间的空行，编辑框里只摆正文，省得开头结尾各空两行。
+    setAlignEdit({ range: at, inner: inner.trim() })
+  }, [])
+
+  const alignLabels = useMemo(() => ({ edit: t('notes.align.edit') }), [t])
+
   /** 表格编辑的文案。useCallback 是必须的 —— 它是预览 memo 的依赖 */
   const tableLabels = useMemo(
     () => ({
@@ -578,9 +913,20 @@ export function NotesView(): React.JSX.Element {
       insertRowAbove: t('notes.table.insertRowAbove'),
       insertRowBelow: t('notes.table.insertRowBelow'),
       insertColumnLeft: t('notes.table.insertColumnLeft'),
-      insertColumnRight: t('notes.table.insertColumnRight')
+      insertColumnRight: t('notes.table.insertColumnRight'),
+      colAlign: t('notes.table.colAlign'),
+      alignDefault: t('notes.table.alignDefault'),
+      alignLeft: t('notes.table.alignLeft'),
+      alignCenter: t('notes.table.alignCenter'),
+      alignRight: t('notes.table.alignRight')
     }),
     [t]
+  )
+
+  /** 实时档表格格子的提示：单击就能改。预览 / 分栏档仍用双击文案。 */
+  const liveTableLabels = useMemo(
+    () => ({ ...tableLabels, editHint: t('notes.table.editHintLive') }),
+    [tableLabels, t]
   )
 
   // 离开模块 / 失焦 / 关窗:一律先把缓冲落盘。失败也只是保持 dirty,绝不丢。
@@ -679,7 +1025,6 @@ export function NotesView(): React.JSX.Element {
           </div>
           <NotesFooter />
         </div>
-        <NoteRefPicker />
       </div>
     )
   }
@@ -726,12 +1071,14 @@ export function NotesView(): React.JSX.Element {
           </div>
           <NotesFooter />
         </div>
-        <NoteRefPicker />
       </div>
     )
   }
 
   const metaLocked = draft.opaque || draft.unclosed
+  // 同一端口的 IPv4 / IPv6 算一条。锁住或 refs 认不出时只能看名单,一条都没有就不画按钮。
+  const linkedCount = uniqueByRefKey(draft.refs, refKey).length
+  const linkReadonly = metaLocked || draft.refsUnparsed
   // 只显示目录部分;根层笔记没有目录,那一段就不出现
   const dirPart = parentOf(draft.id)
 
@@ -810,69 +1157,37 @@ export function NotesView(): React.JSX.Element {
           </div>
         </div>
 
-        {/* 只有两行:标题行 + 这一行。视图切换在最左,竖线之后才是关联与标签 ——
-            关联/标签多的时候这一行会自然折行,不需要为它们单独留一行。 */}
+        {/* 只有两行:标题行 + 这一行。左边一枚固定大小的图标,悬停才写出切过去的名字。
+            点一下只换图标,按钮宽高不变。竖线之后是一枚关联按钮和标签,这一行放不下才换行。
+            分栏和联动滚动在底栏。 */}
         <div className="notes-meta">
-          <div className="notes-modes" role="group" aria-label={t('notes.mode.split')}>
-            {(['split', 'edit', 'preview'] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                className={'notes-mode-btn' + (viewMode === m ? ' active' : '')}
-                title={t(`notes.mode.${m}`)}
-                aria-label={t(`notes.mode.${m}`)}
-                aria-pressed={viewMode === m}
-                onClick={() => setViewMode(m)}
-              >
-                <i
-                  className={
-                    m === 'split'
-                      ? 'fa-solid fa-table-columns'
-                      : m === 'edit'
-                        ? 'fa-solid fa-pen'
-                        : 'fa-solid fa-eye'
-                  }
-                />
-              </button>
-            ))}
-          </div>
-          <span className="notes-meta-sep" aria-hidden="true" />
-          {/* 联动滚动只在分栏下有意义 —— 单栏时这个按钮不该出现 */}
-          {viewMode === 'split' && (
+          <div className="notes-modes">
             <button
               type="button"
-              className={'notes-sync-btn' + (scrollSync ? ' active' : '')}
-              title={scrollSync ? t('notes.sync.on') : t('notes.sync.off')}
-              aria-label={t('notes.sync.label')}
-              aria-pressed={scrollSync}
-              onClick={toggleScrollSync}
+              className="notes-mode-btn"
+              title={t(viewMode === 'live' ? 'notes.mode.edit' : 'notes.mode.live')}
+              aria-label={t(viewMode === 'live' ? 'notes.mode.edit' : 'notes.mode.live')}
+              onClick={() => setViewMode(viewMode === 'live' ? 'edit' : 'live')}
             >
-              <i className={scrollSync ? 'fa-solid fa-link' : 'fa-solid fa-link-slash'} />
+              <NoteViewSwitchGlyph to={viewMode === 'live' ? 'edit' : 'live'} />
             </button>
-          )}
-          <NoteRefChips
-            refs={draft.refs}
-            onRemove={metaLocked || draft.refsUnparsed ? undefined : removeRef}
-            onUpdate={
-              metaLocked || draft.refsUnparsed
-                ? undefined
-                : (old, next) => {
-                    removeRef(old)
-                    addRef(next)
-                  }
-            }
-          />
-          {!metaLocked && !draft.refsUnparsed && (
+          </div>
+          <span className="notes-meta-sep" aria-hidden="true" />
+          {(linkedCount > 0 || !linkReadonly) && (
             <button
               type="button"
               className="notes-add-ref"
               onClick={(e) => {
                 const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
-                openPicker(r.left, r.bottom + 6)
+                openPicker(r.left, r.bottom + 6, { readonly: linkReadonly })
               }}
             >
-              <i className="fa-solid fa-plus" />
-              <span>{t('notes.ref.add')}</span>
+              <i className={linkedCount > 0 ? 'fa-solid fa-link' : 'fa-solid fa-plus'} />
+              <span>
+                {linkedCount > 0
+                  ? t('notes.ref.linkedN').replace('{N}', String(linkedCount))
+                  : t('notes.ref.addLink')}
+              </span>
             </button>
           )}
           {!metaLocked && (
@@ -981,11 +1296,12 @@ export function NotesView(): React.JSX.Element {
         )}
 
         <div className="notes-shell" ref={shellRef}>
-          {/* 纯预览模式下**不卸载**编辑器:重建 CodeMirror 会丢滚动位置、撤销栈与选区 */}
+          {/* 纯预览与实时档都不卸载编辑器:重建 CodeMirror 会丢滚动位置、撤销栈与选区。
+              实时档的源码区藏起来,改动仍写回它,撤销栈才是同一份。 */}
           <div
             className="notes-pane notes-editor-pane"
             style={{
-              display: viewMode === 'preview' ? 'none' : 'flex',
+              display: viewMode === 'live' ? 'none' : 'flex',
               flex: viewMode === 'split' ? `${splitRatio} 1 0` : '1 1 0'
             }}
           >
@@ -1002,9 +1318,9 @@ export function NotesView(): React.JSX.Element {
               pinnedLine={blockMenu?.line ?? null}
               wikiTargets={wikiTargets}
             />
-            {findOpen && (
+            {findOpen && viewMode !== 'live' && (
               <NoteFindBar
-                handleRef={editorRef}
+                surface={findSurface}
                 body={draft.body}
                 memoryRef={findMemory}
                 replaceOpen={findReplace}
@@ -1029,9 +1345,57 @@ export function NotesView(): React.JSX.Element {
               className="notes-pane notes-preview-pane"
               style={{ flex: viewMode === 'split' ? `${1 - splitRatio} 1 0` : '1 1 0' }}
             >
-              <div className="notes-preview" ref={previewRef} onScroll={onPreviewScroll}>
+              <div
+                className="notes-preview"
+                ref={previewRef}
+                onScroll={onPreviewScroll}
+                onClickCapture={viewMode === 'live' ? onLiveClick : undefined}
+              >
+                {viewMode === 'live' ? (
+                  <MilkNote
+                    body={draft.body}
+                    noteId={draft.id}
+                    handleRef={editorRef}
+                    onHost={onMilkHost}
+                    onBlockMenu={openBlockMenu}
+                    readFold={() => liveFoldRef.current}
+                    // 表格的全局边框 / 颜色和预览档套同一组 CSS 变量。
+                    style={tableVars}
+                    preview={{
+                      body: () => useNotesStore.getState().draft?.body ?? draft.body,
+                      prefixLines: () => 0,
+                      replaceBody: (next) => setBody(next),
+                      resolveImage: resolvePreviewSrc,
+                      renderDiagram,
+                      renderMath,
+                      highlight: HIGHLIGHT,
+                      copyCodeLabel: t('common.copy'),
+                      calloutLabel,
+                      onResizeMedia,
+                      onEditEmbed,
+                      embedLabels,
+                      onEditMath,
+                      mathLabels,
+                      onEditAlign,
+                      alignLabels,
+                      tableLabels: liveTableLabels,
+                      resolveWiki,
+                      onWikiClick,
+                      wikiLabels
+                    }}
+                  />
+                ) : (
+                <LiveScopeProvider
+                  value={{
+                    block: null,
+                    body: draft.body,
+                    handleRef: editorRef,
+                    onSplit: () => {}
+                  }}
+                >
                 <NotePreview
                   body={draft.body}
+                  editingLine={null}
                   resolveImage={resolvePreviewSrc}
                   onToggleTask={onToggleTask}
                   renderDiagram={renderDiagram}
@@ -1040,6 +1404,12 @@ export function NotesView(): React.JSX.Element {
                   resolveEmbed={resolvePreviewSrc}
                   onResizeMedia={onResizeMedia}
                   onResizeEmbed={onResizeEmbed}
+                  onEditEmbed={onEditEmbed}
+                  embedLabels={embedLabels}
+                  onEditMath={onEditMath}
+                  mathLabels={mathLabels}
+                  onEditAlign={onEditAlign}
+                  alignLabels={alignLabels}
                   copyCodeLabel={t('common.copy')}
                   onEditTable={onEditTable}
                   tableLabels={tableLabels}
@@ -1048,8 +1418,21 @@ export function NotesView(): React.JSX.Element {
                   onWikiClick={onWikiClick}
                   wikiLabels={wikiLabels}
                 />
+                </LiveScopeProvider>
+                )}
                 <NoteBacklinks listing={backlinks} onOpen={openBacklink} />
               </div>
+              {findOpen && viewMode === 'live' && (
+                <NoteFindBar
+                  surface={findSurface}
+                  body={draft.body}
+                  memoryRef={findMemory}
+                  replaceOpen={findReplace}
+                  focusNonce={findFocus}
+                  onToggleReplace={() => setFindReplace((current) => !current)}
+                  onClose={closeFind}
+                />
+              )}
               <PreviewOutlineRail
                 key={draft.id}
                 previewRef={previewRef}
@@ -1070,18 +1453,15 @@ export function NotesView(): React.JSX.Element {
           )}
         </div>
 
-        {/* 排版按钮只对编辑有意义:纯预览时换成通用底栏(左侧留空,右侧仓库入口)。
-            两者二选一 —— 同时渲染会出现两条 38px 横条。 */}
-        {viewMode !== 'preview' ? (
-          <NoteToolbar
-            handleRef={editorRef}
-            body={draft.body}
-            onDiagram={() => openDiagramAt(null)}
-            onEmbed={() => openEmbedAt(null)}
-          />
-        ) : (
-          <NotesFooter />
-        )}
+        {/* 实时、源码、分栏都能改字,底栏一直是排版工具条。
+            通用底栏只留给空态和文件页。 */}
+        <NoteToolbar
+          handleRef={editorRef}
+          body={draft.body}
+          liveHost={viewMode === 'live' ? milkHost : null}
+          onDiagram={() => openDiagramAt(null)}
+          onEmbed={() => openEmbedAt(null)}
+        />
       {blockMenu !== null && (
         <NoteBlockMenu
           key={`${blockMenu.block.from}:${blockMenu.line}`}
@@ -1135,7 +1515,6 @@ export function NotesView(): React.JSX.Element {
           onClose={() => setMovePicker(null)}
         />
       )}
-      <NoteRefPicker />
       <DiagramDialog
         target={diagram}
         onClose={() => {
@@ -1144,6 +1523,11 @@ export function NotesView(): React.JSX.Element {
         }}
         onInsert={(source) => {
           const at = insertLineRef.current
+          // 实时档:底栏打开、没有指定行时插到编辑器当前光标/选区,和其余工具一致。
+          if (at === null && viewMode === 'live' && milkHost !== null) {
+            milkHost.run({ kind: 'fence', lang: 'mermaid', body: source })
+            return
+          }
           if (at === null) {
             editorRef.current?.insertFence('mermaid', source)
           } else {
@@ -1168,14 +1552,41 @@ export function NotesView(): React.JSX.Element {
         }}
       />
       <EmbedDialog
-        open={embedOpen}
+        open={embedOpen || embedEdit !== null}
+        initial={embedEdit === null ? null : { url: embedEdit.url, height: embedEdit.height }}
         onClose={() => {
           insertLineRef.current = null
           setEmbedOpen(false)
+          setEmbedEdit(null)
         }}
         onInsert={({ url, height }) => {
+          // 编辑已有嵌入：按围栏行区间整段重写，地址 / 宽高一起换。
+          if (embedEdit !== null) {
+            const cur = useNotesStore.getState().draft
+            const next =
+              cur === null
+                ? null
+                : setEmbedSpecInBody(cur.body, embedEdit.range, {
+                    url,
+                    width: embedEdit.width,
+                    height
+                  })
+            if (cur !== null) {
+              if (next === null) {
+                showToast(t('notes.media.resizeFailed'), '#fbbf24', 'fa-triangle-exclamation')
+              } else if (next !== cur.body) {
+                setBody(next)
+              }
+            }
+            setEmbedEdit(null)
+            return
+          }
           const body = height === null ? url : `${url}\nheight: ${height}`
           const at = insertLineRef.current
+          if (at === null && viewMode === 'live' && milkHost !== null) {
+            milkHost.run({ kind: 'fence', lang: 'embed', body })
+            return
+          }
           if (at === null) {
             editorRef.current?.insertFence('embed', body)
           } else {
@@ -1183,6 +1594,38 @@ export function NotesView(): React.JSX.Element {
             if (at.mode === 'below') editorRef.current?.insertBlockBefore(at.line, block, block.length)
             else editorRef.current?.insertAtLine(at.line, block, block.length)
             insertLineRef.current = null
+          }
+        }}
+      />
+      <MathDialog
+        open={mathEdit !== null}
+        initial={mathEdit === null ? null : { tex: mathEdit.tex }}
+        onClose={() => setMathEdit(null)}
+        onSave={(tex) => {
+          const cur = useNotesStore.getState().draft
+          if (cur === null || mathEdit === null) return
+          const next = setMathInBody(cur.body, mathEdit.range, tex)
+          if (next === null) {
+            showToast(t('notes.media.resizeFailed'), '#fbbf24', 'fa-triangle-exclamation')
+          } else if (next !== cur.body) {
+            setBody(next)
+          }
+        }}
+      />
+      <AlignDialog
+        open={alignEdit !== null}
+        initial={alignEdit === null ? null : { inner: alignEdit.inner }}
+        onClose={() => setAlignEdit(null)}
+        onSave={(inner) => {
+          const cur = useNotesStore.getState().draft
+          if (cur === null || alignEdit === null) return
+          // 没改就不写回：重写会把标签行之间的空行收掉，白白把笔记标脏。
+          if (inner.trim() === alignEdit.inner.trim()) return
+          const next = setAlignBody(cur.body, alignEdit.range, inner)
+          if (next === null) {
+            showToast(t('notes.media.resizeFailed'), '#fbbf24', 'fa-triangle-exclamation')
+          } else if (next !== cur.body) {
+            setBody(next)
           }
         }}
       />
@@ -1194,6 +1637,7 @@ export function NotesView(): React.JSX.Element {
 /** 预览:走 markdown 的 extended 模式(与帮助页/AI 消息共用一份实现,互不影响) */
 function NotePreview({
   body,
+  editingLine,
   resolveImage,
   onToggleTask,
   renderDiagram,
@@ -1202,6 +1646,12 @@ function NotePreview({
   resolveEmbed,
   onResizeMedia,
   onResizeEmbed,
+  onEditEmbed,
+  embedLabels,
+  onEditMath,
+  mathLabels,
+  onEditAlign,
+  alignLabels,
   copyCodeLabel,
   onEditTable,
   tableLabels,
@@ -1211,6 +1661,8 @@ function NotePreview({
   wikiLabels
 }: {
   body: string
+  /** 实时档正在编的那一行。这一块的预览不再重画，编辑面自己拿着那一份字 */
+  editingLine: number | null
   resolveImage: (src: string) => string | null
   onToggleTask: (line: number, next: boolean) => void
   renderDiagram: (b: DiagramBlock) => ReactNode
@@ -1219,10 +1671,16 @@ function NotePreview({
   resolveEmbed: (url: string) => string | null
   onResizeMedia: (target: MediaTarget, size: MediaSize) => void
   onResizeEmbed: (range: EmbedRange, size: MediaSize) => void
+  onEditEmbed: (range: EmbedRange, spec: EmbedSpec) => void
+  embedLabels: { edit: string }
+  onEditMath: (range: EmbedRange, tex: string) => void
+  mathLabels: { edit: string }
+  onEditAlign: (range: EmbedRange, inner: string) => void
+  alignLabels: { edit: string }
   copyCodeLabel: string
   onEditTable: (body: string) => void
   tableLabels: TableLabels
-  /** 表格边框的全局默认(单表可用 ```table 围栏覆盖) */
+  /** 表格边框的全局默认(单表可用表头上方的 `<!-- table: -->` 注释覆盖) */
   tableVars: CSSProperties
   resolveWiki: (target: string) => WikiResolution | null
   onWikiClick: (link: WikiLink, resolved: WikiResolution | null) => void
@@ -1244,6 +1702,12 @@ function NotePreview({
         resolveEmbed,
         onResizeMedia,
         onResizeEmbed,
+        onEditEmbed,
+        embedLabels,
+        onEditMath,
+        mathLabels,
+        onEditAlign,
+        alignLabels,
         copyCodeLabel,
         onEditTable,
         tableLabels,
@@ -1252,8 +1716,10 @@ function NotePreview({
         resolveWiki,
         onWikiClick,
         wikiLabels,
-        // 块级元素带上源行号 —— 编辑区与预览区的联动滚动全靠它
-        lineAnchors: true
+        // 块级元素带上源行号 —— 编辑区与预览区的联动滚动全靠它,实时档也靠它找到点中的那一块
+        lineAnchors: true,
+        liveLine: editingLine,
+        renderLive: editingLine === null ? undefined : renderLiveSlot
       }),
     [
       body,
@@ -1265,13 +1731,20 @@ function NotePreview({
       resolveEmbed,
       onResizeMedia,
       onResizeEmbed,
+      onEditEmbed,
+      embedLabels,
+      onEditMath,
+      mathLabels,
+      onEditAlign,
+      alignLabels,
       copyCodeLabel,
       onEditTable,
       tableLabels,
       resolveWiki,
       onWikiClick,
       wikiLabels,
-      renderMath
+      renderMath,
+      editingLine
     ]
   )
 

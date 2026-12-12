@@ -172,9 +172,20 @@ The left pane is the list (its search box looks at the **body**, not just titles
 The title is shown as a whole path: the `folder/` prefix and the `.md` suffix are greyed out (they follow the file's
 location and are not editable) — the middle part is the name you can change, and the file follows it when you leave the field.
 
-There are only two rows up top: the title, and one row of "view switcher | links and tags". The switcher is three icon
-buttons (split / edit-only / preview-only, with tooltips); the vertical bar separates it from the service links and tags,
-which wrap onto more lines only when there are many. At the right end of the title row sit this note's actions:
+There are only two rows up top: the title, and one row of "view switcher | links and tags". The switcher is one
+fixed-size icon; the tooltip names where it goes: "Source" while you are in live, "Live" while you are in source or split. Clicking only swaps the icon — the button does not change size. In live the mark is a terminal prompt; in source or split it is three left-aligned lines, the last one shorter. Live is the default when a note opens: headings, paragraphs and lists are typeset, and you edit by clicking into the text. The file still stores Markdown source.
+The source pane itself is never read-only. To put a typeset pane beside it, use "Split" at the right of the bottom bar, just left of the character count: editable source on the left, a read-only typeset pane on the right. It appears only in source, and clicking it again returns to source alone. In split, a scroll-link button sits next to it.
+To the right of the bar sit one link button and the tags. With nothing linked the button reads "Add link"; once something is linked it reads "N linked". Opening it uses the same list: check to link, uncheck to remove, instead of one chip per service. Tags, the button and the updated time flow left to right and wrap only when the line is full.
+Typing Markdown notation also renders **as you type**: `**bold**`, `*italic*`, `` `inline code` ``, `# heading`,
+`- list`, `> quote`, `> [!note] callout`, a three-backtick code fence, `---`, `~~strikethrough~~`, `==highlight==`, `~sub~`, `^sup^`,
+`$math$`, `[text](url)`, `<https://…>` and `[[wikilinks]]`; the file is still written back with the original notation.
+
+**⌘F** finds in the current note from live, source and split, and **⌘⌥F** opens replace. Find always matches the Markdown source:
+in live, visible hits are painted on the typeset text; in source and split they are painted on the source. Replace writes the source, so the count and the write are the same text.
+Hits that live only in notation, link destinations or HTML tags still count and can be jumped to, but there is no glyph to paint.
+**⌘Z** inside the find field undoes only what you typed there; press Esc to close the panel, then **⌘Z** undoes the replacement in the note.
+
+At the right end of the title row sit this note's actions:
 **reference in AI** (✨, see "Referencing notes in the AI"), **export**, delete. Pinning stays on the rail row
 (the thumbtack that appears on hover); the title row does not repeat it. Export can write this note as
 **Markdown** (a full `.md`, frontmatter included), **HTML**, or **PDF**. Export uses **what is currently in the
@@ -217,25 +228,24 @@ there directly: the app notices and refreshes on its own, no restart needed.
 
 ### Linking to a service
 
-This is what makes it different from a plain notebook. "Link service" attaches a note to:
+This is what makes it different from a plain notebook. "Add link" (or "N linked", once something is attached) attaches a note to:
 
 - a **Launch Agent** (by Label)
 - a **cron job**
 - a **port service**
 
-The note then shows a chip like "Launch Agent · com.foo.bar", and **clicking it jumps straight to that service**.
+Linked services are not laid out as chips. Open the button and it is the same list: linked rows are already checked, checking another adds it, and unchecking removes it. There is no separate "linked" group and no extra Add step.
 The other direction works too: the "More" menu on an Agents card, a port service's "Configure" panel and a cron job's action row all offer "Related notes", which opens the list filtered to that service.
 
 **A port-service link survives process restarts** — it records "port + program name", not the PID.
-If the object changed but the link is still resolvable (scope moved, command edited) the chip turns amber with a button to update it; only a genuinely missing object shows as stale.
+If the object changed but the link is still resolvable (scope moved, command edited) that row turns amber with a button to update it; a genuinely missing object stays in the list, marked stale, and unchecking removes it.
 
 ### Autosave and conflicts
 
 While editing, a toolbar sits along the bottom: on the left the usual formatting buttons (bold / italic / inline code /
 link | heading / list / task / quote | code block / image / **table** / **page embed** / **diagram**), on the right a
 character count — or a short hint while the note is empty. `⌘B` / `⌘I` / `⌘K` map to bold, italic and link.
-**Switching to preview-only folds the whole bar away** — formatting buttons only make sense while editing, and the
-preview gets that height back.
+Live, source and split can all edit, so the formatting bar stays. The plain footer only appears when no note is open, or when a non-note file is open.
 
 The editor is a **source editor**: monospace, every line exactly the same height. Headings do not grow, code
 blocks get no background panel, quotes get no bar — it does two things only: **colour** (markers dimmed,
@@ -264,6 +274,64 @@ Three things worth knowing:
 - **The file is edited outside the app**: the app reloads it and tells you. If you had unsaved changes at that moment, a banner asks whether to use the disk version or keep yours — **neither side is lost by default**.
 - **Frontmatter keys the app does not recognise** (Obsidian's `aliases`, `cssclasses`, …) are **preserved verbatim** and never rewritten. If the whole frontmatter block is in a shape it cannot parse (e.g. an unclosed fence), the app treats the file as plain body and only warns.
 
+**External links** (`[text](https://…)`) open in your system browser instead of navigating the app: click one in
+preview, or in Live hover it and hit ↗ in the tooltip (⌘ / Ctrl-click works too).
+
+### Selecting text
+
+Body text in Live drag-selects like any editor: inside highlights, superscripts, subscripts, links and inline code
+alike. Even a few-pixel drag inside a narrow glyph keeps its selection after you release, and typing replaces the
+selected text. With highlighted, superscript or subscript text selected, the matching quick-toolbar button is lit;
+clicking it again removes that mark.
+
+Text drawn by read-only widgets — table cells, alignment blocks, diagram error source, formula source, embed URLs —
+can be drag-selected and copied as well; typing, Delete, formatting shortcuts or Cut over such a selection only
+affects that rendering and never rewrites the Markdown body. Images, canvases, iframes and resize handles are not
+text: clicking them selects the module instead of placing a caret.
+
+### Selecting and deleting blocks
+
+In Live, images / video / audio / PDFs, tables, diagrams, formulas, page embeds, alignment wrappers, block quotes
+(including callouts), detail blocks, plain code blocks and inline images can all be selected as a whole. Hover the
+block itself (blank space on the line beside an image / PDF doesn't count) and
+its frame lights up with the same outline as the resize frame, with a **rounded-square delete badge at the top right**:
+20px, hairline accent border, surface background — the same size and icon language as the resize handle at the bottom
+right, filling in only on hover. Images, diagrams, formulas and embeds select on a single click (single-click
+no longer opens the image viewer — double-click still does); block quotes, detail blocks and plain code blocks keep
+their body editable and can be deleted straight from the badge. Tables are the exception: in Live a single click on
+a cell edits that cell, and you select the whole table by clicking its frame or the blank margin around it.
+
+- click the badge, or press **Delete / Backspace** while selected, to remove the block;
+- with the caret right next to a block, the key removes it too — Delete at the end of the previous paragraph,
+  or Backspace at the start of the next one;
+- when focus is in an input or the source editor, Delete goes to typing instead;
+- `Esc` or a click on empty space clears the selection.
+
+While a table row or column handle is hovered, a row or column is selected, or rows / columns are being reordered,
+the module frame and delete badge step aside together with the native table outline and resize handle — including
+the resize handles of images / videos / diagrams inside cells — and come back when the row / column action ends.
+You never see a handle without its frame, and two frames never stack.
+
+Editing a cell is the other way round: while the pointer rests on the cell's input / checkbox, the table's frame,
+delete badge and bottom-right resize handle all stay together (same as Preview) — never a lone handle. That also
+holds right after **⌘ / Ctrl + Enter** commits, as long as the pointer has not moved away.
+
+After selecting one block, moving the pointer onto another block moves the frame and delete badge to that block.
+When the pointer leaves a block box, the frame, badge and the resize handle all disappear together — a selected
+block never keeps a frame hanging next to the caret. The selection itself stays, so Delete / Backspace and the
+delete badge still work; only one block is lit at a time.
+
+**Inside nested containers the innermost module wins.** Tables, diagrams, code blocks and images nested inside a
+table cell, and tables / diagrams inside an alignment wrapper, each get their own hover, click selection and delete.
+Click the outer table's header, frame edge or empty space to select the outer one — there is no separate
+"select parent" button. Deleting an inner module leaves the outer table, the `<div align>` wrapper and the other
+cells untouched.
+
+v1 boundary: lists / quotes / detail blocks nested inside a table cell still select the outer table, and modules
+inside a nested table's own cells are not separately selectable (the nested table itself is).
+
+Deleting only changes the Markdown body — **files under `assets/` are never removed** — and `⌘Z` undoes it.
+
 ### Diagrams (Mermaid)
 
 The rightmost toolbar button inserts a diagram. Pick a type (flowchart / mindmap / sequence / class / state / ER /
@@ -288,8 +356,9 @@ Start a quote with `> [!NOTE]` and the whole block renders as a card with an ico
 ```
 
 Five types: `NOTE` (blue) · `TIP` (green) · `IMPORTANT` (purple) · `WARNING` (amber) · `CAUTION` (red).
-The marker may be followed by a custom title; without one the type name is used. The body takes lists, code
-blocks, images — anything.
+The marker may be followed by a custom title; without one the type name is used. A custom title takes inline
+Markdown too — `==highlight==`, `~sub~`, `^sup^`, bold and links render in both live and preview modes.
+The body takes lists, code blocks, images — anything.
 
 **Typing `> [` in the editor pops up the five types**, Enter inserts the whole skeleton, and what you type next
 is the body. Callout markers are colour-coded in the editor too, so a warning reads as a warning at a glance.
@@ -411,6 +480,19 @@ That is deliberate: the moment headings grow or code blocks get a background, li
 matching and it reads like a **rendered document** rather than source you are editing. **Typesetting
 is the preview pane's job.**
 
+### Line breaks
+
+- **A line break inside one paragraph (soft break)**: just press Enter. In Markdown this is still
+  one paragraph; this app's preview and live editor show the newline, but some Markdown readers
+  fold soft breaks into a space. Use a hard break when the break must survive elsewhere.
+- **A hard break**: leave **two spaces** at the end of the line before the newline, or put a `\`
+  there. Source, preview and the live editor all show a break, and other Markdown tools agree.
+- **A new paragraph**: leave a blank line (press Enter twice in the source editor; once in the
+  live editor). Paragraph spacing only appears between paragraphs.
+
+In the live editor, **Enter** starts a new paragraph and **Shift+Enter** adds a line break inside
+the current one (written back to source as a trailing `\`).
+
 ### Size: written in the brackets, or dragged out
 
 Images, video, audio and PDF carry their size in the alt text — Obsidian's syntax, which Obsidian
@@ -432,9 +514,22 @@ it says so and **changes nothing**, rather than picking one at random.
 
 ### Tables are editable in place
 
-**Double-click a cell** in the preview to edit it (Enter commits, Escape cancels), and the table
-re-aligns itself. Hover the table and `×` buttons appear in the row gutter and on the header cells
+**Click a cell** in Live to edit it (double-click works too; Preview / Split still require a double-click).
+**The caret lands next to the text you clicked** — only a click on empty cell space puts it at the end.
+Enter inserts a line break, **⌘ / Ctrl + Enter** commits, Escape cancels, clicking elsewhere also saves, and the
+table re-aligns itself; a line break is written back into the source as `<br>`. Opening the editor does not change
+the column width: the cell keeps the width it had, and typing wraps inside it — widths change only through auto-fit
+or by dragging a column edge. The cell, row and table grow or
+shrink with the content as you type, and with the pointer resting on the table the module frame and delete badge
+follow the table's height in real time. The same single- / double-click
+editing works for tables inside quotes, nested quotes, callouts, details blocks, aligned blocks, lists, or nested
+inside another table's cell. In Live, clicking the table frame or the blank margin around it selects the whole
+table. Hover the table and `×` buttons appear in the row gutter and on the header cells
 (delete that row / column); below the table sit "add row" and "add column".
+**Click a column handle** to choose that column's alignment (default / left / centre / right) — the
+separator row's `:---` / `:---:` / `---:` is rewritten. **Hover a horizontal row line** and a `+`
+appears; click it to insert a row just below that line (on the header's bottom edge, the new row
+goes right after the header).
 
 What changes is the **source**: re-aligning only touches whitespace, never cell content. Deleting the
 last remaining column is refused — a table with no columns is not a table.
@@ -445,10 +540,10 @@ last remaining column is refused — a table with no columns is not a table.
 they all come from that same line of source, and writing back by line number would corrupt the row.
 Images / video / diagrams inside a cell scale with the cell.
 
-**Column widths and row heights** live in the ````table fence (`cols=200,100,auto`, `rows=80,40`), or
-you can **drag a column / row boundary** in the preview and the number is written back on release. For
-"image left, text right" layouts, add `layout` to the fence — the table becomes a grid: no borders,
-and the first row stops being a header.
+**Column widths and row heights** live in the style comment directly above the table
+(`cols=200,100,auto`, `rows=80,40`), or you can **drag a column / row boundary** in the preview and the
+number is written back on release. For "image left, text right" layouts, add `layout` to the comment —
+the table becomes a grid: no borders, and the first row stops being a header.
 
 For live examples, open the **Notes feature tour** note in your notes folder.
 
@@ -457,22 +552,36 @@ For live examples, open the **Notes feature tour** note in your notes folder.
 GFM's table syntax has nowhere to put attributes, so borders work in two levels:
 
 - **Global**: Settings › Notebook › Table style — border weight (none / thin / medium / thick) and colour.
-- **Per table**: wrap the table in a `table` fence and override only what you name:
+- **Per table**: write one HTML comment **above** the table (a blank line between the comment and the
+  header is fine — live mode writes one back) and override only what you name:
 
 ````markdown
-```table border=none
+<!-- table: border=none -->
 | Borderless | Still readable via alignment |
 |---|---|
 | A | B |
-```
 ````
 
-Only two keys are recognised: `border=none|thin|medium|thick` and `color=#8b5cf6` (or a colour name).
-Unknown keys are ignored — one misspelled word should not turn a table into an error message.
+The recognised keys are `border=none|thin|medium|thick`, `color=#8b5cf6` (or a colour name), plus
+`width=` `cols=` `rows=` `head=` `fill=` and the bare word `layout`. Unknown keys are ignored —
+one misspelled word should not turn a table into an error message.
 
-The trade-off is that this fence shows up as a code block in Obsidian / GitHub. So use it for the
-**occasional** table; the default lives in Settings, and a note with no fences at all still gets
-consistent, good-looking tables.
+Many options can go one per line with `-->` closing on its own line — it is still a standard HTML
+comment, hidden by other editors just the same:
+
+````markdown
+<!-- table:
+  border=thin
+  width=420
+-->
+| A | B |
+|---|---|
+````
+
+HTML comments are hidden by the app's own preview / live mode as well as by Obsidian / GitHub /
+VS Code previews, and the table itself stays plain
+GFM, so the file neither turns into a code block elsewhere nor loses its layout. The default lives in
+Settings, and a note with no comments at all still gets consistent, good-looking tables.
 
 ### Code blocks
 
@@ -492,7 +601,9 @@ shown as plain text rather than mis-coloured.
 pops up the five types.**
 
 **A plain quote (a line starting with `> `, no `[!TYPE]`) is rendered block by block too** — it
-takes lists, code blocks, tables and nested quotes.
+takes lists, code blocks, tables and nested quotes. In live mode the toolbar can also add headings,
+lists, code blocks, tables, dividers, alignment, images and collapsible blocks inside a quote; every
+line keeps its `>` prefix on write-back, so the new blocks and the caret stay in the quote.
 
 This syntax is native to Obsidian and understood by GitHub — the file does not turn into plain text
 elsewhere.
@@ -523,7 +634,7 @@ on the metadata row turns it off.
 | Callout | `> [!WARNING]` |
 | Task list | `- [ ] something` |
 | Table | `\| a \| b \|` then `\|---\|---\|` |
-| Borderless table | wrap in ` ```table border=none ` |
+| Borderless table | write `<!-- table: border=none -->` directly above it |
 | Code block | ` ```bash ` |
 | Image size | `![cover\|300](assets/a.png)` |
 | Video / audio / PDF | `![](assets/a.mp4)` (the extension picks the control) |

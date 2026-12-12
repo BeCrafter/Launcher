@@ -51,11 +51,9 @@ const PDF_DOC = [
 const TABLE_DOC = [
   '# 表格缩放',
   '',
-  '```table',
   '| 列一 | 列二 |',
   '| --- | --- |',
   '| 甲 | 乙 |',
-  '```',
   '',
   '表格下面的说明文字。'
 ].join('\n')
@@ -77,7 +75,7 @@ const DIAGRAM_DOC = [
  * `handleIn` 是角柄的宿主(拖动时它带 `.dragging`),`anchor` 是角柄该贴住的那一层 ——
  * 两者并不总是同一个元素:表格的角柄挂在带 24px 新增条留白的外层块上,要贴的是里面的表格。
  */
-async function geometry(ctx, spec) {
+export async function geometry(ctx, spec) {
   return ctx.cdp.json(`(() => {
     const host = document.querySelector(${JSON.stringify(spec.handleIn)})
     const anchor = document.querySelector(${JSON.stringify(spec.anchor)})
@@ -111,7 +109,7 @@ async function outlineOf(ctx, selector) {
 }
 
 /** 把指针停到预览左上角的空白处,别让上一步的悬停串进这一条断言 */
-async function parkPointer(ctx) {
+export async function parkPointer(ctx) {
   const at = await ctx.cdp.json(`(() => {
     const b = document.querySelector('.notes-preview-body')?.getBoundingClientRect()
     return b === undefined || b === null ? null : { x: Math.round(b.left + 4), y: Math.round(b.top + 4) }
@@ -121,7 +119,7 @@ async function parkPointer(ctx) {
 }
 
 /** 把区块滚到视口中间,再量坐标 —— 预览区会滚动,直接量到的坐标可能落在视口外 */
-async function reveal(ctx, selector) {
+export async function reveal(ctx, selector) {
   await ctx.cdp.eval(
     `document.querySelector(${JSON.stringify(selector)})?.scrollIntoView({ block: 'center', inline: 'nearest' })`
   )
@@ -129,7 +127,7 @@ async function reveal(ctx, selector) {
 }
 
 /** 指针移到角柄外侧那半圈:透明时也命中得到,移上去区块就进入 :hover */
-async function moveToHandle(ctx, spec) {
+export async function moveToHandle(ctx, spec) {
   const before = await geometry(ctx, spec)
   ok(before !== null, `找到 ${spec.handleIn} 的缩放角柄`)
   await ctx.cdp.mouse('mouseMoved', before.handle.cx, before.handle.cy)
@@ -148,10 +146,10 @@ async function moveToHandle(ctx, spec) {
 /**
  * 角柄必须贴着 `anchor` 的右下角,画在框外 `offset` px。
  *
- * `offset` 默认 7(与 `.md-resize-handle { right/bottom: -7px }` 一致);
- * 嵌入的描边画在带 1px 边框的整张卡片上,角柄相对卡片只差 6px,由调用方传入。
+ * `offset` 默认 10(与 `.md-resize-handle { right/bottom: -10px }` 一致);
+ * 嵌入的描边画在带 1px 边框的整张卡片上,角柄相对卡片只差 9px,由调用方传入。
  */
-function assertCorner(g, label, offset = 7) {
+function assertCorner(g, label, offset = 10) {
   ok(g !== null, `${label}:角柄存在`)
   ok(
     g.hit,
@@ -168,7 +166,7 @@ function assertCorner(g, label, offset = 7) {
 }
 
 /** 按住角柄拖 `dx`/`dy`;拖到一半断言区块进入拖拽态、角柄还在,松手后返回首尾几何 */
-async function dragHandle(ctx, spec, dx, dy) {
+export async function dragHandle(ctx, spec, dx, dy) {
   const start = await moveToHandle(ctx, spec)
   await ctx.cdp.mouse('mousePressed', start.handle.cx, start.handle.cy, { buttons: 1 })
   const steps = 6
@@ -360,7 +358,7 @@ export default [
       ok(startBox !== null, '量到嵌入的 iframe 盒子')
 
       const hovered = await moveToHandle(ctx, embed)
-      assertCorner(hovered, '悬停时', 6)
+      assertCorner(hovered, '悬停时', 9)
       // 整张卡片(含地址栏)一圈描边;里面的 iframe 盒子不能再画第二个框
       const cardOutline = await outlineOf(ctx, card)
       eq(cardOutline.style, 'solid', '悬停时整张嵌入卡片出现描边')
@@ -368,7 +366,7 @@ export default [
       eq((await outlineOf(ctx, box)).style, 'none', '内层 iframe 盒子不重复描边')
 
       const { end } = await dragHandle(ctx, embed, -120, 40)
-      assertCorner(end, '拖动后', 6)
+      assertCorner(end, '拖动后', 9)
 
       // 卡片与内容同宽:曾经出现「框停在栏宽、iframe 自己变宽」的错位
       const sizes = await ctx.cdp.json(`(() => {
@@ -448,7 +446,7 @@ export default [
   {
     id: 'resize/table-handle',
     area: 'resize',
-    title: '表格:角柄贴在表格右下角(不被外层 24px 新增条留白推偏),描边画在表格上;拖角柄改宽并写回围栏 width=',
+    title: '表格:角柄贴在表格右下角(不被外层 24px 新增条留白推偏),描边画在表格上;拖角柄改宽并写回样式注释 width=',
     tags: ['resize', 'table'],
     fixture: TABLE_DOC,
     async run(ctx) {
@@ -479,8 +477,8 @@ export default [
 
       await ctx.waitSaved()
       const body = await ctx.savedBody()
-      const m = /^```table width=(\d+)$/m.exec(body ?? '')
-      ok(m !== null, `表格宽度应写回围栏信息串,实际正文:\n${body}`)
+      const m = /^<!-- table: width=(\d+) -->$/m.exec(body ?? '')
+      ok(m !== null, `表格宽度应写回表头上方的样式注释,实际正文:\n${body}`)
       ok(
         Math.abs(Number(m[1]) - end.anchor.width) <= 2,
         `写回的宽度应与渲染宽度一致(写回 ${m[1]},渲染 ${end.anchor.width.toFixed(1)})`

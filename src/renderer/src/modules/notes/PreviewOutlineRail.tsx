@@ -17,7 +17,7 @@ import {
   type RefObject
 } from 'react'
 import { useT } from '../../hooks/useT'
-import { findDirectHeading } from '../../lib/preview-fold'
+import { findDirectHeading, previewFoldRoot } from '../../lib/preview-fold'
 import {
   OUTLINE_EDGE,
   OUTLINE_EDGE_SPEED,
@@ -38,6 +38,8 @@ import {
 const ACTIVE_OFFSET = 28
 /** 跳转后正文标题的定位底色,和 CSS 动画同长;动画没播完也要拆掉 */
 const LOCATE_MS = 1080
+/** 最后一次滚动之后,滚动条还要留多久才隐去 */
+const OUTLINE_SCROLL_IDLE_MS = 650
 
 const locateCleanup = new WeakMap<HTMLElement, () => void>()
 
@@ -121,6 +123,12 @@ export function PreviewOutlineRail({
   /** 上一帧拇指对准的刻度。换了一篇笔记(旧键不在)时直接落上,不从旧位置滑过来。 */
   const thumbKeyRef = useRef<string | null>(null)
   const [edge, setEdge] = useState({ above: false, below: false })
+  /**
+   * 目录列表正在滚动。滚动条只在真的滚的时候浮出来,鼠标停上去不显示;
+   * CSS 没有「正在滚动」这种伪类,只能靠 scroll 事件加一个短命的标记。
+   */
+  const [scrolling, setScrolling] = useState(false)
+  const scrollIdleRef = useRef<number | null>(null)
   const positions = useRef<{ sig: string; list: HeadingPosition[] }>({ sig: '', list: [] })
   // 点了滚不到顶的标题时,当前项停在它上面,直到用户自己滚动。
   const pinRef = useRef<OutlinePin | null>(null)
@@ -151,7 +159,7 @@ export function PreviewOutlineRail({
         ...foldedKeys
       ].join(',')}`
       if (positions.current.sig === sig) return positions.current.list
-      const body = pv.querySelector<HTMLElement>('.notes-preview-body')
+      const body = previewFoldRoot(pv)
       const base = pv.getBoundingClientRect().top - pv.scrollTop
       const list: HeadingPosition[] = []
       for (const heading of headings) {
@@ -187,7 +195,7 @@ export function PreviewOutlineRail({
       update()
     })
     observer.observe(pv)
-    const body = pv.querySelector<HTMLElement>('.notes-preview-body')
+    const body = previewFoldRoot(pv)
     if (body !== null) observer.observe(body)
     update()
 
@@ -359,9 +367,19 @@ export function PreviewOutlineRail({
   useEffect(() => {
     return () => {
       if (edgeRafRef.current !== null) cancelAnimationFrame(edgeRafRef.current)
+      if (scrollIdleRef.current !== null) window.clearTimeout(scrollIdleRef.current)
       stopFollow()
     }
   }, [stopFollow])
+
+  const onListScroll = useCallback((): void => {
+    setScrolling(true)
+    if (scrollIdleRef.current !== null) window.clearTimeout(scrollIdleRef.current)
+    scrollIdleRef.current = window.setTimeout(() => {
+      scrollIdleRef.current = null
+      setScrolling(false)
+    }, OUTLINE_SCROLL_IDLE_MS)
+  }, [])
 
   const onStripPointer = (event: React.PointerEvent<HTMLDivElement>): void => {
     const strip = stripRef.current
@@ -382,7 +400,7 @@ export function PreviewOutlineRail({
     (heading: PreviewHeading): void => {
       const pv = previewRef.current
       if (pv === null) return
-      const body = pv.querySelector<HTMLElement>('.notes-preview-body')
+      const body = previewFoldRoot(pv)
       const el = body === null ? null : findDirectHeading(body, heading.line)
       if (el === null) return
       const desired = el.getBoundingClientRect().top - pv.getBoundingClientRect().top + pv.scrollTop - 12
@@ -478,7 +496,12 @@ export function PreviewOutlineRail({
       <div className="preview-outline-card" id="preview-outline-card">
         <div className="preview-outline-card-inner">
           <div className="preview-outline-hd">{t('notes.outline.title')}</div>
-          <div className="preview-outline-list" ref={listRef}>
+          <div
+            className="preview-outline-list"
+            ref={listRef}
+            data-scrolling={scrolling ? '' : undefined}
+            onScroll={onListScroll}
+          >
             {rows.map((row) => {
               const isActive = row.key === activeVisibleKey
               return (

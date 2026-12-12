@@ -136,6 +136,35 @@ export function setMediaSizeInBody(body: string, target: MediaTarget, size: Medi
   return lines.join('\n')
 }
 
+/**
+ * 删掉正文里的一张图 / 视频 / PDF。
+ *
+ * 嵌套模块（表格格子、对齐块）里没有 ProseMirror 节点，只能回写正文。
+ * 按「物理行 + 地址 + 同一行里的第几个」定位：同一行放了多张同地址的图时，
+ * occurrence 区分；找不到、行号不对、或数量不够就返回 null，不猜。
+ */
+export function removeMediaFromBody(
+  body: string,
+  line: number,
+  src: string,
+  occurrence = 0
+): string | null {
+  const lines = body.split('\n')
+  if (line < 0 || line >= lines.length || occurrence < 0) return null
+  const re = imageRe(src)
+  re.lastIndex = 0
+  const hits: { from: number; to: number }[] = []
+  let m: RegExpExecArray | null
+  while ((m = re.exec(lines[line]!)) !== null) {
+    hits.push({ from: m.index, to: m.index + m[0].length })
+  }
+  const hit = hits[occurrence]
+  if (hit === undefined) return null
+  const row = lines[line]!
+  lines[line] = row.slice(0, hit.from) + row.slice(hit.to)
+  return lines.join('\n')
+}
+
 /** 网页嵌入的围栏在源文里的行区间(含首尾两行围栏) */
 export interface EmbedRange {
   from: number
@@ -169,6 +198,84 @@ export function setEmbedSizeInBody(body: string, range: EmbedRange, size: MediaS
   }
   if (size.width !== null) put('width', size.width)
   if (size.height !== null) put('height', size.height)
+  return lines.join('\n')
+}
+
+/** 围栏开行 → { 开行, 闭行 }；不是 embed 围栏返回 null。 */
+function embedFenceAt(lines: string[], i: number): { from: number; to: number; url: string } | null {
+  const line = lines[i] ?? ''
+  const prefix = linePrefix(line)
+  const open = /^\s*(`{3,}|~{3,})\s*embed\b(.*)$/i.exec(line.slice(prefix.length))
+  if (open === null) return null
+  const marker = open[1]!
+  const closeRe = new RegExp('^\\s*' + marker[0] + '{' + marker.length + ',}\\s*$')
+  const content: string[] = []
+  let j = i + 1
+  while (j < lines.length) {
+    const inner = lines[j]!.slice(linePrefix(lines[j]!).length)
+    if (closeRe.test(inner)) break
+    content.push(inner.trim())
+    j += 1
+  }
+  if (j >= lines.length) return null
+  let url = open[2]!.trim()
+  for (const text of content) {
+    if (text === '' || /^(width|height)\s*:/i.test(text)) continue
+    if (url === '') url = text
+  }
+  return { from: i, to: j, url }
+}
+
+/**
+ * 点击 / 拖拽那一刻，用**当前正文**把嵌入围栏的行区间重新对准。
+ *
+ * 围栏刚插进去时，渲染那一帧拿到的 store 正文可能还没跟上（写回有 200ms 防抖），
+ * 按行号算出来的区间会退化到 0。这里按地址在当前正文里再找一次：提示区间
+ * 对得上就用它，对不上就按「唯一的同地址 embed 围栏」定位；找不到返回 null。
+ */
+export function findEmbedRange(body: string, hint: EmbedRange, url: string): EmbedRange | null {
+  const lines = body.split('\n')
+  const target = url.trim()
+  const hinted = embedFenceAt(lines, hint.from)
+  if (hinted !== null && hinted.to === hint.to && hinted.url === target) {
+    return { from: hinted.from, to: hinted.to }
+  }
+  const hits: EmbedRange[] = []
+  for (let i = 0; i < lines.length; i += 1) {
+    const fence = embedFenceAt(lines, i)
+    if (fence === null) continue
+    if (fence.url === target) hits.push({ from: fence.from, to: fence.to })
+    i = fence.to
+  }
+  return hits.length === 1 ? hits[0]! : null
+}
+
+/**
+ * 改写整个 ```` ```embed ```` 围栏：地址与宽高都按新规格重写，返回新的正文。
+ *
+ * 和 `setEmbedSizeInBody` 不同，这里是**编辑**：地址本身也可能变，所以整段围栏
+ * 按解析规则重新排（地址一行、`width:` / `height:` 各一行）。围栏标记（``` / ~~~、
+ * 长度）与行前缀（引用 / 提示块里的 `> `）照原样带着，否则嵌入会被搬到引用外面去。
+ */
+export function setEmbedSpecInBody(
+  body: string,
+  range: EmbedRange,
+  spec: { url: string; width: number | null; height: number | null }
+): string | null {
+  const lines = body.split('\n')
+  const { from, to } = range
+  if (from < 0 || to >= lines.length || to <= from) return null
+  const prefix = linePrefix(lines[from]!)
+  const open = /^(\s*)(`{3,}|~{3,})\s*embed(?:\s|$)/i.exec(lines[from]!.slice(prefix.length))
+  if (open === null) return null
+  const url = spec.url.trim()
+  if (url === '') return null
+  const fence = open[2]!
+  const next = [`${prefix}${fence}embed`, `${prefix}${url}`]
+  if (spec.width !== null) next.push(`${prefix}width: ${clampMediaSize(spec.width)}`)
+  if (spec.height !== null) next.push(`${prefix}height: ${clampEmbedHeight(spec.height)}`)
+  next.push(`${prefix}${fence}`)
+  lines.splice(from, to - from + 1, ...next)
   return lines.join('\n')
 }
 

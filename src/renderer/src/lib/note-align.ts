@@ -16,6 +16,74 @@
 
 export type TextAlign = 'left' | 'center' | 'right'
 
+import { linePrefix, type EmbedRange } from './note-media-size'
+
+/**
+ * 改对齐包裹里正文，返回新的整篇正文；区间对不上返回 null。
+ *
+ * 只换标签之间的行（开 / 闭标签原样保留，方向也不动 —— 换方向走底栏的对齐按钮）。
+ * 每一行都带上原包裹行的前缀（引用里的 `> `），否则正文会跑到引用外面去。
+ */
+export function setAlignBody(body: string, range: EmbedRange, inner: string): string | null {
+  const lines = body.split('\n')
+  const { from, to } = range
+  if (from < 0 || to >= lines.length || to <= from) return null
+  const prefix = linePrefix(lines[from]!)
+  const open = alignOpenOf(lines[from]!.slice(prefix.length))
+  if (open === null) return null
+  const closePrefix = linePrefix(lines[to]!)
+  if (!isAlignClose(lines[to]!.slice(closePrefix.length), open.tag)) return null
+  const innerLines = inner.split('\n').map((line) => prefix + line)
+  lines.splice(from + 1, to - from - 1, ...innerLines)
+  return lines.join('\n')
+}
+
+/**
+ * 在**当前**正文里重新定位对齐块。
+ *
+ * 实时档第一次画块时 store 里的正文可能还落后一步，按那次算出的行区间去改
+ * 会改到别处（甚至第 0 行）。点铅笔时拿最新正文再找一遍：先信提示区间，
+ * 对不上就按「标签之间的正文」匹配；有多个同文的块时取离提示最近的那个。
+ * 找不到返回 null，调用方退回原区间。
+ */
+export function findAlignRange(body: string, hint: EmbedRange, inner: string): EmbedRange | null {
+  const lines = body.split('\n')
+  const closedAt = (from: number): number => {
+    const prefix = linePrefix(lines[from]!)
+    const open = alignOpenOf(lines[from]!.slice(prefix.length))
+    if (open === null) return -1
+    for (let j = from + 1; j < lines.length; j += 1) {
+      const p = linePrefix(lines[j]!)
+      if (isAlignClose(lines[j]!.slice(p.length), open.tag)) return j
+    }
+    return -1
+  }
+  if (hint.from >= 0 && hint.to < lines.length && hint.to > hint.from) {
+    const to = closedAt(hint.from)
+    if (to === hint.to) return hint
+  }
+  const want = inner.trim()
+  const hits: EmbedRange[] = []
+  for (let from = 0; from < lines.length; from += 1) {
+    if (alignOpenOf(lines[from]!.slice(linePrefix(lines[from]!).length)) === null) continue
+    const to = closedAt(from)
+    if (to < 0) continue
+    const text = lines
+      .slice(from + 1, to)
+      .map((line) => line.slice(linePrefix(line).length))
+      .join('\n')
+      .trim()
+    if (text === want) hits.push({ from, to })
+  }
+  if (hits.length === 1) return hits[0]!
+  if (hits.length > 1) {
+    return hits.reduce((a, b) =>
+      Math.abs(a.from - hint.from) <= Math.abs(b.from - hint.from) ? a : b
+    )
+  }
+  return null
+}
+
 /**
  * 只认「独占一行、带 align=left/center/right 的 HTML 开标签」。
  *
@@ -77,6 +145,13 @@ export function setBlockAlign(body: string, from: number, to: number, dir: TextA
   const lines = body.split('\n')
   if (from < 0 || to >= lines.length || to < from) return null
 
+  // 引用里的对齐块和普通段落混在同一篇里：比较标签、找空行都得先摘掉 `> ` 前缀，
+  // 否则 `> <div align=…>` 认不出来，反复点会套娃；新加的空白分隔行也要带 `>`，
+  // 不然引用在这里就被截断了。
+  const quotePrefix = (line: string): string => /^(?:\s*>\s?)*/.exec(line)?.[0] ?? ''
+  const withoutQuote = (line: string): string => line.slice(quotePrefix(line).length)
+  const isBlankLine = (line: string): boolean => withoutQuote(line).trim() === ''
+
   // 往外**跳过空行**去找包裹行 —— 我们自己就会在包裹行与内容之间插空行,
   // 只看紧邻的那一行会找不到,于是反复点对齐就套娃了。
   let s0 = from
@@ -84,9 +159,9 @@ export function setBlockAlign(body: string, from: number, to: number, dir: TextA
   /** 找到的包裹标签名;闭合行只认与它同名的标签 */
   let openTag: string | null = null
   let up = s0 - 1
-  while (up >= 0 && lines[up].trim() === '') up--
+  while (up >= 0 && isBlankLine(lines[up])) up--
   if (up >= 0) {
-    const open = alignOpenOf(lines[up])
+    const open = alignOpenOf(withoutQuote(lines[up]))
     if (open !== null) {
       s0 = up
       openTag = open.tag
@@ -96,8 +171,8 @@ export function setBlockAlign(body: string, from: number, to: number, dir: TextA
   // 会被误当成包裹的一部分
   if (openTag !== null) {
     let down = e0 + 1
-    while (down < lines.length && lines[down].trim() === '') down++
-    if (down < lines.length && isAlignClose(lines[down], openTag)) e0 = down
+    while (down < lines.length && isBlankLine(lines[down])) down++
+    if (down < lines.length && isAlignClose(withoutQuote(lines[down]), openTag)) e0 = down
   }
 
   const before = lines.slice(0, s0)
@@ -106,14 +181,27 @@ export function setBlockAlign(body: string, from: number, to: number, dir: TextA
   const inner = lines.slice(s0, e0 + 1).filter((l, i, arr) => {
     const isEdge = i === 0 || i === arr.length - 1
     if (!isEdge) return true
-    return !(alignOpenOf(l) !== null || isAlignClose(l, openTag ?? undefined))
+    return !(alignOpenOf(withoutQuote(l)) !== null || isAlignClose(withoutQuote(l), openTag ?? undefined))
   })
-  while (inner.length > 0 && inner[0].trim() === '') inner.shift()
-  while (inner.length > 0 && inner[inner.length - 1].trim() === '') inner.pop()
+  while (inner.length > 0 && isBlankLine(inner[0])) inner.shift()
+  while (inner.length > 0 && isBlankLine(inner[inner.length - 1])) inner.pop()
   if (inner.length === 0) return null
 
+  // 包裹行的引用前缀跟着正文走：`> 文字` 包成 `> <div>` / `>` / `> </div>`。
+  const wrapQuote = quotePrefix(inner[0] ?? lines[from] ?? '')
+  const blank = wrapQuote.trimEnd()
   // 'left' 就是 Markdown 的默认,只摘不包
   const out =
-    dir === 'left' ? [...before, ...inner, ...after] : [...before, openLine(dir), '', ...inner, '', CLOSE_LINE, ...after]
+    dir === 'left'
+      ? [...before, ...inner, ...after]
+      : [
+          ...before,
+          `${wrapQuote}${openLine(dir)}`,
+          blank,
+          ...inner,
+          blank,
+          `${wrapQuote}${CLOSE_LINE}`,
+          ...after
+        ]
   return out.join('\n')
 }

@@ -286,12 +286,62 @@ describe('block flavours', () => {
 
   it('tells a diagram, an embedded page and a styled table apart from a plain code fence', () => {
     const text =
-      '```mermaid\nflowchart LR\n```\n\n```embed https://x.dev\n\n```\n\n```table border=none color=#8b5cf6\n| a | b |\n| --- | --- |\n```\n\n```ts\nconst a = 1\n```\n'
+      '```mermaid\nflowchart LR\n```\n\n```embed https://x.dev\n\n```\n\n<!-- table: border=none color=#8b5cf6 -->\n| a | b |\n| --- | --- |\n\n```ts\nconst a = 1\n```\n'
     expect(parseMarkdownBlocks(text).map((b) => b.kind)).toEqual(['diagram', 'embed', 'table', 'fence'])
   })
 
+  it('a style comment directly above a table joins that table block', () => {
+    const text = '前言\n\n<!-- table: width=480 -->\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n后记'
+    const blocks = parseMarkdownBlocks(text)
+    const table = blocks.find((b) => b.kind === 'table')!
+    expect(table.from).toBe(2)
+    expect(table.contentTo).toBe(6)
+    // 注释不是独立块:拖拽/移动时跟着表格走
+    expect(blocks.map((b) => b.kind)).toEqual(['paragraph', 'table', 'paragraph'])
+  })
+
+  it('a style comment with a blank line before the table still joins that table block', () => {
+    const text = '前言\n\n<!-- table: width=480 -->\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n后记'
+    const blocks = parseMarkdownBlocks(text)
+    const table = blocks.find((b) => b.kind === 'table')!
+    expect(table.from).toBe(2)
+    expect(table.contentTo).toBe(7)
+    expect(blocks.map((b) => b.kind)).toEqual(['paragraph', 'table', 'paragraph'])
+  })
+
+  it('a multi-line style comment above a table is part of the same table block', () => {
+    const text = [
+      '前言',
+      '',
+      '<!-- table:',
+      '  border=none',
+      '  width=480',
+      '-->',
+      '| a | b |',
+      '| --- | --- |',
+      '| 1 | 2 |',
+      '',
+      '后记'
+    ].join('\n')
+    const blocks = parseMarkdownBlocks(text)
+    const table = blocks.find((b) => b.kind === 'table')!
+    expect(table.from).toBe(2)
+    expect(blocks.map((b) => b.kind)).toEqual(['paragraph', 'table', 'paragraph'])
+    // 整段的每一行都归这块(注释跨 4 行)
+    const owners = blockOwnersByLine(blocks)
+    expect(owners.get(5)?.kind).toBe('table')
+  })
+
+  it('a table-style comment NOT followed by a GFM table stays a plain paragraph', () => {
+    const text = '<!-- table: border=none -->\n\n正文段落'
+    expect(parseMarkdownBlocks(text).map((b) => b.kind)).toEqual(['paragraph', 'paragraph'])
+  })
+
   it('still treats an unknown info string as a plain code fence', () => {
-    expect(parseMarkdownBlocks('```tablenope\nx\n```\n').map((b) => b.kind)).toEqual(['fence'])
+    // 旧写法 ```` ```table ```` 不再有特殊含义
+    expect(parseMarkdownBlocks('```table\n| a | b |\n| --- | --- |\n```\n').map((b) => b.kind)).toEqual([
+      'fence'
+    ])
   })
 
   it('makes a whole-line media reference its own kind, by extension', () => {

@@ -9,6 +9,7 @@ import { Icon } from '../../components/ui/Icon'
 import { blockIconName, CALLOUT_ICON_NAMES } from '../../lib/block-icons'
 import { blockTypeLabelKey } from '../../lib/block-labels'
 import type { IconName } from '../../lib/icon-paths'
+import { liveMarkFor, toggleLiveMark } from '../../lib/live-format'
 import { HEADING_LEVELS, type NoteEditorHandle } from './NoteEditor'
 import {
   clampTableWidth,
@@ -58,6 +59,14 @@ interface FormatAction {
 }
 
 /** 与底部工具栏同源的排版动作 —— 点击时先选中块内容再套用 */
+/** 实时档里能直接套到选区上的行内格式。其余动作仍走源码（改的是整块结构） */
+const INLINE_MARK: Record<string, { before: string; after?: string } | undefined> = {
+  bold: { before: '**' },
+  italic: { before: '*' },
+  code: { before: '`' },
+  link: { before: '[', after: '](https://)' }
+}
+
 const BLOCK_FORMATS: FormatAction[] = [
   { id: 'bold', icon: 'bold', labelKey: 'notes.fmt.bold', run: (h) => h.wrapSelection('**') },
   { id: 'italic', icon: 'italic', labelKey: 'notes.fmt.italic', run: (h) => h.wrapSelection('*') },
@@ -421,7 +430,7 @@ export function NoteBlockMenu({
   const table = block.kind === 'table' ? readTableMeta(body, block.from) : findTableMetaAtLine(body, line)
   /**
    * 点开菜单时落在表的第几行(0 = 表头)。
-   * **只在挂载时算一次**:给普通表加样式会就地插两行围栏、行号整体下移,
+   * **只在挂载时算一次**:给普通表加样式会在表头上方补一行注释、行号整体下移,
    * 每次渲染重算就会把「我点的是第几行」算漂;而表格内容本身没有变,行号是稳定的。
    * 外层用 key 按块重挂,所以换一个表格打开菜单时会重新取。
    */
@@ -459,12 +468,20 @@ export function NoteBlockMenu({
     onClose()
   }
   /** 先选中块内容，再套用排版 —— 让工具栏动作作用于这个块 */
-  const applyFormat = (run: (h: NoteEditorHandle) => void): void => {
+  const applyFormat = (run: (h: NoteEditorHandle) => void, mark?: { before: string; after?: string }): void => {
+    // 实时档有选区时，格式落在正在编的那一份字上，不整块再套一层记号。
+    if (mark !== undefined) {
+      const live = liveMarkFor(mark.before, mark.after)
+      if (live !== null && toggleLiveMark(live)) {
+        onClose()
+        return
+      }
+    }
     const handle = handleRef.current
     if (handle === null) return
     // 只取**自有正文**（bodyTo 不含子块）：标题选自己那一行，列表项选它自己的几行，
     // 不会顺手把子项一起改掉
-    handle.selectLines(block.from, block.bodyTo - 1)
+    handle.selectLines(block.from, block.bodyTo - 1, { focus: false })
     run(handle)
     onClose()
   }
@@ -606,7 +623,7 @@ export function NoteBlockMenu({
             type="button"
             title={t(a.labelKey)}
             aria-label={t(a.labelKey)}
-            onClick={() => applyFormat(a.run)}
+            onClick={() => applyFormat(a.run, INLINE_MARK[a.id])}
           >
             <Icon name={a.icon} />
           </button>
@@ -718,8 +735,9 @@ export function NoteInsertMenu({
       id: 'details',
       icon: 'square-chevron-down',
       label: t('notes.insert.details'),
-      text: '<details>\n<summary>标题</summary>\n\n内容\n\n</details>',
-      caret: 18
+      // 从前预置「标题 / 内容」，用户插入后得先删；现在从空块开始。
+      text: '<details>\n<summary></summary>\n\n\n</details>',
+      caret: 19
     }
   ]
   const run = (action: InsertAction): void => {

@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { eq, includes, ok } from '../lib/assert.mjs'
+import { sleep } from '../lib/cdp.mjs'
 
 const HEADINGS = [
   '# 一级标题',
@@ -139,11 +140,45 @@ const TABLE = [
 const TABLE_CELL_EDIT = [
   '# 格子编辑',
   '',
-  '```table cols=160 width=160 rows=auto,160',
+  '<!-- table: cols=160 width=160 rows=auto,160 -->',
   '| 说明 |',
   '| --- |',
-  '| 这一格里写了一段比较长的说明文字用来检查换行之后是不是都能看见 |',
-  '```'
+  '| 这一格里写了一段比较长的说明文字用来检查换行之后是不是都能看见 |'
+].join('\n')
+/** 窄的 auto 布局表：进编辑时列宽不能被编辑框的固有宽度重新分配。 */
+const TABLE_CELL_EDIT_AUTO = [
+  '# 格子宽度',
+  '',
+  '<!-- table: width=280 -->',
+  '| 状态 | 说明 |',
+  '| --- | --- |',
+  '| 甲 | 乙 |'
+].join('\n')
+
+/** 表格样式注释:紧贴表头、与表头隔空行、以及一段与表格无关的普通 HTML 注释。 */
+const TABLE_STYLE_COMMENTS = [
+  '# 表格样式注释',
+  '',
+  '紧贴表头的样式注释:',
+  '',
+  '<!-- table: border=thick color=#8b5cf6 -->',
+  '| 紧贴 | 紫色 |',
+  '|---|---|',
+  '| 甲 | 乙 |',
+  '',
+  '与表头隔一个空行的样式注释(实时档写回会补这个空行):',
+  '',
+  '<!-- table: width=320 -->',
+  '',
+  '| 空行 | 定宽 |',
+  '|---|---|',
+  '| 甲 | 乙 |',
+  '',
+  '普通 HTML 注释也不该露字:',
+  '',
+  '<!-- 普通注释 -->',
+  '',
+  '结束段落。'
 ].join('\n')
 
 /** 嵌入文档滚动条用例:本地网页与多页 PDF 都由用例自己写进隔离的笔记 assets/ */
@@ -425,6 +460,28 @@ export default [
   },
 
   {
+    id: 'markdown/table-style-comment-hidden',
+    area: 'markdown',
+    title: '表格样式注释按 HTML 注释处理:注释不露字,和表头隔了空行也照样生效',
+    tags: ['render', 'table'],
+    fixture: TABLE_STYLE_COMMENTS,
+    async run(ctx) {
+      const shown = await ctx.previewText()
+      ok(!shown.includes('<!--'), '正文里不出现 HTML 注释的起始符')
+      ok(!shown.includes('table:'), '正文里不出现样式注释内容')
+      ok(!shown.includes('普通注释'), '与表格无关的普通 HTML 注释也不显示')
+      eq(
+        await ctx.cdp.eval(`document.querySelectorAll('.notes-preview-body .md-table-scope').length`),
+        2,
+        '紧贴和隔空行的两张表都套上了样式'
+      )
+      includes(shown, '紧贴', '第一张表的内容还在')
+      includes(shown, '空行', '第二张表的内容还在')
+      includes(shown, '结束段落。', '注释后面的段落还在')
+    }
+  },
+
+  {
     id: 'markdown/table-cell-image-resize',
     area: 'markdown',
     title: '表格内嵌图片:悬停时缩放角柄贴着图片框右下角,不被表格的新增条留白推离;拖动角柄改宽并写回源码',
@@ -456,7 +513,7 @@ export default [
         { message: '悬停图片后角柄显形' }
       )
 
-      // 角柄的 CSS 是 right/bottom:-7px,基准是图片的 .md-media-box。
+      // 角柄的 CSS 是 right/bottom:-10px,基准是图片的 .md-media-box。
       // 表格块给自家角柄让出的 24px 新增条留白**不能**套到格子里的媒体上。
       const geom = await ctx.cdp.json(`(() => {
         const box = document.querySelector('.notes-preview-body td .md-media-box')
@@ -470,12 +527,12 @@ export default [
         }
       })()`)
       ok(
-        Math.abs(geom.handleRight - (geom.boxRight + 7)) <= 2,
-        `角柄右边应贴着图片框右缘外 7px:角柄 ${geom.handleRight.toFixed(1)} / 图片框 ${geom.boxRight.toFixed(1)}`
+        Math.abs(geom.handleRight - (geom.boxRight + 10)) <= 2,
+        `角柄右边应贴着图片框右缘外 10px:角柄 ${geom.handleRight.toFixed(1)} / 图片框 ${geom.boxRight.toFixed(1)}`
       )
       ok(
-        Math.abs(geom.handleBottom - (geom.boxBottom + 7)) <= 2,
-        `角柄下边应贴着图片框下缘外 7px:角柄 ${geom.handleBottom.toFixed(1)} / 图片框 ${geom.boxBottom.toFixed(1)}`
+        Math.abs(geom.handleBottom - (geom.boxBottom + 10)) <= 2,
+        `角柄下边应贴着图片框下缘外 10px:角柄 ${geom.handleBottom.toFixed(1)} / 图片框 ${geom.boxBottom.toFixed(1)}`
       )
 
       // 悬停表格右下角的新增条留白(不碰图片):图片角柄不能被表格级悬停带出来
@@ -512,17 +569,50 @@ export default [
     id: 'markdown/table-cell-edit-fits',
     area: 'markdown',
     title: '预览里双击表格格子:输入框按列宽换行,并填满这一行的高度,文字不被裁掉',
-    tags: ['render', 'table'],
+    tags: ['render', 'table', 'regression'],
     fixture: TABLE_CELL_EDIT,
     async run(ctx, t) {
       await ctx.setMode('preview')
-      await ctx.doubleClick('.notes-preview-body .md-table tbody td.md-cell-host')
+      // 光标现在按落点放：双击最后一个字的右沿，才是在原文字后面接着写。
+      // （点格子中心会落在长文中间，后面的「都能看见补上」就不成立了。）
+      const endPoint = await ctx.cdp.json(`(() => {
+        const cell = document.querySelector('.notes-preview-body .md-table tbody td.md-cell-host')
+        if (cell === null || cell === undefined) return null
+        cell.scrollIntoView({ block: 'center' })
+        const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT)
+        let last = null
+        let node = walker.nextNode()
+        while (node !== null) {
+          if ((node.textContent ?? '').trim() !== '') last = node
+          node = walker.nextNode()
+        }
+        if (last === null) return null
+        const len = (last.textContent ?? '').length
+        const range = document.createRange()
+        range.setStart(last, len - 1)
+        range.setEnd(last, len)
+        const r = range.getBoundingClientRect()
+        if (r.width === 0 && r.height === 0) return null
+        return { x: r.right - 1, y: r.top + r.height / 2 }
+      })()`)
+      ok(endPoint !== null, '量到格子最后一段文字的右沿')
+      await ctx.doubleClickAt(endPoint.x, endPoint.y)
       await ctx.cdp.waitFor(
         `(() => {
           const input = document.querySelector('.notes-preview-body textarea.md-cell-input')
           return input !== null && input.getBoundingClientRect().height > 48
         })()`,
         { message: '编辑框按格子撑开' }
+      )
+      eq(
+        await ctx.cdp.eval(
+          `(() => {
+            const el = document.querySelector('.notes-preview-body textarea.md-cell-input')
+            return el !== null && el.selectionStart === el.value.length
+          })()`
+        ),
+        true,
+        '点在末字右沿,光标落在内容末尾'
       )
       const box = await ctx.cdp.json(
         `(() => {
@@ -555,9 +645,133 @@ export default [
         `换行后的文字都在框里(scroll ${box.scrollH} / client ${box.clientH})`
       )
       await ctx.typeText('补上')
+      const beforeEnter = await ctx.cdp.json(`(() => {
+        const input = document.querySelector('.notes-preview-body textarea.md-cell-input')
+        const cell = input === null ? null : input.closest('td, th')
+        if (!input || !cell) return null
+        return {
+          inputH: Math.round(input.getBoundingClientRect().height),
+          cellH: Math.round(cell.getBoundingClientRect().height)
+        }
+      })()`)
+      // 物理回车才有真正的换行：CDP 的 press('Enter') 不带 text。
+      // 输入框默认填满这一行 160 的定高下限，要按到内容超过下限才看得出长高。
+      const enter = {
+        key: 'Enter',
+        code: 'Enter',
+        windowsVirtualKeyCode: 13,
+        nativeVirtualKeyCode: 13
+      }
+      for (let i = 0; i < 6; i += 1) {
+        await ctx.cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', ...enter, text: '\r' })
+        await ctx.cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...enter })
+      }
+      await ctx.cdp.waitFor(
+        `document.querySelector('.notes-preview-body textarea.md-cell-input')?.value.split('\\n').length >= 7`,
+        { message: '回车在编辑框里插入换行' }
+      )
+      const afterEnter = await ctx.cdp.json(`(() => {
+        const input = document.querySelector('.notes-preview-body textarea.md-cell-input')
+        const cell = input === null ? null : input.closest('td, th')
+        if (!input || !cell) return null
+        return {
+          inputH: Math.round(input.getBoundingClientRect().height),
+          cellH: Math.round(cell.getBoundingClientRect().height),
+          scrollH: input.scrollHeight,
+          clientH: input.clientHeight
+        }
+      })()`)
+      ok(beforeEnter !== null && afterEnter !== null, '量到换行前后的编辑框和格子')
+      ok(afterEnter.inputH > beforeEnter.inputH + 20, `换行后编辑框变高(原 ${beforeEnter.inputH} / 现 ${afterEnter.inputH})`)
+      ok(afterEnter.cellH > beforeEnter.cellH + 20, `换行后格子跟着变高(原 ${beforeEnter.cellH} / 现 ${afterEnter.cellH})`)
+      ok(
+        afterEnter.scrollH <= afterEnter.clientH + 2,
+        `换行后的文字仍在框里(scroll ${afterEnter.scrollH} / client ${afterEnter.clientH})`
+      )
+      await ctx.typeText('第二行')
       await ctx.press('Enter', 4)
       await ctx.waitForNode(async () => (await ctx.body()).includes('补上'), '⌘↵ 把字写回格子')
       includes(await ctx.body(), '都能看见补上', '写在原文字后面,没有另起一行')
+      ok(/补上(<br>)+第二行/.test(await ctx.body()), '框里的换行写回 <br>')
+    }
+  },
+
+  {
+    id: 'markdown/table-cell-edit-keeps-width',
+    area: 'markdown',
+    title: '预览里双击窄表的格子:编辑期间列宽与行高保持双击前的自由态,输入只换行不把列撑宽',
+    tags: ['render', 'table', 'regression'],
+    fixture: TABLE_CELL_EDIT_AUTO,
+    async run(ctx) {
+      await ctx.setMode('preview')
+      await ctx.cdp.waitFor(
+        `document.querySelector('.notes-preview-body .md-table tbody td.md-cell-host') !== null`,
+        { message: '表格画出来' }
+      )
+      await sleep(250)
+
+      const measure = () =>
+        ctx.cdp.json(`(() => {
+          const table = document.querySelector('.notes-preview-body .md-table')
+          if (!table) return null
+          const cells = Array.from(table.querySelectorAll('tbody tr:first-child td'))
+          const row = table.querySelector('tbody tr')
+          const round = (v) => Math.round(v * 10) / 10
+          return {
+            tableW: round(table.getBoundingClientRect().width),
+            cells: cells.map((c) => round(c.getBoundingClientRect().width)),
+            rowH: round(row.getBoundingClientRect().height)
+          }
+        })()`)
+      const assertWidths = (got, base, label) => {
+        ok(got !== null && base !== null, `${label}:量到表格`)
+        ok(
+          Math.abs(got.tableW - base.tableW) <= 2,
+          `${label}:表格宽度不变（原 ${base.tableW} / 现 ${got.tableW}）`
+        )
+        eq(got.cells.length, base.cells.length, `${label}:列数不变`)
+        base.cells.forEach((w, i) =>
+          ok(
+            Math.abs(got.cells[i] - w) <= 2,
+            `${label}:第 ${i + 1} 列宽度不变（原 ${w} / 现 ${got.cells[i]}）`
+          )
+        )
+      }
+
+      const before = await measure()
+      ok(before !== null, '量到双击之前的列宽')
+      await ctx.doubleClick('.notes-preview-body .md-table tbody td.md-cell-host')
+      await ctx.cdp.waitFor(
+        `document.querySelector('.notes-preview-body textarea.md-cell-input') !== null`,
+        { message: '双击打开格子编辑器' }
+      )
+      await sleep(150)
+      const editing = await measure()
+      assertWidths(editing, before, '双击进编辑')
+      ok(
+        Math.abs(editing.rowH - before.rowH) <= 2,
+        `进编辑行高不变（原 ${before.rowH} / 现 ${editing.rowH}）`
+      )
+
+      await ctx.typeText('这一格里写一段比较长的说明文字，用来检查输入的时候会不会把列撑宽。')
+      await sleep(200)
+      const typed = await measure()
+      assertWidths(typed, before, '输入长文')
+      ok(typed.rowH >= before.rowH, `输入长文后行高只增不减（原 ${before.rowH} / 现 ${typed.rowH}）`)
+
+      await ctx.press('Escape')
+      await sleep(200)
+      const after = await measure()
+      eq(
+        await ctx.cdp.eval(`document.querySelector('.notes-preview-body textarea.md-cell-input') === null`),
+        true,
+        'Escape 收起编辑框'
+      )
+      assertWidths(after, before, '取消编辑')
+      ok(
+        Math.abs(after.rowH - before.rowH) <= 2,
+        `取消编辑行高复原（原 ${before.rowH} / 现 ${after.rowH}）`
+      )
     }
   },
 
@@ -792,7 +1006,7 @@ export default [
     // 同一缩进混用符号仍是一个列表,每项各显示各的标记。
     id: 'markdown/list-marker-glyphs',
     area: 'markdown',
-    title: '无序标记按源码符号渲染:同缩进 - ● / + ○ / * ▪ 且不额外缩进,嵌套项也各用各的符号',
+    title: '无序标记按源码符号渲染:同缩进 - ● / + ▪ / * ○ 且不额外缩进,嵌套项也各用各的符号',
     tags: ['render', 'preview', 'list'],
     fixture: LIST_GLYPHS,
     async run(ctx, t) {
@@ -815,8 +1029,8 @@ export default [
         }
       })()`)
       ok(out !== null, '预览存在根层 .md-list')
-      eq(out.styles.slice(0, 3), ['disc', 'circle', 'square'], '根层 - / + / * 依次为实心圆、空心圆、方块')
-      eq(out.nested.map((n) => n.style), ['disc', 'circle', 'square'], '子列表三项各按自己的符号渲染')
+      eq(out.styles.slice(0, 3), ['disc', 'square', 'circle'], '根层 - / + / * 依次为实心圆、方块、空心圆')
+      eq(out.nested.map((n) => n.style), ['disc', 'square', 'circle'], '子列表三项各按自己的符号渲染')
       eq(out.styles[4], 'none', '任务项不显示列表标记')
       const rootLefts = out.lefts.slice(0, 3)
       ok(
@@ -922,7 +1136,7 @@ export default [
       })()`)
       eq(out.lists.length, 3, '段落与有序种类把内容分成三组')
       eq(out.lists[0].items, 3, '第一组三项:符号不同仍是同一个无序列表')
-      eq(out.lists[0].styles, ['disc', 'circle', 'square'], '组内逐项按源码符号显示')
+      eq(out.lists[0].styles, ['disc', 'square', 'circle'], '组内逐项按源码符号显示')
       eq(out.lists[1].tag, 'UL', '段落之后另起一个无序列表')
       eq(out.lists[2].tag, 'OL', '有序列独立成组')
       eq(out.lists[2].styles[0], 'decimal', '有序组用数字标记')
@@ -1104,7 +1318,7 @@ export default [
   {
     id: 'markdown/preview-task-toggle-preview-only',
     area: 'markdown',
-    title: '纯预览模式下勾选任务项:没有编辑器实例也写回源码',
+    title: '分栏右栏勾选任务项:只读排版上的勾选也写回源码',
     tags: ['task', 'preview'],
     fixture: TASKS,
     async run(ctx, t) {
@@ -1114,8 +1328,35 @@ export default [
       })
       await ctx.cdp.eval(`document.querySelector('.notes-preview-body input.md-task-box')?.click()`)
       await ctx.cdp.waitFor(`document.body.textContent.includes('- [x] 待办事项')`, {
-        message: '纯预览勾选也能写回源码'
+        message: '只读排版上勾选也能写回源码'
       })
+      await ctx.setMode('split')
+    }
+  },
+
+  {
+    id: 'markdown/preview-external-link-opens',
+    area: 'markdown',
+    title: '预览外链:点外部链接交给系统浏览器,不把预览窗导航走',
+    tags: ['link', 'preview'],
+    fixture: ['# 外链', '', '[示例网站](https://example.com)'].join('\n'),
+    async run(ctx, t) {
+      await ctx.setMode('preview')
+      await ctx.cdp.waitFor(
+        `document.querySelector('.notes-preview-body a[href="https://example.com"]') !== null`,
+        { message: '预览画出外部链接' }
+      )
+      const point = await ctx.cdp.json(`(() => {
+        const a = document.querySelector('.notes-preview-body a[href="https://example.com"]')
+        const r = a.getBoundingClientRect()
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+      })()`)
+      await ctx.cdp.click(point.x, point.y)
+      await ctx.waitForLog('[ipc] openExternal https://example.com', '预览点外链走系统浏览器')
+      ok(
+        await ctx.cdp.eval(`document.querySelector('.notes-preview-body') !== null`),
+        '预览本身没有被导航走'
+      )
       await ctx.setMode('split')
     }
   },

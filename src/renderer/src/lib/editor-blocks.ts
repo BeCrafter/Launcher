@@ -358,12 +358,6 @@ function setHoverLine(view: EditorView, line: number): void {
   if (!unchanged || view.dom.querySelector('.cm-line.cm-block-hovered') === null) repaintHandle(view)
 }
 
-function clearHover(view: EditorView): void {
-  if (hoverLines.get(view) === undefined) return
-  hoverLines.delete(view)
-  repaintHandle(view)
-}
-
 /** 指针仍在编辑器里（正文 → 左侧手柄 → 再加号）就别清悬停态。 */
 function staysInsideEditor(view: EditorView, event: Event): boolean {
   const next = (event as MouseEvent).relatedTarget
@@ -450,7 +444,8 @@ function markdownBlockHover(callbacks: MarkdownBlockEditorCallbacks): Extension 
         if (dragStates.has(view)) return
         // 鼠标只是走到左边的手柄浮层上不算离开 —— 否则整组会闪掉
         if (staysInsideEditor(view, event)) return
-        clearHover(view)
+        // 与 Milkdown 的 BlockService 一致：指针离开不收起手柄，让它停在最后一块上。
+        // 下次移到别的行时，`transform` 的过渡会把它从那儿滑过去。
         removeEmptyInsert(view)
       }
     }),

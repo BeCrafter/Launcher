@@ -1,6 +1,6 @@
-// 主区底栏:纯预览 / 空态 / 文件页统一为 38px 的 .notes-footer,右侧是项目仓库入口。
+// 主区底栏:空态 / 文件页统一为 38px 的 .notes-footer,右侧是项目仓库入口。
 //
-// 编辑 / 分栏继续用原有的 .notes-toolbar(排版按钮 + 字数),本组反过来锁住「两条不能同时出现」。
+// 实时 / 源码 / 分栏都能改字,用 .notes-toolbar(排版按钮 + 字数),不出现通用底栏。
 // 用户确认过:左侧留空;文件页(含白板)全部加,白板因此会有 Excalidraw 自带底栏 + 应用底栏两条。
 
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -68,64 +68,22 @@ export default [
     id: 'footer/preview-and-edit',
     area: 'footer',
     title:
-      '底栏二选一:分栏 / 编辑是排版工具条,纯预览换成 38px 通用底栏;底栏左侧留空、右侧仓库链接贴右缘,点击走 openExternal',
+      '底栏:实时 / 源码 / 分栏都是排版工具条,不出现通用底栏;空态和文件页才用 38px 底栏',
     tags: ['footer', 'layout'],
     fixture: BASIC,
     async run(ctx) {
-      // reset 后默认分栏:编辑侧的排版工具条在,通用底栏不在
-      await ctx.cdp.waitFor(`document.querySelector('.notes-toolbar') !== null`, {
-        message: '分栏模式有排版工具条'
-      })
-      eq(
-        await ctx.cdp.eval(`document.querySelector('${FOOTER}') === null`),
-        true,
-        '分栏模式不渲染通用底栏'
-      )
-
-      await ctx.setMode('preview')
-      await ctx.cdp.waitFor(`document.querySelector('${FOOTER}') !== null`, {
-        message: '纯预览出现通用底栏'
-      })
-      eq(
-        await ctx.cdp.eval(`document.querySelector('.notes-toolbar') === null`),
-        true,
-        '纯预览不再渲染排版工具条(不会两条底栏叠在一起)'
-      )
-
-      const geom = await ctx.cdp.json(footerGeomExpr())
-      eq(Math.round(geom.height), 38, '底栏高度 38px')
-      ok(Math.abs(geom.bottom - geom.mainBottom) <= 1, '底栏下边贴主区下边')
-      const shellBottom = await ctx.cdp.eval(
-        `document.querySelector('.notes-shell')?.getBoundingClientRect().bottom ?? -1`
-      )
-      ok(Math.abs(geom.top - shellBottom) <= 1, '底栏上边贴预览区下边')
-
-      const link = await assertLinkContract(ctx)
-      ok(link.left > geom.left + geom.width / 2, '链接在主区右半侧(左侧留空)')
-      ok(Math.abs(geom.right - link.right - 12) <= 2, '链接贴右缘,留 12px 内边距')
-      const text = await ctx.cdp.eval(`document.querySelector('${FOOTER}')?.textContent ?? ''`)
-      eq(text.trim(), 'BeCrafter/Launcher', '底栏除仓库链接外没有别的文案')
-
-      // 点击必须在运行时被 stub 短路,不真的拉起系统浏览器;日志证明走的是主进程入口
-      await ctx.cdp.eval(`document.querySelector('${LINK}')?.click()`)
-      await ctx.waitForLog(`[ipc] openExternal ${REPO}`, '点击底栏链接触发 openExternal')
-
-      // 切回编辑、再切分栏:通用底栏消失,工具条回来
-      await ctx.setMode('edit')
-      eq(
-        await ctx.cdp.eval(`document.querySelector('${FOOTER}') === null`),
-        true,
-        '编辑模式不渲染通用底栏'
-      )
-      eq(await ctx.cdp.eval(`document.querySelector('.notes-toolbar') !== null`), true, '编辑模式有排版工具条')
-
-      await ctx.setMode('split')
-      eq(
-        await ctx.cdp.eval(`document.querySelector('${FOOTER}') === null`),
-        true,
-        '分栏模式不渲染通用底栏'
-      )
-      eq(await ctx.cdp.eval(`document.querySelector('.notes-toolbar') !== null`), true, '分栏模式有排版工具条')
+      // reset 后默认实时:排版工具条在,通用底栏不在。源码和分栏同样。
+      for (const mode of ['live', 'edit', 'split']) {
+        await ctx.setMode(mode)
+        await ctx.cdp.waitFor(`document.querySelector('.notes-toolbar') !== null`, {
+          message: `${mode} 有排版工具条`
+        })
+        eq(
+          await ctx.cdp.eval(`document.querySelector('${FOOTER}') === null`),
+          true,
+          `${mode} 不渲染通用底栏`
+        )
+      }
     }
   },
 

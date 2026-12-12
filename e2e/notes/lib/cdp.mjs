@@ -287,6 +287,50 @@ export class CDP {
     await this.send('Input.insertText', { text })
   }
 
+  /**
+   * 一个字一个字走真实键盘事件（keyDown 带 text + keyUp），
+   * 和用户手打同一条浏览器输入路径，而不是 Input.insertText。
+   */
+  async realType(char) {
+    const info = (() => {
+      if (/^[a-zA-Z]$/.test(char)) {
+        return [char, `Key${char.toUpperCase()}`, char.toUpperCase().charCodeAt(0)]
+      }
+      if (/^[0-9]$/.test(char)) return [char, `Digit${char}`, char.charCodeAt(0)]
+      const special = {
+        ' ': ['Space', 32],
+        '>': ['Period', 190],
+        '<': ['Comma', 188],
+        '[': ['BracketLeft', 219],
+        ']': ['BracketRight', 221],
+        '!': ['Digit1', 49],
+        '-': ['Minus', 189],
+        '=': ['Equal', 187],
+        '~': ['Backquote', 192],
+        '^': ['Digit6', 54],
+        _: ['Minus', 189]
+      }
+      return [char, special[char]?.[0] ?? '', special[char]?.[1] ?? 0]
+    })()
+    const [key, code, keyCode] = info
+    await this.send('Input.dispatchKeyEvent', {
+      type: 'keyDown',
+      key,
+      code,
+      text: char,
+      unmodifiedText: char,
+      windowsVirtualKeyCode: keyCode,
+      nativeVirtualKeyCode: keyCode
+    })
+    await this.send('Input.dispatchKeyEvent', {
+      type: 'keyUp',
+      key,
+      code,
+      windowsVirtualKeyCode: keyCode,
+      nativeVirtualKeyCode: keyCode
+    })
+  }
+
   async screenshot(path) {
     const { data } = await this.send('Page.captureScreenshot', { format: 'png' })
     const { writeFileSync } = await import('node:fs')

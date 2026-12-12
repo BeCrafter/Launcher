@@ -1,10 +1,12 @@
 // 表格样式的两级配置:
 //   · 全局默认 —— 设置页里的「表格样式」,套在整个预览区上;
-//   · 单表覆盖 —— ```` ```table border=none color=#8b5cf6 ```` 包一层。
+//   · 单表覆盖 —— 紧贴表格上一行的 HTML 注释:
+//     `<!-- table: border=none color=#8b5cf6 -->`
 //
-// 为什么单表要包围栏:GFM 的表格语法**没有属性位**,`| a | b |` 里塞不下任何东西。
-// 代价是文件拿到别处会露出一段围栏文本 —— 所以它只是「覆盖」,默认那套仍然写在设置里,
-// 一篇笔记里不写任何围栏也能有统一好看的表格。
+// 为什么用注释而不是包一层围栏:GFM 的表格语法**没有属性位**,而把整张表包进
+// ```` ```table ```` 会让别的编辑器把它当代码块。样式写在注释里,表格本身仍是
+// 标准 GFM —— 换到 GitHub / Obsidian / VSCode 打开,注释在渲染视图里不显示,
+// 表格照常是表格。默认那套仍然写在设置里,不写注释的表也有统一好看的样式。
 
 export type TableBorder = 'none' | 'thin' | 'medium' | 'thick'
 
@@ -34,8 +36,8 @@ export interface TableOptions {
   fill: string | null
   /**
    * 表格宽度(px);null = 铺满一栏。
-   * GFM 的表格语法里没有放尺寸的地方,所以它只能住在 ````table 围栏的选项里 ——
-   * 这也是「拖动改宽」必须把表包进围栏的原因。
+   * GFM 的表格语法里没有放尺寸的地方,所以它只能住在表格上方的样式注释里 ——
+   * 这也是「拖动改宽」必须给表加一行注释的原因。
    */
   width: number | null
   /**
@@ -49,7 +51,7 @@ export interface TableOptions {
   /** 每行的**最小**高度(px),下标对**所有行**(第 0 行是表头);同上 */
   rows: (number | null)[] | null
   /**
-   * 排版表格:```` ```table layout ````。
+   * 排版表格:`<!-- table: layout -->` —— 写作 `layout`,也认 `layout=true`。
    *
    * 它是一张**网格**而不是数据表 —— 所以不带边框,而且**第一行不再当表头**
    * (去掉底色/加粗/不换行那套)。左图右文这类版式要靠它:GFM 的表格必须有分隔行,
@@ -112,7 +114,104 @@ export function joinSizeList(list: readonly (number | null)[]): string {
 }
 
 /**
- * 解析围栏信息串里语言名之后的部分:`border=none color=#8b5cf6`。
+ * 表格样式声明,紧贴表格上一行、单独占一整行:
+ *
+ * ```markdown
+ * <!-- table: border=none color=#8b5cf6 cols=200,auto -->
+ * | 甲 | 乙 |
+ * |---|---|
+ * ```
+ *
+ * 别的编辑器渲染时 HTML 注释不显示,表格仍是标准 GFM;我们认出这一行就把
+ * 它当下面那张表的样式,注释本身不再画出来。
+ */
+const TABLE_STYLE_COMMENT_RE = /^<!--\s*table\s*:\s*(.*?)\s*-->$/i
+/** 注释的**开头**（可能同一行就结束，也可能要等到后面的 `-->`） */
+const TABLE_STYLE_OPEN_RE = /^<!--\s*table\s*:\s*/i
+const HTML_COMMENT_CLOSE_RE = /-->\s*$/
+
+/** 是样式注释就返回 `table:` 后面的选项串(可能为空串),不是返回 null */
+export function tableStyleCommentPayload(line: string): string | null {
+  const m = TABLE_STYLE_COMMENT_RE.exec(line.trim())
+  return m === null ? null : (m[1] ?? '')
+}
+
+export function isTableStyleComment(line: string): boolean {
+  return TABLE_STYLE_COMMENT_RE.test(line.trim())
+}
+
+/** 这一行是不是样式注释的开头（不要求同一行收尾） */
+export function isTableStyleCommentOpen(line: string): boolean {
+  return TABLE_STYLE_OPEN_RE.test(line.trim())
+}
+
+/** 这一行是不是 HTML 注释的收尾 `-->` */
+export function isHtmlCommentClose(line: string): boolean {
+  return HTML_COMMENT_CLOSE_RE.test(line.trimEnd())
+}
+
+/**
+ * 多行样式注释：从 `from` 那行的 `<!-- table:` 开始，到 `to` 那行的 `-->` 结束。
+ * 选项可以按行写（空白照样当分隔符），返回 `table:` 与 `-->` 之间的选项串。
+ *
+ * 不是合法的一段（没开在 from、没关在 to、中间夹着 `-->`）返回 null。
+ */
+export function tableStyleCommentBlockPayload(
+  lines: readonly string[],
+  from: number,
+  to: number
+): string | null {
+  if (from < 0 || to < from || to >= lines.length) return null
+  const first = (lines[from] ?? '').trim()
+  const open = TABLE_STYLE_OPEN_RE.exec(first)
+  if (open === null) return null
+  const head = first.slice(open[0].length)
+  // 同一行就收了尾 → 必须只有这一行，否则后面那些行不属于这段注释
+  if (head.includes('-->')) return from === to ? head.replace(/-->\s*$/, '').trim() : null
+  const parts: string[] = [head]
+  for (let i = from + 1; i <= to; i += 1) parts.push((lines[i] ?? '').trim())
+  const joined = parts.join(' ').trim()
+  if (!HTML_COMMENT_CLOSE_RE.test(joined)) return null
+  return joined.replace(/-->\s*$/, '').trim()
+}
+
+/**
+ * 一段**可能跨行**的注释文本（比如 Milkdown 的 html 节点值）是不是样式注释。
+ * 是就返回选项串，不是返回 null。
+ */
+export function tableStyleCommentBlockOf(text: string): string | null {
+  const lines = text.replace(/\s+$/, '').split('\n')
+  return tableStyleCommentBlockPayload(lines, 0, lines.length - 1)
+}
+
+/** 单行写出来会超过这个宽度时,写回改用多行形态(只影响新写出的注释) */
+export const TABLE_STYLE_COMMENT_WIDTH = 96
+
+/**
+ * 选项串 → 注释行（写回时用）。返回**若干行**：短就一行，长就拆成
+ * `<!-- table:` / 每项一行 / `-->`，避免一个超长的单行注释。
+ *
+ * `multiline` 为 true 时即使短也保持多行 —— 用户手写的多行形态不会被悄悄压回一行。
+ */
+export function formatTableStyleCommentLines(
+  tokens: readonly string[],
+  options: { multiline?: boolean } = {}
+): string[] {
+  const rest = tokens.map((token) => token.trim()).filter((token) => token !== '')
+  if (rest.length === 0) return ['<!-- table: -->']
+  const single = `<!-- table: ${rest.join(' ')} -->`
+  if (options.multiline !== true && single.length <= TABLE_STYLE_COMMENT_WIDTH) return [single]
+  return ['<!-- table:', ...rest.map((token) => `  ${token}`), '-->']
+}
+
+/** 选项串 → 声明行(写回时用;空列表表示不覆盖任何项) */
+export function formatTableStyleComment(tokens: readonly string[]): string {
+  const rest = tokens.map((token) => token.trim()).filter((token) => token !== '')
+  return rest.length === 0 ? '<!-- table: -->' : `<!-- table: ${rest.join(' ')} -->`
+}
+
+/**
+ * 解析样式声明里的选项串:`border=none color=#8b5cf6`。
  *
  * 认不出的键与值**直接忽略**而不是报错 —— 它只是个样式覆盖,
  * 为写错一个词把整张表变成错误提示不值得。
