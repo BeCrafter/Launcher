@@ -3,7 +3,7 @@
   "version": "REPLACE_WITH_VERSION",
   "description": "Install BeCrafter Launcher — a macOS local service manager for launchd, crontab and port services",
   "bin": {
-    "becrafter-launcher": "./cli.mjs"
+    "becrafter-launcher": "cli.mjs"
   },
   "files": [
     "cli.mjs",

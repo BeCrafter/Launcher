@@ -32,7 +32,7 @@ jobs:
     runs-on: macos-15
     # R2 的密钥挂在 r2-publish 环境上（详见 docs/install.md）
     environment: r2-publish
-    # npm 发布拆成独立 job（NPM_TOKEN 归 npm-publish 环境，而一个 job 只能挂一个 environment）。
+    # npm 发布拆成独立 job，避免 npm 发布权限与 R2 发布环境混在一起。
     # job 之间只传 outputs —— $GITHUB_ENV 是不跨 job 的，所以这几个值必须显式导出。
     outputs:
       version: ${{ steps.ver.outputs.version }}
@@ -55,8 +55,7 @@ jobs:
           ref: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
 
       # 放在构建前：secrets 没配好时立刻失败，不必白等一次 macOS 构建。
-      # ⚠ 这里只查得到 r2-publish 的密钥 —— NPM_TOKEN 归 npm-publish 环境，
-      #   本 job 看不到它，那个检查放在 npm-publish job 的开头。
+      # 这里只校验 r2-publish 环境上的密钥；npm 使用 GitHub OIDC，不需要另存长期 token。
       - name: 校验发布配置
         env:
           TAP_TOKEN: ${{ secrets.TAP_GITHUB_TOKEN }}
@@ -74,8 +73,7 @@ jobs:
           # Node 20 下 npm ci 会为这 10 个包刷一屏 EBADENGINE 警告，等于拿不受支持的 Node 出货。
           node-version: 24
           cache: npm
-          # ⚠ 必须显式给 registry-url：setup-node 才会写出带 `${NODE_AUTH_TOKEN}` 的 .npmrc。
-          # 少了它，后面 `npm publish` 读不到 NODE_AUTH_TOKEN，会以 ENEEDAUTH 失败。
+          # 配置 npm 官方 registry，供 npm publish 使用。
           registry-url: https://registry.npmjs.org
 
       # 注意：构建期依赖（React / Vite / 字体等）全在 devDependencies，不能加 --omit=dev
@@ -380,8 +378,8 @@ jobs:
           fail_on_unmatched_files: true
 
   # ── npm 包（安装器）──
-  # 为什么是独立 job：GitHub 一个 job 只能挂一个 environment，而 NPM_TOKEN 归 npm-publish
-  # 环境（与 R2 的 r2-publish 分开授权）。产物准备只是从仓库拷 4 个文件、不重新构建，
+  # 为什么是独立 job：npm 发布使用 npm-publish 环境（与 R2 的 r2-publish 分开授权）。
+  # 产物准备只是从仓库拷 4 个文件、不重新构建，
   # 所以这里用 ubuntu 而不是 macOS runner。
   # npm 包只含 cli.mjs / lib.mjs / README，不含应用产物。
   # ⚠ 预发布跳过：否则 `npx -y @becrafter/launcher` 会拉到 rc（latest dist-tag 被占）。
@@ -405,24 +403,17 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
-          # ⚠ 必须显式给 registry-url：setup-node 才会写出带 `${NODE_AUTH_TOKEN}` 的 .npmrc。
-          # 少了它，下面 `npm publish` 读不到 NODE_AUTH_TOKEN，会以 ENEEDAUTH 失败。
+          # 配置 npm 官方 registry；认证由 Trusted Publishing 的 GitHub OIDC 提供。
           registry-url: https://registry.npmjs.org
-
-      # 放在最前：NPM_TOKEN 归本 environment，release job 看不到它，这个检查只能在这儿做
-      - name: 校验 npm 配置
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          [ -n "$NPM_TOKEN" ] ||
-            { echo "::error::NPM_TOKEN 为空 —— 检查 npm-publish 环境上的 secrets"; exit 1; }
 
       - name: 打包并发布 npm 包
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           # 经 env 传入，不把表达式内插进脚本体（与 release job 同一约定）
           VERSION: ${{ needs.release.outputs.version }}
         run: |
+          # Trusted Publishing 需要 npm >= 11.5.1，通过 GitHub OIDC 完成短期认证；
+          # 不再依赖容易触发 2FA 的长期 NPM_TOKEN。
+          npm install --global npm@latest
           mkdir -p pkg
           cp packaging/npm/package.json packaging/npm/cli.mjs packaging/npm/lib.mjs \
              packaging/npm/README.md pkg/
