@@ -125,8 +125,10 @@ function consumeFence(
   while (i < limit && !close.test(lines[i].slice(baseIndent))) i += 1
   if (i < limit) i += 1
   // 信息串的第一个词决定它到底是什么 —— 手柄/菜单据此出不同的图标与类型名。
-  // 这两个是应用自带的围栏语言（预览各有各的渲染），其余一律是代码块：
-  //   mermaid → 图表、embed → 网页嵌入
+  // 应用自带的围栏语言（预览各有各的渲染）：
+  //   mermaid → 图表、embed → 网页嵌入、math → 公式。
+  // 其余一律是代码块。旧的 ```table 不再当表格：样式改走表格上方的 HTML 注释，
+  // 围栏本身和别的编辑器一样只是代码。
   const open = lines[start].slice(baseIndent)
   const info = open.slice(open.indexOf(fence.char) + fence.length).trim().toLowerCase()
   const lang = info.split(/\s+/)[0] ?? ''
@@ -135,11 +137,9 @@ function consumeFence(
       ? 'diagram'
       : lang === 'embed'
         ? 'embed'
-        : lang === 'table'
-          ? 'table'
-          : lang === 'math'
-            ? 'math'
-            : 'fence'
+        : lang === 'math'
+          ? 'math'
+          : 'fence'
   return { kind, contentTo: i, to: withTrailingBlanks(lines, i, limit) }
 }
 

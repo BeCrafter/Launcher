@@ -681,7 +681,7 @@ function buildBlockWidgets(state: EditorState): DecorationSet {
 
   for (const fence of fences) {
     if (isRichFence(fence.lang)) {
-      // 图表 / 公式 / 网页嵌入 / ```table:整块交给预览渲染(与预览逐像素同一套)
+      // 图表 / 公式 / 网页嵌入 / 服务卡片:整块交给预览渲染(与预览逐像素同一套)
       push(fence.fromLine, fence.toLine, new PreviewBlockWidget(source(fence.fromLine, fence.toLine), fence.fromLine, 'fence'))
       continue
     }

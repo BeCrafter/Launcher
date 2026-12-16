@@ -187,11 +187,12 @@ describe('行内与整块渲染的识别', () => {
     expect(quoteBlocks(['普通', '  > 缩进引用'])).toEqual([{ fromLine: 2, toLine: 2 }])
   })
 
-  it('只有图表 / 公式 / 嵌入 / 表格 / 服务卡片围栏走预览渲染', () => {
-    for (const lang of ['mermaid', 'math', 'embed', 'table', 'service']) {
+  it('只有图表 / 公式 / 嵌入 / 服务卡片围栏走预览渲染', () => {
+    for (const lang of ['mermaid', 'math', 'embed', 'service']) {
       expect(isRichFence(lang)).toBe(true)
     }
-    for (const lang of ['js', 'ts', 'python', '']) {
+    // 旧的 ```table 不再整块换预览，和普通代码围栏一样。
+    for (const lang of ['js', 'ts', 'python', 'table', '']) {
       expect(isRichFence(lang)).toBe(false)
     }
   })
