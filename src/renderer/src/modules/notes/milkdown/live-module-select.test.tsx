@@ -64,6 +64,29 @@ interface Mounted {
   replaced: () => string | null
 }
 
+/** 预览外壳里的表格 / 媒体 / 围栏已经画出内容。没有这类外壳时立刻返回。 */
+async function widgetsPainted(root: HTMLElement): Promise<void> {
+  const deadline = Date.now() + 1000
+  for (;;) {
+    if (widgetsReady(root)) return
+    if (Date.now() >= deadline) return
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+}
+
+function widgetsReady(root: HTMLElement): boolean {
+  for (const host of root.querySelectorAll('[data-live-table]')) {
+    if (host.querySelector('.md-table') === null) return false
+  }
+  for (const host of root.querySelectorAll('[data-live-media]')) {
+    if (host.querySelector('.md-media-box') === null) return false
+  }
+  for (const host of root.querySelectorAll('[data-live-fence], [data-live-html]')) {
+    if (host.childElementCount === 0) return false
+  }
+  return true
+}
+
 async function mount(markdown: string): Promise<Mounted> {
   const root = document.createElement('div')
   root.className = 'notes-milk notes-preview-body'
@@ -84,8 +107,9 @@ async function mount(markdown: string): Promise<Mounted> {
     }
   })
   mounted.push({ host, root })
-  // 预览 widget 由 queueMicrotask 触发、React 再挂载一层，等一拍再查 DOM。
-  await new Promise((resolve) => setTimeout(resolve, 20))
+  // 壳是同步挂上的，里面的 React 树要再等一拍。固定 20ms 在整套测试把机器
+  // 占满时会赶在提交之前查 DOM（外壳在，.md-table 还没有）。
+  await widgetsPainted(root)
   const view = host.editor().action((ctx) => ctx.get(editorViewCtx))
   const layer = root.querySelector<HTMLElement>('.live-module-layer')
   expect(layer).not.toBeNull()
