@@ -11,6 +11,10 @@
 // 其余逐字节透传。于是「未知键能存活」不是解析器正确性的推论,而是写路径根本不产出那些行的**结构性保证**。
 
 import {
+  MAX_FRONTMATTER_BYTES,
+  MAX_NOTE_PROPERTIES,
+  MAX_NOTE_PROPERTY_KEY,
+  MAX_NOTE_PROPERTY_VALUE,
   MAX_TAGS,
   TAG_MAX,
   type NoteRef
@@ -53,8 +57,8 @@ export interface FrontmatterFields {
   /** 这篇便签自己的深浅。缺省 = 跟着全部便签的共用默认 */
   stickyShade?: string
   /**
-   * 只读的 `date:`(YYYY-MM-DD)。**不在 OWNED_KEYS 里** —— 保存/改名/移动都逐字节透传,
-   * 这里只把它读出来供日历聚合。
+   * 顶层 `date:`(YYYY-MM-DD)。日历 / 今日用它聚合;保存时可由属性面板显式改写。
+   * **不在 OWNED_KEYS 里** —— 保存/改名/移动默认逐字节透传,只有属性面板的编辑才写它。
    */
   date?: string
 }
@@ -150,12 +154,85 @@ function readNoteDate(lines: string[]): string | undefined {
   return normalizeNoteDate(readForeignScalar(lines, 'date')) ?? undefined
 }
 
+/** 属性键:与 KEY_RE 同形;保留键显式拒绝,防原型污染 */
+const PROPERTY_KEY_RE = /^[A-Za-z_][A-Za-z0-9_-]*$/
+const RESERVED_PROPERTY_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
+/** 顶层键行 + 它的块体边界(到下一个顶层键之前) */
+interface TopLevelKey {
+  head: number
+  key: string
+  /** 键行 `:` 之后的原文 */
+  inline: string
+  end: number
+}
+
+function topLevelKeys(lines: string[]): TopLevelKey[] {
+  const out: TopLevelKey[] = []
+  for (let i = 0; i < lines.length; i++) {
+    const m = KEY_RE.exec(lines[i])
+    if (m !== null) out.push({ head: i, key: m[1], inline: m[2], end: lines.length })
+  }
+  for (let i = 0; i < out.length; i++) {
+    out[i].end = out[i + 1]?.head ?? lines.length
+  }
+  return out
+}
+
+export interface ForeignPropertyLimits {
+  maxKeys?: number
+  maxKeyLength?: number
+  maxValueLength?: number
+}
+
+/**
+ * 聚合视图用的顶层标量属性。
+ *
+ * 与 `readForeignScalar` 的差别:
+ *   · 同名键取**最后一条**(YAML / 本应用 owned-key 的语义;date 仍走第一条);
+ *   · 跳过嵌套 map / 块标量 / flow 集合,只收录单行可解析标量;
+ *   · 数量 / 键长 / 值长都有上限 —— 列表 payload 会带全部笔记。
+ */
+export function readForeignProperties(
+  lines: string[],
+  limits: ForeignPropertyLimits = {}
+): Record<string, string> {
+  const maxKeys = limits.maxKeys ?? MAX_NOTE_PROPERTIES
+  const maxKeyLength = limits.maxKeyLength ?? MAX_NOTE_PROPERTY_KEY
+  const maxValueLength = limits.maxValueLength ?? MAX_NOTE_PROPERTY_VALUE
+  const last = new Map<string, TopLevelKey>()
+  for (const entry of topLevelKeys(lines)) last.set(entry.key, entry) // 后出现的覆盖前面的
+  const out = new Map<string, string>()
+  for (const [key, entry] of last) {
+    if (out.size >= maxKeys) break
+    if ((OWNED_KEYS as readonly string[]).includes(key) || key === 'date') continue
+    if (key.length > maxKeyLength || !PROPERTY_KEY_RE.test(key) || RESERVED_PROPERTY_KEYS.has(key)) {
+      continue
+    }
+    if (bodyLinesOf(lines, entry).length > 0) continue // 嵌套 map / 块标量
+    const value = parseScalar(inlineWithoutBareComment(entry.inline))?.trim()
+    if (value === undefined || value === '') continue
+    out.set(key, value.slice(0, maxValueLength))
+  }
+  // Map + fromEntries:键名再怪也不会写到 Object.prototype 上
+  return Object.fromEntries(out)
+}
+
+/** 裸标量的行尾注释:`待办 # 说明` → `待办`;引号值原样返回(里面的 # 不是注释) */
+function inlineWithoutBareComment(raw: string): string {
+  const trimmed = raw.trim()
+  if (trimmed.startsWith('"') || trimmed.startsWith("'")) return raw
+  const at = raw.indexOf(' #')
+  return at < 0 ? raw : raw.slice(0, at)
+}
+
 function readScalarKey(
   lines: string[],
   b: KeyBlock | undefined,
   issues: string[],
   key: string
-): string | undefined {  if (!b) return undefined
+): string | undefined {
+  if (!b) return undefined
   if (bodyLinesOf(lines, b).length > 0) {
     // 值另起多行(块标量 / 嵌套 map):不是我们写的形态 → 读作缺失,写时跳过
     issues.push(key)
@@ -349,6 +426,121 @@ function scalar(v: string): string {
 function replaceValue(line: string, value: string): string {
   const at = line.indexOf(':')
   return `${line.slice(0, at)}: ${scalar(value)}`
+}
+
+/** 属性行替换:裸值的行尾注释原样接回(引号值里的 `#` 不是注释) */
+function replacePropertyValue(line: string, value: string): string {
+  const at = line.indexOf(':')
+  const inline = line.slice(at + 1)
+  const trimmed = inline.trimStart()
+  const commentAt =
+    trimmed.startsWith('"') || trimmed.startsWith("'") ? -1 : inline.indexOf(' #')
+  const suffix = commentAt < 0 ? '' : inline.slice(commentAt)
+  return `${line.slice(0, at)}: ${scalar(value)}${suffix}`
+}
+
+export type ForeignPropertyPatch = Record<string, string | null>
+
+/**
+ * 外科式改写一个 / 几个顶层标量属性。作用于**已经过 patchFrontmatter 的 frontmatter 行**。
+ *
+ * 只动目标键那一行;同名键改最后一条(读也取最后一条,二者一致);`null` / 空串删除该行;
+ * 文件里没有该键且值非空时追加到末尾。
+ *
+ * 两遍扫描:先全部校验,任一键不合法 / 带块体 / 现有值无法解析 → 整次拒绝,
+ * 不会出现「改了一半才失败」。拒绝时调用方拿到 error,不落盘。
+ */
+export function patchForeignProperties(
+  lines: string[],
+  patch: ForeignPropertyPatch
+): { ok: true; lines: string[] } | { ok: false; error: string } {
+  const entries = Object.entries(patch)
+  if (entries.length === 0) return { ok: true, lines }
+
+  const last = new Map<string, TopLevelKey>()
+  for (const entry of topLevelKeys(lines)) last.set(entry.key, entry)
+  const replace = new Map<number, string | null>()
+  const appended: string[] = []
+
+  for (const [key, raw] of entries) {
+    if (
+      !PROPERTY_KEY_RE.test(key) ||
+      key.length > MAX_NOTE_PROPERTY_KEY ||
+      RESERVED_PROPERTY_KEYS.has(key) ||
+      (OWNED_KEYS as readonly string[]).includes(key) ||
+      key === 'date'
+    ) {
+      return { ok: false, error: `不能改写属性「${key}」` }
+    }
+    const value = typeof raw === 'string' ? raw.trim() : ''
+    const existing = last.get(key)
+    if (existing !== undefined) {
+      if (bodyLinesOf(lines, existing).length > 0) {
+        return { ok: false, error: `属性「${key}」不是单行标量,不能改写` }
+      }
+      if (parseScalar(existing.inline) === null) {
+        return { ok: false, error: `属性「${key}」的写法无法解析,不能改写` }
+      }
+      replace.set(existing.head, value === '' ? null : replacePropertyValue(lines[existing.head], value))
+    } else if (value !== '') {
+      appended.push(`${key}: ${scalar(value)}`)
+    }
+  }
+
+  const out: string[] = []
+  lines.forEach((line, i) => {
+    if (!replace.has(i)) {
+      out.push(line)
+      return
+    }
+    const next = replace.get(i)
+    if (next !== null) out.push(next as string)
+  })
+  out.push(...appended)
+  return { ok: true, lines: out }
+}
+
+/**
+ * 外科式改写顶层 `date:`。作用于**已经过 patchFrontmatter 的 frontmatter 行**。
+ *
+ * 与属性改写同一条纪律:只动这一个键那一行,其余字节原样保留。
+ * 与 `readForeignProperties` 的「同名键取最后一条」不同,`date` 的**读取取第一条**
+ * (`readForeignScalar`),所以这里也改第一条 —— 所见即所改。其余同名行保持原样。
+ *
+ * `null` / 空串删除该键;值必须是真实日历日(`normalizeNoteDate`),否则整次拒绝。
+ * 文件里没有该键时追加到末尾;传入空行数组(新建 frontmatter)时直接返回这一行。
+ */
+export function patchNoteDate(
+  lines: string[],
+  value: string | null
+): { ok: true; lines: string[] } | { ok: false; error: string } {
+  const raw = typeof value === 'string' ? value.trim() : ''
+  let next: string | null = null
+  if (raw !== '') {
+    next = normalizeNoteDate(raw)
+    if (next === null) return { ok: false, error: `「${raw}」不是合法日期(应为 YYYY-MM-DD)` }
+  }
+
+  const existing = topLevelKeys(lines).find((entry) => entry.key === 'date')
+  if (existing === undefined) {
+    if (next === null) return { ok: true, lines }
+    return { ok: true, lines: [...lines, `date: ${scalar(next)}`] }
+  }
+  if (bodyLinesOf(lines, existing).length > 0) {
+    return { ok: false, error: 'date 不是单行标量,不能改写' }
+  }
+  if (parseScalar(existing.inline) === null) {
+    return { ok: false, error: 'date 的写法无法解析,不能改写' }
+  }
+
+  const out = [...lines]
+  if (next !== null) {
+    // 原位替换:保留裸值的行尾 `# 注释`,与属性改写一致
+    out[existing.head] = replacePropertyValue(lines[existing.head], next)
+  } else {
+    out.splice(existing.head, 1)
+  }
+  return { ok: true, lines: out }
 }
 
 function renderRefEntry(ref: NoteRef, indent: string): string[] {

@@ -349,7 +349,7 @@ export default [
   {
     id: 'preview-outline/click-jump',
     area: 'preview-outline',
-    title: '点目录里的「第 9 节」:预览滚到该标题,当前项同步高亮',
+    title: '点目录里的「第 9 节」:预览滑到该标题,当前项同步高亮',
     tags: ['preview-outline', 'jump'],
     fixture: LONG,
     async run(ctx, t) {
@@ -358,13 +358,38 @@ export default [
         message: '长文档出现大纲刻度'
       })
       await ctx.hoverPreviewOutline()
+      // 点下去之前就开始采样。瞬间改 scrollTop 不会留下「已经离开 0、标题还离顶很远」的中间帧。
+      await ctx.cdp.eval(`(() => {
+        window.__jumpSamples = []
+        const tick = () => {
+          const pv = document.querySelector('.notes-preview')
+          const el = [...document.querySelectorAll('.notes-preview-body > .md-h')].find((h) => {
+            const clone = h.cloneNode(true)
+            clone.querySelectorAll('.md-h-fold-btn').forEach((btn) => btn.remove())
+            return (clone.textContent ?? '').trim().startsWith('第9节')
+          })
+          if (pv !== null && el !== undefined) {
+            window.__jumpSamples.push({
+              scrollTop: pv.scrollTop,
+              top: el.getBoundingClientRect().top - pv.getBoundingClientRect().top
+            })
+          }
+          window.__jumpRaf = requestAnimationFrame(tick)
+        }
+        window.__jumpRaf = requestAnimationFrame(tick)
+      })()`)
       await ctx.clickPreviewOutline('第9节')
-      await waitActive(ctx, '第9节')
+      await ctx.cdp.waitFor(
+        `(window.__jumpSamples ?? []).some((s) => s.scrollTop > 0 && s.top > 40)`,
+        { message: '点目录后正文正在滑向第 9 节,还没到顶' }
+      )
+      await ctx.cdp.eval(`cancelAnimationFrame(window.__jumpRaf)`)
 
       await ctx.waitForNode(async () => {
         const top = await ctx.previewHeadingTop('第9节')
         return top !== null && top >= -2 && top <= 40
       }, '点目录后第 9 节滚到预览顶部附近')
+      await waitActive(ctx, '第9节')
       ok((await ctx.previewScrollTop()) > 0, '预览确实发生了滚动')
     }
   },

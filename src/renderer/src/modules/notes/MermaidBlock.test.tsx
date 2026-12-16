@@ -44,4 +44,37 @@ describe('MermaidBlock', () => {
 
     expect(useLightboxStore.getState().item).toBeNull()
   })
+
+  it('甘特默认静态图，点「编辑排期」才进入交互层', async () => {
+    const code = 'gantt\n    dateFormat YYYY-MM-DD\n    A :a, 2026-01-01, 2d'
+    const view = render(<MermaidBlock code={code} onUpdateSource={() => {}} />)
+    await waitFor(() => expect(view.container.querySelector('.md-mermaid-canvas')).not.toBeNull())
+    expect(view.container.querySelector('[data-gantt]')).toBeNull()
+
+    fireEvent.click(screen.getByTitle('编辑排期'))
+    expect(view.container.querySelector('[data-gantt]')).not.toBeNull()
+    expect(view.container.querySelector('.md-mermaid-canvas')).toBeNull()
+
+    fireEvent.click(screen.getByTitle('切回静态图'))
+    expect(view.container.querySelector('[data-gantt]')).toBeNull()
+    await waitFor(() => expect(view.container.querySelector('.md-mermaid-canvas')).not.toBeNull())
+    // 静态 SVG 容器在交互层期间卸载过,切回来必须重新灌回内容(不是一块空画布)
+    await waitFor(() =>
+      expect(view.container.querySelector('.md-mermaid-svg svg')).not.toBeNull()
+    )
+  })
+
+  it('非甘特图不出现「编辑排期」', async () => {
+    const view = render(<MermaidBlock code="graph TD; A-->B" onUpdateSource={() => {}} />)
+    await waitFor(() => expect(view.container.querySelector('.md-mermaid-canvas')).not.toBeNull())
+    expect(view.container.querySelector('[data-gantt-toggle]')).toBeNull()
+  })
+
+  it('没有回写入口时甘特保持只读、不显示切换按钮', async () => {
+    const view = render(
+      <MermaidBlock code={'gantt\n    dateFormat YYYY-MM-DD\n    A :a, 2026-01-01, 2d'} />
+    )
+    await waitFor(() => expect(view.container.querySelector('.md-mermaid-canvas')).not.toBeNull())
+    expect(view.container.querySelector('[data-gantt-toggle]')).toBeNull()
+  })
 })

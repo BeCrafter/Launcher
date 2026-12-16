@@ -285,6 +285,16 @@ export function outlineTickScrollTarget(input: OutlineTickScroll): number {
 /** 高亮滑动的时长。刻度槽的跟随用同一段,两边一起走完。 */
 export const OUTLINE_FOLLOW_MS = 180
 
+/**
+ * 点目录后正文滑过去的时长。近处不拖,整篇也停在半秒左右。
+ * 缓动仍用 `stepOutlineFollow`,只是这段比刻度跟随长。
+ */
+export function outlineJumpDuration(deltaPx: number): number {
+  const distance = Math.abs(deltaPx)
+  if (!Number.isFinite(distance)) return 240
+  return Math.min(520, Math.max(240, distance / 2.5))
+}
+
 /** cubic-bezier(0.2, 0.8, 0.2, 1)。控制点和拇指的 CSS 过渡一致。 */
 function outlineFollowEase(amount: number): number {
   if (amount <= 0) return 0

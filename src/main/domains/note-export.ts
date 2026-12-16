@@ -7,7 +7,9 @@
 import type { NoteMetaPatch } from '../../shared/notes'
 import {
   assembleFile,
+  patchForeignProperties,
   patchFrontmatter,
+  patchNoteDate,
   readFrontmatter,
   renderFrontmatter,
   splitFrontmatter,
@@ -47,8 +49,14 @@ export type ComposeNoteResult =
 export function composeNoteMarkdown(input: ComposeNoteInput): ComposeNoteResult {
   const split = splitFrontmatter(input.raw)
   const { fields } = readFrontmatter(split)
-  const meta = input.meta
-  const hasMeta = Object.keys(meta).length > 0
+  // 属性(看板拖动 / 文档属性面板)与 date 走外来键的补丁;owned 键沿用 patchFrontmatter 的规范顺序
+  const { properties, date, ...ownedMeta } = input.meta
+  const hasProperties = properties !== undefined && Object.keys(properties).length > 0
+  // 没有 frontmatter 时「删除 date」是无操作:不该为了一个空补丁凭空长出 frontmatter
+  const dateValue = typeof date === 'string' ? date.trim() : ''
+  const hasDate = date !== undefined && (dateValue !== '' || split.present)
+  const hasForeign = hasProperties || hasDate
+  const hasMeta = Object.keys(ownedMeta).length > 0 || hasForeign
 
   let frontmatterLines: string[] | null
   if (split.unclosed) {
@@ -57,16 +65,33 @@ export function composeNoteMarkdown(input: ComposeNoteInput): ComposeNoteResult 
   } else if (!split.present) {
     frontmatterLines = hasMeta
       ? renderFrontmatter({
-          ...meta,
+          ...ownedMeta,
           created: input.createdIso,
           ...(input.touchUpdated ? { updated: input.nowIso } : {})
         })
       : null
   } else {
-    const patch: Partial<FrontmatterFields> = { ...meta }
+    // opaque = frontmatter 未解析。owned 键沿用旧行为(仍可改),外来键无法保证安全 → 单独拒绝
+    if (split.opaque && hasForeign) {
+      return { ok: false, error: 'frontmatter 过大,无法改写属性' }
+    }
+    const patch: Partial<FrontmatterFields> = { ...ownedMeta }
     if (input.touchUpdated) patch.updated = input.nowIso
     if (fields.created === undefined) patch.created = input.createdIso
     frontmatterLines = patchFrontmatter(split, patch)
+  }
+
+  if (frontmatterLines !== null && hasProperties) {
+    const applied = patchForeignProperties(frontmatterLines, properties)
+    if (!applied.ok) return { ok: false, error: applied.error }
+    frontmatterLines = applied.lines
+  }
+
+  // date 最后写:properties 显式拒绝 `date`,两条路径不会互相覆盖。
+  if (hasDate) {
+    const applied = patchNoteDate(frontmatterLines ?? [], date ?? null)
+    if (!applied.ok) return { ok: false, error: applied.error }
+    frontmatterLines = applied.lines.length > 0 ? applied.lines : null
   }
 
   return {

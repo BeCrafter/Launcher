@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { editorViewCtx } from '@milkdown/kit/core'
 import { TextSelection } from '@milkdown/prose/state'
+import type { EditorView } from '@milkdown/prose/view'
 import { mountMilkdown, type MilkdownHost } from './host'
 
 function heading(key: string, level: number, title: string, line: number) {
@@ -15,6 +16,40 @@ function heading(key: string, level: number, title: string, line: number) {
     depth: level - 1,
     foldable: true
   }
+}
+
+function viewOf(host: MilkdownHost): EditorView {
+  return host.editor().action((ctx) => ctx.get(editorViewCtx))
+}
+
+/** 换成一段空正文，光标留在里面。键入测试从这里开始，避免粘在已有正文后面。 */
+function clearFirstParagraph(view: EditorView): void {
+  const paragraph = view.state.schema.nodes.paragraph.create()
+  view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, paragraph))
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1)))
+}
+
+/** 逐字走输入规则，和用户敲键盘同一条路。 */
+function typeChars(view: EditorView, text: string): void {
+  for (const ch of text) {
+    const { from, to } = view.state.selection
+    const handled = view.someProp('handleTextInput', (fn) =>
+      fn(view, from, to, ch, () => view.state.tr.insertText(ch, from, to))
+    )
+    if (handled) continue
+    view.dispatch(view.state.tr.insertText(ch, from, to))
+  }
+}
+
+function listItems(view: EditorView): { checked: unknown; text: string }[] {
+  const items: { checked: unknown; text: string }[] = []
+  view.state.doc.descendants((node) => {
+    if (node.type.name === 'list_item') {
+      items.push({ checked: node.attrs.checked, text: node.textContent })
+    }
+    return true
+  })
+  return items
 }
 
 describe('mountMilkdown', () => {
@@ -765,5 +800,138 @@ describe('mountMilkdown', () => {
     })
     await new Promise((resolve) => setTimeout(resolve, 300))
     expect(host.getMarkdown()).toContain('==重点==')
+  })
+
+  it('键入 -[] 和 - [] 当场变成任务项，光标留在正文后面', async () => {
+    const root = document.createElement('div')
+    document.body.append(root)
+    const host = await mountMilkdown({ root, markdown: '甲', onChange: () => {} })
+    hosts.push(host)
+    const view = viewOf(host)
+    clearFirstParagraph(view)
+
+    typeChars(view, '-[]')
+    expect(listItems(view)).toEqual([])
+    expect(view.state.doc.textContent).toBe('-[]')
+
+    typeChars(view, ' SSS')
+    expect(listItems(view)).toEqual([{ checked: false, text: 'SSS' }])
+    expect(view.state.selection.$head.parentOffset).toBe('SSS'.length)
+    expect(host.getMarkdown()).toContain('- [ ] SSS')
+    expect(root.querySelectorAll('.md-task-box').length).toBe(1)
+
+    const entered = view.someProp('handleKeyDown', (fn) =>
+      fn(view, new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter' }))
+    )
+    expect(entered).toBe(true)
+    typeChars(view, '- [] xxx')
+    expect(listItems(view)).toEqual([
+      { checked: false, text: 'SSS' },
+      { checked: false, text: 'xxx' }
+    ])
+    expect(host.getMarkdown()).toContain('- [ ] xxx')
+    expect(host.getMarkdown()).not.toContain('-[]')
+    expect(host.getMarkdown()).not.toContain('- []')
+  })
+
+  it('键入 -[x] 收成已勾选，- [x] 仍走自带规则', async () => {
+    const root = document.createElement('div')
+    document.body.append(root)
+    const host = await mountMilkdown({ root, markdown: '甲', onChange: () => {} })
+    hosts.push(host)
+    const view = viewOf(host)
+    clearFirstParagraph(view)
+    typeChars(view, '-[x] 已做')
+    expect(listItems(view)).toEqual([{ checked: true, text: '已做' }])
+    expect(host.getMarkdown()).toContain('- [x] 已做')
+
+    clearFirstParagraph(view)
+    typeChars(view, '- [x] 标准')
+    expect(listItems(view)).toEqual([{ checked: true, text: '标准' }])
+    expect(host.getMarkdown()).toContain('- [x] 标准')
+  })
+
+  it('一次插入整段宽松任务也收成复选框，有序记号留在有序列表里', async () => {
+    const root = document.createElement('div')
+    document.body.append(root)
+    const host = await mountMilkdown({ root, markdown: '甲', onChange: () => {} })
+    hosts.push(host)
+    const view = viewOf(host)
+    clearFirstParagraph(view)
+    // 插在光标处，光标落到正文末尾，和粘贴同一条路。输入规则不跑。
+    view.dispatch(view.state.tr.insertText('-[] SSS'))
+    expect(listItems(view)).toEqual([{ checked: false, text: 'SSS' }])
+
+    clearFirstParagraph(view)
+    view.dispatch(view.state.tr.insertText('1. [] 第一'))
+    expect(listItems(view)).toEqual([{ checked: false, text: '第一' }])
+    expect(view.state.doc.firstChild?.type.name).toBe('ordered_list')
+    expect(host.getMarkdown()).toContain('1. [ ] 第一')
+  })
+
+  it('- [x](url) 不是任务，围栏和撤销替换也不收', async () => {
+    const root = document.createElement('div')
+    document.body.append(root)
+    const host = await mountMilkdown({ root, markdown: '甲', onChange: () => {} })
+    hosts.push(host)
+    const view = viewOf(host)
+    clearFirstParagraph(view)
+    typeChars(view, '- [x](https://x.test/a)')
+    expect(listItems(view).every((item) => item.checked == null)).toBe(true)
+    expect(root.querySelector('.md-task-box')).toBeNull()
+    expect(host.getMarkdown()).toContain('https://x.test/a')
+
+    const fenced = document.createElement('div')
+    document.body.append(fenced)
+    const codeHost = await mountMilkdown({ root: fenced, markdown: '```\ncode\n```\n', onChange: () => {} })
+    hosts.push(codeHost)
+    const codeView = viewOf(codeHost)
+    let inside = -1
+    codeView.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'code_block') {
+        inside = pos + 1
+        return false
+      }
+      return true
+    })
+    expect(inside).toBeGreaterThan(0)
+    codeView.dispatch(codeView.state.tr.setSelection(TextSelection.create(codeView.state.doc, inside)))
+    typeChars(codeView, '-[] SSS')
+    expect(listItems(codeView)).toEqual([])
+    expect(codeHost.getMarkdown()).toContain('-[] SSS')
+
+    clearFirstParagraph(view)
+    const loose = view.state.tr.insertText('-[] 甲', 1, 1)
+    view.dispatch(loose.setMeta('history', { redo: false }))
+    expect(view.state.doc.textContent).toBe('-[] 甲')
+    expect(listItems(view)).toEqual([])
+  })
+
+  it('光标离开空的 -[] 后收成空任务项', async () => {
+    const root = document.createElement('div')
+    document.body.append(root)
+    const host = await mountMilkdown({ root, markdown: '甲\n\n乙', onChange: () => {} })
+    hosts.push(host)
+    const view = viewOf(host)
+    let from = -1
+    view.state.doc.descendants((node, pos) => {
+      if (node.isText && node.text === '乙') from = pos
+      return true
+    })
+    expect(from).toBeGreaterThan(0)
+    view.dispatch(view.state.tr.insertText('-[]', from, from + 1))
+    let end = -1
+    view.state.doc.descendants((node, pos) => {
+      if (node.isText && node.text === '-[]') end = pos + node.text.length
+      return true
+    })
+    expect(end).toBeGreaterThan(0)
+    // 光标还在空记号上时不改。
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end)))
+    expect(listItems(view)).toEqual([])
+    // 离开这一行才收成空任务项。
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1)))
+    expect(listItems(view)).toEqual([{ checked: false, text: '' }])
+    expect(host.getMarkdown()).toContain('- [ ]')
   })
 })

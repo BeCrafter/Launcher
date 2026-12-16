@@ -53,6 +53,7 @@ import { applyIndent, handleTab, installTabFocusGuard } from '../../lib/editor-t
 import { createLiveExtensions } from '../../lib/editor-live'
 import { markdownFenceInput } from '../../lib/editor-fence'
 import { setBlockAlign } from '../../lib/note-align'
+import { looseTaskEditExtension } from '../../lib/loose-task-edit'
 import { planMarkdownContinuation } from '../../lib/md-list-continuation'
 import { planQuoteExit } from '../../lib/md-quote-continuation'
 import { listMarkerOf, parseListLine } from '../../lib/md-list-syntax'
@@ -316,7 +317,10 @@ export interface NoteEditorHandle {
   insertRuleAt(line: number): void
   /** 正文一共有几行。实时档没有正在编的块时,用它把插入放到文末 */
   docLineCount(): number
-  /** 撤销 / 重做。实时档的编辑面自己没有历史,快捷键要转到这里来 */
+  /**
+   * 撤销 / 重做。实时档的编辑面自己没有历史;分栏右栏和日记只预览里焦点也不在源码区,
+   * 任务勾选和甘特拖动仍写进这一份撤销栈,快捷键要转到这里来。
+   */
   undo(): void
   redo(): void
   /**
@@ -346,7 +350,7 @@ export interface NoteEditorHandle {
   setTableAlign(anchor: number, align: TableAlign): void
   /** 行列增删。`row` 0 = 表头,1..n = 正文行;按写回锚点定位 */
   editTable(anchor: number, edit: TableEdit, row: number): void
-  /** 当前视口顶部的源行号(0 起) */
+  /** 视口顶部的源行(0 起)。小数是这一行里已经滚过的比例 */
   topLine(): number
   /** 滚到指定行;小数部分在行内插值,同步时不会一跳一跳 */
   scrollToLine(line: number): void
@@ -420,8 +424,12 @@ const MD_THEME = EditorView.theme({
     caretColor: 'var(--accent2)'
   },
   // 左边留出块手柄的位置:手柄是浮层、不占布局,所以这段留白全由这里的内边距撑着。
-  // 60px = 胶囊 42 + 折叠三角 16 + 2px 间隙(飞书实测值),正文左边界对所有块恒定。
-  '.cm-line': { padding: '0 22px 0 60px' },
+  // 左起点 = handle-left + handle-gutter（14 + 78 = 92），和预览同一条线。
+  // 胶囊变宽、和折叠三角拉开之后，字不右移。右侧原来是 22px，再加 side-inset。
+  '.cm-line': {
+    padding:
+      '0 calc(22px + var(--notes-side-inset, 32px)) 0 calc(var(--notes-handle-left, 14px) + var(--notes-handle-gutter, 78px))'
+  },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--accent2)', borderLeftWidth: '2px' },
   '&.cm-focused': { outline: 'none' },
   '.cm-gutters': { display: 'flex', backgroundColor: 'transparent', border: 'none' },
@@ -989,11 +997,14 @@ export function NoteEditor({
       topLine() {
         const view = viewRef.current
         if (!view) return 0
-        const box = view.scrollDOM.getBoundingClientRect()
-        // 取视口顶端稍下一点的位置:正好在边界上时 posAtCoords 会返回 null
-        const pos = view.posAtCoords({ x: box.left + 12, y: box.top + 2 })
-        if (pos === null) return 0
-        return view.state.doc.lineAt(pos).number - 1
+        // 与 scrollToLine 对称:它把小数行写成 block.top + 比例 * 高度。
+        // 只报整行时,同一行还在视口顶上,预览侧算出来的位置不变,分栏就一跳一跳。
+        const scrollTop = view.scrollDOM.scrollTop
+        const block = view.lineBlockAtHeight(scrollTop)
+        const whole = view.state.doc.lineAt(block.from).number - 1
+        if (!(block.height > 0) || !(scrollTop > block.top)) return whole
+        const fraction = Math.min((scrollTop - block.top) / block.height, 1 - 1e-9)
+        return whole + fraction
       },
 
       scrollToLine(line) {
@@ -1119,6 +1130,9 @@ export function NoteEditor({
         doc: value,
         extensions: [
           MD_EXTENSIONS,
+          // 写完宽松任务（`-[]` / `- []` / `- [x]文字`）就收成标准前缀。
+          // 只跟用户的输入走，换笔记、用例重置这种整篇替换不动已有正文。
+          looseTaskEditExtension(),
           // 块手柄是一个**浮动浮层**（不是 gutter）：整区只有一个，鼠标换行时它会滑过去
           markdownBlockHandles({
             onBlockMenu: (block, anchor, line) => onBlockMenuRef.current?.(block, anchor, line),
@@ -1148,8 +1162,7 @@ export function NoteEditor({
           // 只挑三个不会与系统/CodeMirror 默认键位打架的(Mod-e 是 macOS 的「用所选内容查找」,不碰)
           keymap.of([
             { key: 'Mod-b', run: (v) => { applyWrap(v, '**'); return true } },
-            { key: 'Mod-i', run: (v) => { applyWrap(v, '*'); return true } },
-            { key: 'Mod-k', run: (v) => { applyWrap(v, '[', '](https://)'); return true } }
+            { key: 'Mod-i', run: (v) => { applyWrap(v, '*'); return true } }
           ]),
           // 块级移动覆盖 CodeMirror 默认的「按行上移/复制」—— 按行移动会把表格、
           // 围栏和列表拆坏。是可拖动块就消费按键,到边界也不退回按行移动。

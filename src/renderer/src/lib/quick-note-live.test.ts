@@ -187,8 +187,8 @@ describe('行内与整块渲染的识别', () => {
     expect(quoteBlocks(['普通', '  > 缩进引用'])).toEqual([{ fromLine: 2, toLine: 2 }])
   })
 
-  it('只有图表 / 公式 / 嵌入 / 表格围栏走预览渲染', () => {
-    for (const lang of ['mermaid', 'math', 'embed', 'table']) {
+  it('只有图表 / 公式 / 嵌入 / 表格 / 服务卡片围栏走预览渲染', () => {
+    for (const lang of ['mermaid', 'math', 'embed', 'table', 'service']) {
       expect(isRichFence(lang)).toBe(true)
     }
     for (const lang of ['js', 'ts', 'python', '']) {

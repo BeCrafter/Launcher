@@ -2140,3 +2140,115 @@ describe('实时档占位的历史损坏自愈', () => {
     expect(read(svc.dir(), `${note.id}.md`)).not.toContain(mark)
   })
 })
+
+describe('frontmatter 属性(表格 / 看板)', () => {
+  it('list 的 meta 带可解析顶层标量属性;没有属性时不带字段', async () => {
+    const svc = makeService()
+    writeFileSync(
+      join(svc.dir(), '带属性.md'),
+      [
+        '---',
+        'title: 带属性',
+        'status: 进行中',
+        'priority: "high"',
+        'nested:',
+        '  a: b',
+        'flow: [x, y]',
+        '---',
+        '正文'
+      ].join('\n')
+    )
+    await svc.create({ title: '无属性', body: '正文' })
+
+    const list = await svc.list()
+    expect(list.notes.find((n) => n.id === '带属性')?.properties).toEqual({
+      status: '进行中',
+      priority: 'high'
+    })
+    expect(list.notes.find((n) => n.id === '无属性')?.properties).toBeUndefined()
+  })
+
+  it('save({ meta: { properties } }) 原位改标量,未知键与注释逐字节保留', async () => {
+    const svc = makeService()
+    writeFileSync(
+      join(svc.dir(), '任务.md'),
+      ['---', 'title: 任务', 'status: 待办', 'custom: keep', '# 注释', '---', '正文'].join('\n')
+    )
+    const current = await svc.read('任务')
+    const outcome = await svc.save({
+      id: '任务',
+      body: current!.body,
+      expectedRevision: current!.revision,
+      meta: { properties: { status: '进行中', priority: 'high' } }
+    })
+    expect(outcome.ok).toBe(true)
+    const text = read(svc.dir(), '任务.md')
+    expect(text).toContain('status: 进行中')
+    expect(text).toContain('priority: high')
+    expect(text).toContain('custom: keep')
+    expect(text).toContain('# 注释')
+    expect((await svc.list()).notes.find((n) => n.id === '任务')?.properties).toEqual({
+      status: '进行中',
+      priority: 'high',
+      custom: 'keep'
+    })
+  })
+
+  it('touchUpdated: false 时只改属性,updated 不前移', async () => {
+    const svc = makeService()
+    const note = await svc.create({ title: '拖动', body: '正文' })
+    const before = read(svc.dir(), '拖动.md')
+    const current = await svc.read(note.id)
+    const outcome = await svc.save({
+      id: note.id,
+      body: current!.body,
+      expectedRevision: current!.revision,
+      meta: { properties: { status: '完成' } },
+      touchUpdated: false
+    })
+    expect(outcome.ok).toBe(true)
+    const after = read(svc.dir(), '拖动.md')
+    expect(after).toContain('status: 完成')
+    expect(after.match(/updated: .*/)?.[0]).toBe(before.match(/updated: .*/)?.[0])
+  })
+
+  it('陈旧 revision 改属性 → conflict,文件保持原样', async () => {
+    const svc = makeService()
+    const note = await svc.create({ title: '冲突', body: '正文' })
+    const stale = await svc.read(note.id)
+    await svc.save({ id: note.id, body: '别人改过', expectedRevision: stale!.revision })
+
+    const outcome = await svc.save({
+      id: note.id,
+      body: stale!.body,
+      expectedRevision: stale!.revision,
+      meta: { properties: { status: '完成' } }
+    })
+    expect(outcome.ok).toBe(false)
+    if (outcome.ok) return
+    expect(outcome.kind).toBe('conflict')
+    expect(read(svc.dir(), '冲突.md')).not.toContain('status:')
+  })
+
+  it('非法属性值形态(现有 flow 集合) → invalid,不落盘', async () => {
+    const svc = makeService()
+    writeFileSync(
+      join(svc.dir(), '坏值.md'),
+      ['---', 'title: 坏值', 'status: [待办, 进行中]', '---', '正文'].join('\n')
+    )
+    const current = await svc.read('坏值')
+    // 读时按「不可解析」跳过,所以列表里没有这个键
+    expect((await svc.list()).notes.find((n) => n.id === '坏值')?.properties).toBeUndefined()
+
+    const outcome = await svc.save({
+      id: '坏值',
+      body: current!.body,
+      expectedRevision: current!.revision,
+      meta: { properties: { status: '完成' } }
+    })
+    expect(outcome.ok).toBe(false)
+    if (outcome.ok) return
+    expect(outcome.kind).toBe('invalid')
+    expect(read(svc.dir(), '坏值.md')).toContain('status: [待办, 进行中]')
+  })
+})

@@ -13,8 +13,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useT } from '../../hooks/useT'
 import { useEffectiveTheme } from '../../hooks/useEffectiveTheme'
 import { renderMermaid, type MermaidResult } from '../../lib/mermaid-render'
+import { isMermaidGantt, parseMermaidGantt } from '../../lib/mermaid-gantt'
 import { showToast } from '../../lib/utils'
 import { useLightboxStore } from '../../state/lightbox-store'
+import { GanttView } from './GanttView'
 
 /** 源码 + 主题 → 结果。跨组件实例共享,所以放在模块级而不是 useRef。 */
 const CACHE_MAX = 32
@@ -38,28 +40,43 @@ function cacheSet(key: string, value: MermaidResult): void {
 }
 
 /** 把 SVG 灌进容器。容器由 React 渲染但内容不由 React 管 —— 见文件头注释。 */
-function useSvg(hostRef: React.RefObject<HTMLDivElement | null>, svg: string | null): void {
+function useSvg(
+  hostRef: React.RefObject<HTMLDivElement | null>,
+  svg: string | null,
+  active: boolean
+): void {
+  // active 必须进依赖:切到交互甘特时静态容器会卸载(hostRef 变 null,清理把内容清掉),
+  // 切回来是同一次 svg 值 —— 只看 [svg] 的话 effect 不会再跑,静态图就空了。
   useEffect(() => {
     const host = hostRef.current
     if (host === null) return
-    host.innerHTML = svg ?? ''
+    host.innerHTML = active ? (svg ?? '') : ''
     return () => {
       host.innerHTML = ''
     }
-  }, [hostRef, svg])
+  }, [hostRef, svg, active])
 }
 
 export function MermaidBlock({
   code,
-  onEdit
+  onEdit,
+  onUpdateSource
 }: {
   code: string
   /** 不传 = 只读(帮助页/AI 消息之类的场合)。传了才出现「编辑」 */
   onEdit?: (code: string) => void
+  /** 传了才出现「编辑排期」:静态 SVG 与交互甘特之间切换,改动回写源码 */
+  onUpdateSource?: (code: string) => void
 }): React.JSX.Element {
   const t = useT()
   const theme = useEffectiveTheme()
   const key = cacheKey(code, theme)
+  const [view, setView] = useState<'chart' | 'gantt'>('chart')
+  const isGantt = useMemo(() => isMermaidGantt(code), [code])
+  const gantt = useMemo(
+    () => (view === 'gantt' && isGantt ? parseMermaidGantt(code) : null),
+    [view, isGantt, code]
+  )
 
   // 命中缓存时同步拿到结果 —— 否则每敲一个字都会先闪一下「渲染中」
   const cached = useMemo(() => cacheGet(key), [key])
@@ -80,7 +97,7 @@ export function MermaidBlock({
     }
   }, [key, code, theme, cached])
 
-  useSvg(hostRef, result?.svg ?? null)
+  useSvg(hostRef, result?.svg ?? null, gantt === null)
 
   const copy = (): void => {
     void navigator.clipboard
@@ -105,6 +122,19 @@ export function MermaidBlock({
         <button type="button" title={t('notes.diagram.copy')} onClick={copy}>
           <i className="fa-regular fa-copy" />
         </button>
+        {isGantt && onUpdateSource && (
+          <button
+            type="button"
+            className="md-mermaid-gantt-toggle"
+            data-gantt-toggle
+            data-active={view === 'gantt' ? 'true' : undefined}
+            title={view === 'gantt' ? t('notes.gantt.toChart') : t('notes.gantt.toGantt')}
+            aria-pressed={view === 'gantt'}
+            onClick={() => setView((current) => (current === 'gantt' ? 'chart' : 'gantt'))}
+          >
+            <i className={view === 'gantt' ? 'fa-solid fa-image' : 'fa-solid fa-timeline'} />
+          </button>
+        )}
         {result?.svg != null && (
           <button type="button" title={t('notes.diagram.zoom')} onClick={openSvg}>
             <i className="fa-solid fa-up-right-and-down-left-from-center" />
@@ -117,31 +147,37 @@ export function MermaidBlock({
         )}
       </div>
 
-      {result === null && (
-        <div className="md-mermaid-state">
-          <i className="fa-solid fa-spinner fa-spin" />
-          <span>{t('notes.diagram.rendering')}</span>
-        </div>
-      )}
+      {gantt !== null ? (
+        <GanttView code={code} model={gantt} onCommit={onUpdateSource} />
+      ) : (
+        <>
+          {result === null && (
+            <div className="md-mermaid-state">
+              <i className="fa-solid fa-spinner fa-spin" />
+              <span>{t('notes.diagram.rendering')}</span>
+            </div>
+          )}
 
-      {result !== null && result.error !== null && (
-        <div className="md-mermaid-error">
-          <div className="md-mermaid-error-hd">
-            <i className="fa-solid fa-triangle-exclamation" />
-            <span>{t('notes.diagram.error')}</span>
-          </div>
-          <div className="md-mermaid-error-msg">{result.error}</div>
-          <pre className="md-code md-mermaid-error-src">
-            <code>{code}</code>
-          </pre>
-        </div>
-      )}
+          {result !== null && result.error !== null && (
+            <div className="md-mermaid-error">
+              <div className="md-mermaid-error-hd">
+                <i className="fa-solid fa-triangle-exclamation" />
+                <span>{t('notes.diagram.error')}</span>
+              </div>
+              <div className="md-mermaid-error-msg">{result.error}</div>
+              <pre className="md-code md-mermaid-error-src">
+                <code>{code}</code>
+              </pre>
+            </div>
+          )}
 
-      {/* 有图才挂这个容器:空容器会把 SVG 的宽度撑成 0,后续布局会跳 */}
-      {result?.svg != null && (
-        <div className="md-mermaid-canvas" onClick={openSvg}>
-          <div className="md-mermaid-svg" ref={hostRef} />
-        </div>
+          {/* 有图才挂这个容器:空容器会把 SVG 的宽度撑成 0,后续布局会跳 */}
+          {result?.svg != null && (
+            <div className="md-mermaid-canvas" onClick={openSvg}>
+              <div className="md-mermaid-svg" ref={hostRef} />
+            </div>
+          )}
+        </>
       )}
     </div>
   )

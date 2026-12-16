@@ -593,5 +593,125 @@ export default [
       await waitSelected(ctx, weekAhead, 'PageDown 再翻到下个月的同一天')
       eq(await focusedDate(ctx), weekAhead, 'PageDown 后焦点跟着走')
     }
+  },
+  {
+    id: 'calendar/entry-returns-to-calendar',
+    area: 'calendar',
+    title:
+      '从日历条目打开笔记:标题旁出现「返回日历」;点返回 / Esc 都回到原月份,选中日期与详情不变;从笔记再跳双链后逐层退回行程与日历',
+    tags: ['calendar'],
+    fixture: BASIC,
+    async run(ctx) {
+      const id = '日历返回/行程'
+      const date = dayInMonth(12)
+      removeNote(ctx, id)
+      writeNote(
+        ctx,
+        id,
+        `---\ntitle: 行程\ndate: ${date}\n---\n\n上午出发,下午开会\n\n[[E2E 主笔记]]\n`
+      )
+
+      await openCalendarAtToday(ctx)
+      await selectDay(ctx, date)
+      await ctx.cdp.waitFor(
+        `document.querySelector('[data-calendar-entry][data-note-id=${JSON.stringify(id)}]') !== null`,
+        { timeout: 10_000, message: '当天详情里出现「行程」' }
+      )
+      const monthBefore = await monthText(ctx)
+
+      await clickEntry(ctx, id)
+      await ctx.cdp.waitFor(`document.querySelector('.notes-title')?.value === '行程'`, {
+        timeout: 10_000,
+        message: '打开日历条目「行程」'
+      })
+      const back = await ctx.cdp.json(`(() => {
+        const el = document.querySelector('[data-doc-back]')
+        return el === null
+          ? null
+          : { kind: el.dataset.docBackKind ?? '', title: el.getAttribute('title') ?? '' }
+      })()`)
+      eq(back?.kind ?? null, 'calendar', '日历打开带日历来源')
+      includes(back?.title ?? '', '日历', '返回按钮指向日历')
+      includes(back?.title ?? '', 'Esc', '返回按钮提示 Esc')
+
+      // 点返回按钮:月份 / 选中日期 / 详情都回到离开前
+      await ctx.cdp.eval(`document.querySelector('[data-doc-back]')?.click()`)
+      await ctx.cdp.waitFor(
+        `document.querySelector('[data-calendar]') !== null &&
+         document.querySelector('[data-views-page]') === null`,
+        { timeout: 8000, message: '返回按钮回到日历' }
+      )
+      await waitSelected(ctx, date, '返回后仍选中原日期')
+      eq(await monthText(ctx), monthBefore, '返回后月份不变')
+      eq(
+        await ctx.cdp.eval(
+          `document.querySelector('[data-calendar-detail-date]')?.dataset.calendarDetailDate ?? null`
+        ),
+        date,
+        '返回后详情仍是原日期'
+      )
+
+      // 日历 -> 行程 -> 双链主笔记:两层返回先回行程,再回日历
+      await clickEntry(ctx, id)
+      await ctx.cdp.waitFor(`document.querySelector('.notes-title')?.value === '行程'`, {
+        timeout: 10_000,
+        message: '再次打开「行程」准备走双链'
+      })
+      await ctx.cdp.waitFor(
+        `document.querySelector('.notes-preview-body a.md-wikilink:not(.unresolved)') !== null`,
+        { timeout: 5000, message: '行程正文里的双链已渲染' }
+      )
+      await ctx.cdp.eval(
+        `document.querySelector('.notes-preview-body a.md-wikilink:not(.unresolved)')?.click()`
+      )
+      await ctx.cdp.waitFor(`document.querySelector('.notes-title')?.value === 'E2E 主笔记'`, {
+        timeout: 10_000,
+        message: '双链打开主笔记'
+      })
+      const noteBack = await ctx.cdp.json(`(() => {
+        const el = document.querySelector('[data-doc-back]')
+        return el === null
+          ? null
+          : {
+              kind: el.dataset.docBackKind ?? '',
+              name: el.querySelector('.notes-doc-back-name')?.textContent?.trim() ?? ''
+            }
+      })()`)
+      eq(noteBack?.kind ?? null, 'note', '双链跳转先记一层笔记来源')
+      eq(noteBack?.name ?? '', '行程', '这一层返回的是行程')
+      // 第一次返回:回行程,来源链里还留着日历
+      await ctx.cdp.eval(`document.querySelector('[data-doc-back]')?.click()`)
+      await ctx.cdp.waitFor(`document.querySelector('.notes-title')?.value === '行程'`, {
+        timeout: 10_000,
+        message: '第一次返回回到行程'
+      })
+      await ctx.cdp.waitFor(
+        `document.querySelector('[data-doc-back][data-doc-back-kind="calendar"]') !== null`,
+        { message: '行程的返回来源重新显示为日历' }
+      )
+      // 第二次返回:回日历,月份 / 选中日期保持
+      await ctx.cdp.eval(`document.querySelector('[data-doc-back]')?.click()`)
+      await ctx.cdp.waitFor(`document.querySelector('[data-calendar]') !== null`, {
+        timeout: 8000,
+        message: '第二次返回回到日历'
+      })
+      await waitSelected(ctx, date, '两层返回后仍选中原日期')
+      eq(await monthText(ctx), monthBefore, '两层返回后月份不变')
+
+      // Esc 再走一遍
+      await clickEntry(ctx, id)
+      await ctx.cdp.waitFor(`document.querySelector('.notes-title')?.value === '行程'`, {
+        timeout: 10_000,
+        message: '再次打开「行程」'
+      })
+      await ctx.cdp.eval(`document.querySelector('.cm-content')?.focus()`)
+      await ctx.cdp.key('Escape', 'Escape', 27)
+      await ctx.cdp.waitFor(`document.querySelector('[data-calendar]') !== null`, {
+        timeout: 8000,
+        message: 'Esc 回到日历'
+      })
+      await waitSelected(ctx, date, 'Esc 返回后仍选中原日期')
+      eq(await monthText(ctx), monthBefore, 'Esc 返回后月份不变')
+    }
   }
 ]

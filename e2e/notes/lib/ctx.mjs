@@ -841,6 +841,7 @@ export class NoteE2EContext {
       `document.querySelector('.notes-block-menu') === null &&
        document.querySelector('.notes-move-picker') === null &&
        document.querySelector('.notes-find') === null &&
+       document.querySelector('.notes-properties-popover') === null &&
        document.querySelector('.cm-block-outline') === null`,
       { timeout: 3000, message: '覆盖层已关闭' }
     )

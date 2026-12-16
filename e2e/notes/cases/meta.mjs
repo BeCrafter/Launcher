@@ -184,5 +184,56 @@ export default [
         }
       }
     }
+  },
+
+  {
+    id: 'meta/scroll-sync-subline',
+    area: 'meta',
+    // 整行号会让预览在同一源码行内停住:40px 大约两行,只跳两次。
+    // 行内小数几乎每 4px 都让预览往下走。
+    title: '分栏滚动同步:源码在一行内滚动时预览连续跟着走',
+    tags: ['meta', 'scroll'],
+    fixture: LONG,
+    async run(ctx) {
+      await ctx.setMode('split')
+      await ctx.cdp.waitFor(
+        `document.querySelectorAll('.notes-preview [data-line]').length > 10`,
+        { message: '预览源行锚点已挂上' }
+      )
+      const syncWasOn = await ctx.cdp.eval(
+        `document.querySelector('.notes-sync-btn')?.classList.contains('active') === true`
+      )
+      if (syncWasOn !== true) {
+        await ctx.cdp.eval(`document.querySelector('.notes-sync-btn')?.click()`)
+        await sleep(50)
+      }
+      try {
+        const steps = await ctx.cdp.json(`(() => {
+          const el = document.querySelector('.notes-editor-pane .cm-scroller')
+          const pv = document.querySelector('.notes-preview')
+          if (el === null || pv === null) return null
+          const tops = []
+          for (let top = 300; top <= 340; top += 4) {
+            el.scrollTop = top
+            el.dispatchEvent(new Event('scroll'))
+            tops.push(pv.scrollTop)
+          }
+          return tops
+        })()`)
+        ok(Array.isArray(steps) && steps.length === 11, '采到每 4px 的预览位置')
+        let moved = 0
+        for (let i = 1; i < steps.length; i += 1) {
+          if (steps[i] > steps[i - 1] + 0.5) moved += 1
+        }
+        ok(moved >= 6, `预览跟着行内位置连续下移(${moved}/10)`)
+      } finally {
+        if (syncWasOn !== true) {
+          const on = await ctx.cdp.eval(
+            `document.querySelector('.notes-sync-btn')?.classList.contains('active') === true`
+          )
+          if (on === true) await ctx.cdp.eval(`document.querySelector('.notes-sync-btn')?.click()`)
+        }
+      }
+    }
   }
 ]

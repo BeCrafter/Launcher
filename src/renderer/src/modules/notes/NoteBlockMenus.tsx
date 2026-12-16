@@ -703,7 +703,8 @@ export function NoteInsertMenu({
   handleRef,
   onClose,
   onDiagram,
-  onEmbed
+  onEmbed,
+  onService
 }: {
   line: number
   mode?: InsertMenuMode
@@ -712,6 +713,7 @@ export function NoteInsertMenu({
   onClose: () => void
   onDiagram: (line: number) => void
   onEmbed: (line: number) => void
+  onService: (line: number) => void
 }): React.JSX.Element {
   const t = useT()
   const ref = useRef<HTMLDivElement | null>(null)
@@ -787,6 +789,10 @@ export function NoteInsertMenu({
         <button type="button" onClick={() => { onEmbed(line); onClose() }}>
           <Icon name="globe" />
           <span>{t('notes.blockMenu.embed')}</span>
+        </button>
+        <button type="button" onClick={() => { onService(line); onClose() }}>
+          <i className="fa-solid fa-server" aria-hidden="true" />
+          <span>{t('notes.insert.service')}</span>
         </button>
       </div>
     </div>

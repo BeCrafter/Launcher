@@ -77,6 +77,18 @@ class LiveModuleSelect {
   private hovered: ModuleTarget | null = null
   private downPoint: { x: number; y: number } | null = null
   private hoverHideTimer: ReturnType<typeof setTimeout> | null = null
+  /**
+   * 上一次画上的外框目标。收起也不清掉：隔着一段字再进入下一块，仍从这一块现在的矩形滑过去。
+   * 比的是写上去的目标，不是滑到一半的可见位置。
+   */
+  private placed: {
+    key: string
+    frame: HTMLElement
+    left: number
+    top: number
+    width: number
+    height: number
+  } | null = null
   private destroyed = false
 
   constructor(view: EditorView, options: LiveModuleSelectOptions) {
@@ -403,30 +415,125 @@ class LiveModuleSelect {
     const target = this.hovered
     this.watchFrame(target)
     if (target === null || tableInteractionActive(target)) {
-      this.ring.hidden = true
-      this.deleteButton.hidden = true
+      this.hideFrame()
       return
     }
     const rect = frameElementOf(target).getBoundingClientRect()
     if (!(rect.width > 0) && !(rect.height > 0)) {
-      this.ring.hidden = true
-      this.deleteButton.hidden = true
+      this.hideFrame()
       return
     }
     const root = this.rootRect()
     const left = rect.left - root.left
     const top = rect.top - root.top
-    this.ring.style.left = `${left}px`
-    this.ring.style.top = `${top}px`
-    this.ring.style.width = `${rect.width}px`
-    this.ring.style.height = `${rect.height}px`
-    this.ring.dataset.kind = target.kind
-    this.ring.hidden = false
+    const width = rect.width
+    const height = rect.height
+    const key = targetKey(target)
+    const frame = frameElementOf(target)
+    const placed = this.placed
+    // 外框正藏着时不能直接返回：再进入同一块还得把它画回来。
+    if (
+      placed !== null &&
+      placed.key === key &&
+      !this.ring.hidden &&
+      Math.abs(placed.left - left) <= 0.5 &&
+      Math.abs(placed.top - top) <= 0.5 &&
+      Math.abs(placed.width - width) <= 0.5 &&
+      Math.abs(placed.height - height) <= 0.5
+    ) {
+      return
+    }
+    // 目标换了一块，并且上一块还在：从它现在的矩形滑过来。外框已经收起也要滑，
+    // 隔着一段字、表格加行条都一样。第一次出现、同一块变高、上一块已被删掉，都瞬间落定。
+    const from = placed !== null && placed.key !== key ? this.departureOf(placed) : null
+    if (placed !== null && from !== null && this.ring.hidden) {
+      // 先在上一块现在的位置显出来。display:none 不能从旧坐标过渡，得先定住这一帧。
+      this.placeFrame(
+        false,
+        placed.key,
+        from.left,
+        from.top,
+        from.width,
+        from.height,
+        this.ring.dataset.kind ?? target.kind
+      )
+    }
+    this.placeFrame(from !== null, key, left, top, width, height, target.kind, frame)
+  }
 
+  /**
+   * 上一块现在的矩形。还连在文档里就用当前位置（中间滚动过也从这里出发）；
+   * 删掉或换了一篇就没有，下一块直接出现，不从一个失效坐标飞过来。
+   */
+  private departureOf(
+    placed: NonNullable<LiveModuleSelect['placed']>
+  ): { left: number; top: number; width: number; height: number } | null {
+    const frame = placed.frame
+    if (!frame.isConnected) {
+      this.placed = null
+      return null
+    }
+    const rect = frame.getBoundingClientRect()
+    if (!(rect.width > 0) && !(rect.height > 0)) {
+      this.placed = null
+      return null
+    }
+    const root = this.rootRect()
+    return {
+      left: rect.left - root.left,
+      top: rect.top - root.top,
+      width: rect.width,
+      height: rect.height
+    }
+  }
+
+  /** 收起。不滑向空处，但记住上一块，下一次从它滑过去。 */
+  private hideFrame(): void {
+    this.ring.classList.add('is-instant')
+    this.deleteButton.classList.add('is-instant')
+    this.ring.hidden = true
+    this.deleteButton.hidden = true
+  }
+
+  /**
+   * 写外框和角标。滑动时留着过渡；瞬间落定时先关掉过渡，写完强制排一次布局再打开，
+   * 否则下一次会从没定住的位置出发。
+   */
+  private placeFrame(
+    slide: boolean,
+    key: string,
+    left: number,
+    top: number,
+    width: number,
+    height: number,
+    kind: string,
+    frame: HTMLElement | null = null
+  ): void {
+    const ring = this.ring
+    const badge = this.deleteButton
+    if (slide) {
+      ring.classList.remove('is-instant')
+      badge.classList.remove('is-instant')
+    } else {
+      ring.classList.add('is-instant')
+      badge.classList.add('is-instant')
+    }
+    ring.style.left = `${left}px`
+    ring.style.top = `${top}px`
+    ring.style.width = `${width}px`
+    ring.style.height = `${height}px`
+    ring.dataset.kind = kind
+    ring.hidden = false
     // 角标压在框的右上角：与右下角缩放柄同一套视觉语言。
-    this.deleteButton.style.left = `${left + rect.width}px`
-    this.deleteButton.style.top = `${top}px`
-    this.deleteButton.hidden = false
+    badge.style.left = `${left + width}px`
+    badge.style.top = `${top}px`
+    badge.hidden = false
+    // 出发那一帧只是把藏起来的外框放回上一块，记忆仍指着上一块。
+    if (frame !== null) this.placed = { key, frame, left, top, width, height }
+    if (slide) return
+    void ring.offsetWidth
+    ring.classList.remove('is-instant')
+    badge.classList.remove('is-instant')
   }
 
   /**

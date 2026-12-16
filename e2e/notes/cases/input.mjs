@@ -185,11 +185,15 @@ export default [
     tags: ['input', 'task'],
     fixture: TASK,
     async run(ctx, t) {
+      // 正文已经写在括号后面。光标落到这一行就说明记号已完成，收成标准写法；
+      // 行尾回车再续出下一行。原来要等到回车才改，空记号会一直留在文件里。
       const line = '- [] 宽松任务'
       await ctx.setCursor(line, line.length)
+      const settled = nonEmpty(await ctx.lines())
+      includes(settled, '- [ ] 宽松任务', '写完的宽松任务在离开键入前收成标准写法')
       await ctx.press('Enter')
       const lines = nonEmpty(await ctx.lines())
-      includes(lines, '- [ ] 宽松任务', '当前行补成标准任务写法')
+      includes(lines, '- [ ] 宽松任务', '当前行仍是标准任务写法')
       eq(lines[lines.length - 1], '- [ ] ', '下一行续出未勾选任务')
     }
   },

@@ -37,12 +37,14 @@ import {
   type CalloutKind,
   type DiagramBlock,
   type EmbedSpec,
+  type ServiceBlock,
   type TableLabels,
   type WikiLabels
 } from '../../lib/markdown'
 import { TABLE_BORDER_PX } from '@shared/note-table-style'
 import { useSettingsStore } from '../../state/settings-store'
 import { refKey, uniqueByRefKey } from '../../lib/note-refs'
+import { useServicesStore } from '../../state/services-store'
 import { relTime } from '../../lib/rel-time'
 import { showToast } from '../../lib/utils'
 import { referenceNoteInAi } from '../../lib/ai-nav'
@@ -51,6 +53,7 @@ import { useFilesStore } from '../../state/files-store'
 import { DocBackButton } from './DocBackButton'
 import { DocExportMenu } from './DocExportMenu'
 import { useNotesStore } from '../../state/notes-store'
+import { useNotesViewsStore } from '../../state/notes-views-store'
 import { useNoteRefPickerStore } from '../../state/note-ref-picker-store'
 import { useLightboxStore } from '../../state/lightbox-store'
 import { DiagramDialog, type DiagramDialogTarget } from './DiagramDialog'
@@ -64,6 +67,10 @@ import { Skeleton } from '../../components/ui/Skeleton'
 import type { WikiTarget } from './note-completions'
 import { NoteBlockMenu, NoteInsertMenu, type InsertMenuMode } from './NoteBlockMenus'
 import { NoteBacklinks } from './NoteBacklinks'
+import { NoteGraph } from './NoteGraph'
+import { ServiceCard } from './ServiceCard'
+import { ServiceCardPicker } from './ServiceCardPicker'
+import { hasServiceFence, parseServiceFence } from '../../lib/service-card'
 import { collectBacklinks } from '../../lib/note-backlinks'
 import { NoteMovePicker } from './NoteMovePicker'
 import { NoteFindBar } from './NoteFindBar'
@@ -73,11 +80,19 @@ import { buildPreviewOutline } from '../../lib/preview-outline'
 import { applyPreviewFoldDom, previewFoldRoot } from '../../lib/preview-fold'
 import { PreviewOutlineRail } from './PreviewOutlineRail'
 import { locatorOf, matchBlockAfterMove, siblingMoveSlot, type BlockLocator } from '../../lib/block-move'
+import {
+  NotePropertiesPopover,
+  NotePropertyAdd,
+  NotePropertyChips,
+  type PropertyAnchor
+} from './NoteProperties'
 import { NotesRail } from './NotesRail'
 import { StickyWall } from './StickyWall'
 import { NoteToolbar } from './NoteToolbar'
 import { NotesFooter } from './NotesFooter'
 import { NotesCalendar } from './NotesCalendar'
+import { NotesAggregateViews } from './NotesAggregateViews'
+import { NotesToday } from './NotesToday'
 import { DailyContextBar } from './DailyContextBar'
 import { DailyPendingView } from './DailyPendingView'
 import { LiveScopeProvider, liveLineAt, renderLiveSlot, type LiveBlock } from './LiveNote'
@@ -87,7 +102,14 @@ import type { LiveFold } from './milkdown/live-fold'
 import { blankInsertLine, blankParagraphAt, LIVE_GAP, liveBlockAt, type LiveBlockSource } from '../../lib/live-block'
 import { caretOffsetAt } from '../../lib/live-caret'
 import { FileView } from './FileView'
-import { useActiveDocKind } from './doc-actions'
+import {
+  clearPendingNoteScroll,
+  noteOrigin,
+  openNoteDoc,
+  useActiveDocKind,
+  usePendingNoteScroll,
+  type NoteReturnScroll
+} from './doc-actions'
 import { dateOfNoteId } from '@shared/note-date'
 import { isDailyNote, resolveDailyDir } from '../../lib/note-template'
 
@@ -95,6 +117,26 @@ import { isDailyNote, resolveDailyDir } from '../../lib/note-template'
 const HIGHLIGHT = highlightCodeNodes
 /** 没有折叠时复用同一个空集合,避免下游 effect 因新建 Set 而重跑 */
 const EMPTY_FOLDED: ReadonlySet<string> = new Set()
+/** 这些 input 没有原生撤销;在它们上面按 ⌘Z 应该撤销笔记,而不是什么都不发生 */
+const NO_NATIVE_UNDO_INPUTS: ReadonlySet<string> = new Set([
+  'checkbox',
+  'radio',
+  'button',
+  'submit',
+  'reset',
+  'range',
+  'color',
+  'file'
+])
+
+/** 文本类输入控件自己处理 ⌘Z(打字撤销);其余控件交给笔记的撤销栈。 */
+function handlesOwnUndo(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  if (target.closest('textarea, select, [contenteditable="true"], .cm-editor') !== null) return true
+  const input = target.closest('input')
+  if (input === null) return false
+  return !NO_NATIVE_UNDO_INPUTS.has(input.type)
+}
 
 /** 插入点附近那一行是不是刚开的空段落。insertBlockBefore 会多补一行，行号会偏一格。 */
 function gapLineNear(body: string, from: number): number | null {
@@ -140,6 +182,8 @@ export function NotesView(): React.JSX.Element {
   const railCollapsed = useNotesStore((s) => s.railCollapsed)
   const setRailCollapsed = useNotesStore((s) => s.setRailCollapsed)
   const draft = useNotesStore((s) => s.draft)
+  const todayOpen = useNotesStore((s) => s.todayOpen)
+  const viewsOpen = useNotesViewsStore((s) => s.open)
   const openingId = useNotesStore((s) => s.openingId)
   const docSession = useNotesStore((s) => s.docSession)
   const notes = useNotesStore((s) => s.notes)
@@ -161,6 +205,16 @@ export function NotesView(): React.JSX.Element {
   const resolveConflict = useNotesStore((s) => s.resolveConflict)
   const remove = useNotesStore((s) => s.remove)
   const flush = useNotesStore((s) => s.flush)
+  /** 文档属性弹层的锚点;null = 关着 */
+  const [propAnchor, setPropAnchor] = useState<PropertyAnchor | null>(null)
+  const openProps = useCallback((el: HTMLElement, focusKey?: string) => {
+    setPropAnchor({ rect: el.getBoundingClientRect(), focusKey })
+  }, [])
+  const closeProps = useCallback(() => {
+    setPropAnchor(null)
+    // 关掉弹层就把属性改动交给自动保存;切去表格的路径还会自己 await flush
+    void flush()
+  }, [flush])
   const openPicker = useNoteRefPickerStore((s) => s.openAt)
   // 表格边框的全局默认(单表可覆盖)。订阅整份 settings 而不是两个字段 ——
   // 两次 `useSettingsStore` 选择器在语言/主题切换时会各跑一遍,不划算
@@ -344,6 +398,11 @@ export function NotesView(): React.JSX.Element {
   }
   /** 图表 / 嵌入对话框要插到哪一行;`mode` 与插入菜单同一口径 */
   const insertLineRef = useRef<{ line: number; mode: InsertMenuMode } | null>(null)
+  const [servicePicker, setServicePicker] = useState<{
+    line: number
+    mode: InsertMenuMode
+    anchor: DOMRect
+  } | null>(null)
 
   // 查找 / 替换:面板关掉再打开要保留上一次的查询,所以把输入存在 ref 里,
   // 而不是提到这里当 state —— 否则在查询框每敲一个字都会重渲染整页。
@@ -481,7 +540,7 @@ export function NotesView(): React.JSX.Element {
       }
       const overlayOpen =
         document.querySelector(
-          '.notes-move-picker, .notes-block-menu, .notes-insert-menu, .modal-mask.open'
+          '.notes-move-picker, .notes-block-menu, .notes-insert-menu, .notes-properties-popover, .modal-mask.open'
         ) !== null
       // Esc 先于 defaultPrevented 判断:焦点在正文时 CodeMirror 可能已经吃掉了这个键
       // (它会把 preventDefault 打开),但那不该妨碍关查找面板。
@@ -531,6 +590,25 @@ export function NotesView(): React.JSX.Element {
       if ((event.metaKey || event.ctrlKey) && event.code === 'KeyF') {
         event.preventDefault()
         openFind(event.altKey)
+        return
+      }
+      // 分栏右栏和日记的只预览里,焦点常常在复选框 / 甘特上,源码区不是焦点。
+      // 这些控件没有原生撤销,⌘Z 要转到源码编辑器,否则勾完就退不回去。
+      // 焦点在输入控件或源码区里时 ⌘Z 归它们自己。实时档在上面已经转发过。
+      if (
+        (surface === 'preview' || surface === 'split') &&
+        (event.metaKey || event.ctrlKey) &&
+        event.code === 'KeyZ' &&
+        !event.altKey &&
+        !event.isComposing
+      ) {
+        const target = event.target
+        if (handlesOwnUndo(target)) return
+        const handle = editorRef.current
+        if (handle === null) return
+        event.preventDefault()
+        if (event.shiftKey) handle.redo()
+        else handle.undo()
       }
     }
     window.addEventListener('keydown', onKeyDown, true)
@@ -540,6 +618,7 @@ export function NotesView(): React.JSX.Element {
   // 换笔记就关掉「移动到…」—— 源定位器属于上一篇的正文
   useEffect(() => {
     setMovePicker(null)
+    setServicePicker(null)
   }, [draft?.id])
 
   // 折叠只属于当前编辑会话:切换笔记或切换编辑/分栏/预览模式时清空,
@@ -680,6 +759,43 @@ export function NotesView(): React.JSX.Element {
     if (previewRef.current !== null) previewRef.current.scrollTop = 0
   }, [draft?.id])
 
+  // 从返回 chip / Esc 回来时,把离开前的阅读位置放回去。
+  // 上面先归零,NoteEditor 自己的 docSession 复位也先于这里;rAF 再等一次布局,
+  // 避免关系图 / 未加载媒体把高度先撑小、把 scrollTop 夹在顶部。
+  const pendingReturnScroll = usePendingNoteScroll()
+  useEffect(() => {
+    const pending = pendingReturnScroll
+    if (pending === null || draft?.id !== pending.id) return
+    const pv = previewRef.current
+    const ed = editorRef.current
+    const raf = requestAnimationFrame(() => {
+      // 只恢复离开时真正滚动过的那一面:纯预览时编辑器是隐藏的,反之亦然。
+      // 两边都有值(分栏)才一起放回去,避免返回前切过模式把另一面强行拉走。
+      const restorePreview =
+        pending.scroll.previewTop > 0 || pending.scroll.editorLine <= 0
+      const restoreEditor =
+        pending.scroll.editorLine > 0 || pending.scroll.previewTop <= 0
+      if (
+        pv !== null &&
+        restorePreview &&
+        surface !== 'edit' &&
+        surface !== 'live'
+      ) {
+        const max = Math.max(0, pv.scrollHeight - pv.clientHeight)
+        const next = Math.min(Math.max(0, pending.scroll.previewTop), max)
+        pv.scrollTop = next
+        lastPreviewTop.current = pv.scrollTop
+        syncLock.current.preview = pv.scrollTop
+      }
+      if (ed !== null && restoreEditor && surface !== 'preview') {
+        ed.scrollToLine(pending.scroll.editorLine)
+        syncLock.current.editor = ed.scrollMetrics().top
+      }
+      clearPendingNoteScroll()
+    })
+    return () => cancelAnimationFrame(raf)
+  }, [pendingReturnScroll, draft?.id, surface])
+
   // 正文换了(拖拽写回、AI 改、外部编辑…)→ 把预览的滚动位置放回去
   useEffect(() => {
     const pv = previewRef.current
@@ -735,10 +851,46 @@ export function NotesView(): React.JSX.Element {
         code={b.code}
         // 单元格里的图只读(见 DiagramBlock.editable):它没有自己的源文行,按 from/to 回写会写坏表格行
         onEdit={b.editable ? (code) => setDiagram({ code, from: b.from, to: b.to }) : undefined}
+        onUpdateSource={
+          b.editable
+            ? (next) => {
+                const body = useNotesStore.getState().draft?.body
+                if (body === undefined) {
+                  showToast(t('notes.gantt.saveFailed'), '#f87171', 'fa-circle-exclamation')
+                  return
+                }
+                const prefix = linePrefix(body.split('\n')[b.from] ?? '')
+                const fence = ['```mermaid', ...next.split('\n'), '```']
+                  .map((line) => prefix + line)
+                  .join('\n')
+                // 甘特拖动不抢焦点:否则每拖一次光标都从正文跳到围栏里
+                editorRef.current?.replaceLines(b.from, b.to, fence, { focus: false })
+              }
+            : undefined
+        }
       />
     ),
+    [t]
+  )
+
+  // 服务卡片同样走回调:解析不合法就返回 null,markdown 会退回普通代码块。
+  // 组件自己订阅 store,主进程推送时只重渲染卡片,不重解析整篇。
+  const renderService = useCallback(
+    (b: ServiceBlock): ReactNode =>
+      parseServiceFence(b.code) === null ? null : <ServiceCard code={b.code} />,
     []
   )
+
+  // 这篇里有服务卡片时才开启主进程的 3s 端口扫描。
+  // 服务页离开时会关轮询,笔记页自己不管的话,卡片会停在打开笔记那一刻的快照上。
+  const hasServiceCard = useMemo(() => hasServiceFence(draft?.body ?? ''), [draft?.body])
+  useEffect(() => {
+    if (!hasServiceCard) return
+    void useServicesStore.getState().setActive(true).catch(() => {})
+    return () => {
+      void useServicesStore.getState().setActive(false).catch(() => {})
+    }
+  }, [hasServiceCard])
 
   // 公式走回调注入:markdown.tsx 不知道 katex 的存在,HTML 注入关在 MathBlock 里。
   const renderMath = useCallback(
@@ -788,6 +940,28 @@ export function NotesView(): React.JSX.Element {
   const [anchorTick, setAnchorTick] = useState(0)
   const creatingNote = useRef(false)
 
+  /** 离开这篇笔记时的阅读位置:关系图在文末,返回不能直接回文首 */
+  const captureScroll = useCallback((): NoteReturnScroll | undefined => {
+    const previewTop = previewRef.current?.scrollTop ?? 0
+    const editorLine = editorRef.current?.topLine() ?? 0
+    return previewTop <= 0 && editorLine <= 0 ? undefined : { previewTop, editorLine }
+  }, [])
+
+  /** 预览里的笔记内跳转(关系图 / 反链 / 已解析双链):把当前篇记成返回来源 */
+  const openFromPreview = useCallback(
+    (id: string) => {
+      const s = useNotesStore.getState()
+      const currentId = s.currentId
+      if (currentId === id) return // 自链不压来源
+      const title = currentId === null ? '' : s.draft?.title.trim() || baseNameOf(currentId)
+      openNoteDoc(
+        id,
+        currentId !== null && title !== '' ? noteOrigin(currentId, title, captureScroll()) : null
+      )
+    },
+    [captureScroll]
+  )
+
   const onWikiClick = useCallback(
     (link: WikiLink, resolved: WikiResolution | null) => {
       const s = useNotesStore.getState()
@@ -795,7 +969,7 @@ export function NotesView(): React.JSX.Element {
         pendingAnchor.current =
           link.heading === null ? null : { id: resolved.id, slug: slugifyHeading(link.heading) }
         setAnchorTick((n) => n + 1)
-        void s.open(resolved.id)
+        openFromPreview(resolved.id)
         return
       }
 
@@ -812,13 +986,11 @@ export function NotesView(): React.JSX.Element {
         creatingNote.current = false
       })
     },
-    [t]
+    [t, openFromPreview]
   )
 
-  // 打开来源笔记:store.open 自带「先保存当前这篇再切换」,这里不重复
-  const openBacklink = useCallback((id: string) => {
-    void useNotesStore.getState().open(id)
-  }, [])
+  // 打开来源笔记:与关系图 / 双链共用同一条来源链,先保存当前这篇再切换
+  const openBacklink = openFromPreview
 
   // 目标笔记渲染完成后滚动到标题。按 id 找,不用 textContent 重算 ——
   // 标题里带行内标记时,源码与渲染文本的 slug 会不一致。
@@ -1047,7 +1219,44 @@ export function NotesView(): React.JSX.Element {
     )
   }
 
-  // 日历:主区整块月历。放在文件页之后、便签墙之前 ——
+  // 今日:与日历 / 聚合视图同构的全页分支。放在文件页之后、聚合视图之前;
+  // 今日打开时即使还有草稿在后台收尾,也应该显示今日页。
+  if (todayOpen && activeDocKind === 'note') {
+    return (
+      <div id="view-notes" className="notes-view">
+        {!railCollapsed && <NotesRail />}
+        <div className="notes-main notes-main-empty">
+          <div className="notes-empty-body notes-today-host">
+            <NotesToday
+              railCollapsed={railCollapsed}
+              onToggleRail={() => setRailCollapsed(!railCollapsed)}
+            />
+          </div>
+          <NotesFooter />
+        </div>
+      </div>
+    )
+  }
+
+  // 聚合视图(表格 / 看板):放在文件页之后、日历之前 —— 与日历同构的全页分支。
+  if (viewsOpen && activeDocKind === 'note') {
+    return (
+      <div id="view-notes" className="notes-view">
+        {!railCollapsed && <NotesRail />}
+        <div className="notes-main notes-main-empty">
+          <div className="notes-empty-body notes-views-host">
+            <NotesAggregateViews
+              railCollapsed={railCollapsed}
+              onToggleRail={() => setRailCollapsed(!railCollapsed)}
+            />
+          </div>
+          <NotesFooter />
+        </div>
+      </div>
+    )
+  }
+
+  // 日历:主区整块月历。放在文件页之后、便签墙/空态之前 ——
   // 日历打开时即使还有草稿在后台收尾,也应该显示日历。
   if (calendarOpen && activeDocKind === 'note') {
     return (
@@ -1145,6 +1354,9 @@ export function NotesView(): React.JSX.Element {
   // 同一端口的 IPv4 / IPv6 算一条。锁住或 refs 认不出时只能看名单,一条都没有就不画按钮。
   const linkedCount = uniqueByRefKey(draft.refs, refKey).length
   const linkReadonly = metaLocked || draft.refsUnparsed
+  // 有属性 / 日期时给它们在正文上方单独一条;没有时只在工具条行留一个入口,
+  // 不让空笔记白占一行高度。
+  const hasProperties = draft.date !== '' || Object.keys(draft.properties).length > 0
   // 只显示目录部分;根层笔记没有目录,那一段就不出现
   const dirPart = parentOf(draft.id)
 
@@ -1264,6 +1476,9 @@ export function NotesView(): React.JSX.Element {
               <NoteViewSwitchGlyph to={viewMode === 'live' ? 'edit' : 'live'} />
             </button>
           </div>
+          )}
+          {!metaLocked && !hasProperties && (
+            <NotePropertyAdd label={t('notes.prop.add')} onOpen={openProps} />
           )}
           <span className="notes-meta-sep" aria-hidden="true" />
           {(linkedCount > 0 || !linkReadonly) && (
@@ -1390,6 +1605,26 @@ export function NotesView(): React.JSX.Element {
 
         {isDaily && dailyDate !== null && <DailyContextBar date={dailyDate} />}
 
+        {/* 文档属性:标题 / 工具条 / 标签之外的独立一条,横跨正文全宽。
+            放在编辑区上方而不是工具条行里,chips 才有间距,也不会把标签挤走;
+            四种视图模式都渲染这一条(它不属于编辑器内容,切模式不会消失)。 */}
+        {!metaLocked && hasProperties && (
+          <div className="notes-props" data-properties-bar>
+            <span className="notes-props-label">
+              <i className="fa-solid fa-table-list" />
+              <span>{t('notes.prop.barLabel')}</span>
+            </span>
+            <div className="notes-props-list">
+              <NotePropertyChips
+                properties={draft.properties}
+                date={draft.date}
+                onOpen={openProps}
+              />
+              <NotePropertyAdd label={t('notes.prop.addButton')} onOpen={openProps} />
+            </div>
+          </div>
+        )}
+
         <div className="notes-shell" ref={shellRef}>
           {/* 纯预览与实时档都不卸载编辑器:重建 CodeMirror 会丢滚动位置、撤销栈与选区。
               实时档的源码区藏起来,改动仍写回它,撤销栈才是同一份。 */}
@@ -1495,6 +1730,7 @@ export function NotesView(): React.JSX.Element {
                   resolveImage={resolvePreviewSrc}
                   onToggleTask={onToggleTask}
                   renderDiagram={renderDiagram}
+                  renderService={renderService}
                   renderMath={renderMath}
                   calloutLabel={calloutLabel}
                   resolveEmbed={resolvePreviewSrc}
@@ -1517,6 +1753,7 @@ export function NotesView(): React.JSX.Element {
                 </LiveScopeProvider>
                 )}
                 <NoteBacklinks listing={backlinks} onOpen={openBacklink} />
+                <NoteGraph notes={notes} currentId={draft.id} onOpen={openBacklink} />
               </div>
               {findOpen && surface === 'live' && (
                 <NoteFindBar
@@ -1605,6 +1842,27 @@ export function NotesView(): React.JSX.Element {
             setInsertMenu(null)
             openEmbedAt(line, insertMenu.mode)
           }}
+          onService={(line) => {
+            const at = insertMenu
+            setInsertMenu(null)
+            setServicePicker({ line, mode: at.mode, anchor: at.anchor })
+          }}
+        />
+      )}
+      {servicePicker !== null && (
+        <ServiceCardPicker
+          anchor={servicePicker.anchor}
+          onClose={() => setServicePicker(null)}
+          onPick={(body) => {
+            const at = servicePicker
+            setServicePicker(null)
+            const handle = editorRef.current
+            if (handle === null) return
+            const block = `\`\`\`service\n${body}\n\`\`\``
+            const caret = '```service\n'.length
+            if (at.mode === 'below') handle.insertBlockBefore(at.line, block, caret)
+            else handle.insertAtLine(at.line, block, caret)
+          }}
         />
       )}
       {movePicker !== null && (
@@ -1615,6 +1873,7 @@ export function NotesView(): React.JSX.Element {
           onClose={() => setMovePicker(null)}
         />
       )}
+      <NotePropertiesPopover anchor={propAnchor} onClose={closeProps} />
       <DiagramDialog
         target={diagram}
         onClose={() => {
@@ -1741,6 +2000,7 @@ function NotePreview({
   resolveImage,
   onToggleTask,
   renderDiagram,
+  renderService,
   renderMath,
   calloutLabel,
   resolveEmbed,
@@ -1766,6 +2026,7 @@ function NotePreview({
   resolveImage: (src: string) => string | null
   onToggleTask: (line: number, next: boolean) => void
   renderDiagram: (b: DiagramBlock) => ReactNode
+  renderService: (b: ServiceBlock) => ReactNode
   renderMath: (tex: string, display: boolean) => ReactNode
   calloutLabel: (kind: CalloutKind) => string
   resolveEmbed: (url: string) => string | null
@@ -1796,6 +2057,7 @@ function NotePreview({
         resolveImage,
         onToggleTask,
         renderDiagram,
+        renderService,
         renderMath,
         highlight: HIGHLIGHT,
         calloutLabel,
@@ -1826,6 +2088,7 @@ function NotePreview({
       resolveImage,
       onToggleTask,
       renderDiagram,
+      renderService,
       renderMath,
       calloutLabel,
       resolveEmbed,

@@ -248,12 +248,48 @@ The other direction works too: the "More" menu on an Agents card, a port service
 **A port-service link survives process restarts** — it records "port + program name", not the PID.
 If the object changed but the link is still resolvable (scope moved, command edited) that row turns amber with a button to update it; a genuinely missing object stays in the list, marked stale, and unchecking removes it.
 
+### Service cards inside a note
+
+You don't have to switch to the Services page to keep an eye on something. The block menu's
+**Insert below → Service card** lists the real port services / launch agents / cron jobs; picking one inserts a
+read-only fence that renders as a live card in the preview:
+
+````markdown
+```service
+port: 3000
+name: vite
+```
+````
+
+You can also write `agent: com.foo.bar`, or `cron: 0 9 * * *` plus `cmd: …` by hand. The card shows status, command,
+PID and port; port cards refresh on the same 3-second scan as the Services page and turn into "Not found" when the
+listener exits. A running card offers **Open** (its URL in the browser) and **Open in Services**; the card itself is
+read-only — starting and stopping stay in the Services page. A malformed fence falls back to a plain code block.
+
+### Graph and backlinks
+
+At the end of the preview, `[[links]]` add two navigation blocks:
+
+- **Linked here**: every note that points at this one, with the line containing the link; click to open it.
+- **Graph**: notes within 1–2 hops of this one. Incoming and outgoing links both count, solid edges connect the centre,
+  dashed edges connect neighbours; click a node (or focus it and press Enter) to open it. The header toggles 1 / 2 hops.
+
+Both only count links that resolve to a real note: self-links, broken links and links inside fences are ignored, and
+broken ones just add an "unresolved" count at the bottom of the graph. When there is nowhere to go, neither block
+takes up any height.
+
+After opening another note from a graph node, a backlink row or a resolved `[[wikilink]]`, a **Back to \<previous note\>**
+chip appears next to the title. Click it or press Esc to return to the previous note at the reading position you left;
+repeated jumps unwind one at a time, and if you originally came from Calendar / Views / Today, the chain ends back on
+that page.
+
 ### Autosave and conflicts
 
 While editing, a toolbar sits along the bottom: on the left the usual formatting buttons (bold / italic / inline code /
 link | heading / list / task / quote | code block / image / **table** / **page embed** / **diagram**), on the right a
-character count — or a short hint while the note is empty. `⌘B` / `⌘I` / `⌘K` map to bold, italic and link.
-Live, source and split can all edit, so the formatting bar stays. The plain footer only appears when no note is open, or when a non-note file is open.
+character count — or a short hint while the note is empty. `⌘B` / `⌘I` map to bold and italic; links live on the
+toolbar. `⌘K` is the global command palette (below), not link insertion.
+Live, source and split can all edit, so the formatting bar stays. The plain footer only appears when no note is open, when a non-note file is open, or in a daily note's preview-only mode.
 
 Source mode is monospace, every line exactly the same height. Headings do not grow, code
 blocks get no background panel, quotes get no bar — it does two things only: **colour** (markers dimmed,
@@ -438,7 +474,7 @@ blocked in the protocol handler.
 
 ### Task lists
 
-`- [ ]` / `- [x]` are checkable in the preview, and toggling one edits the source file — **⌘Z undoes it**.
+`- [ ]` / `- [x]` are checkable in the preview, and toggling one edits the source file — **⌘Z undoes it**, including in preview-only mode where the editor pane is hidden: both go through the same undo history.
 
 ### Quick notes (floating window)
 
@@ -502,10 +538,11 @@ one prompt.
 
 The **Calendar** entry at the bottom of the left rail collects every dated note into a month view, so you don't have to
 hunt for them one by one. The `日记` folder name in the left rail opens the same view.
+The footer keeps Calendar / Views / Sticky / Location together as one centred group with fixed gaps, so widening the rail never stretches them apart. The last one is a folder icon that opens the notes folder in Finder (hover shows **Location · full path**). At the default width all four keep their labels; narrowing the rail hides the folder first so the other labels stay, and only when those labels no longer fit do they collapse to icons; hovering still shows each name.
 
 - **Which notes have a date**: notes whose filename is `YYYY-MM-DD` (in any folder), or notes with a valid top-level
   `date: YYYY-MM-DD` in their frontmatter. The filename wins when both exist; invalid dates (such as February 30, or
-  `tomorrow`) are ignored. `date:` is read-only: the app never adds, edits or removes it, and changes made in an external
+  `tomorrow`) are ignored. `date:` can be changed from the property bar above the note, and changes made in an external
   editor show up in the calendar automatically.
 - **What each day cell shows**: every date shows that day's content directly — the daily note's body excerpt (with a
   small dot next to the date), or the most recently updated note when there is no daily note. The top-right corner
@@ -528,7 +565,94 @@ hunt for them one by one. The `日记` folder name in the left rail opens the sa
   left of the calendar header hides or shows the left rail.
 
 The daily folder and template are shared with **Today's note**; changing the folder only affects notes created or opened
-afterwards, and existing notes are never moved.
+afterwards, existing daily notes are never moved.
+
+### Today
+
+Press `⌘K` and choose **Open Today** (the left rail footer no longer keeps a permanent entry) to open this read-only
+dashboard; it does not change the default landing page:
+
+- **Today**: notes whose filename or `date:` is today, including today's daily note. The header button opens or creates
+  today's daily note.
+- **Overdue**: notes dated before today that still have unfinished tasks. Notes without tasks don't count, and finished
+  tasks don't count as debt.
+- **Next 7 days**: dated notes from tomorrow through the seventh day.
+- **Recently edited**: up to six recently updated notes not already in the groups above.
+- **Running services**: services currently listening on a port; click one to jump to the Services page with that card
+  focused.
+
+Opening a note from Today puts a **Back to Today** button next to the title; Esc does the same. Today, Calendar and Views
+are mutually exclusive, and switching to another entry saves the open note in the background first.
+
+### Document properties (frontmatter)
+
+The YAML header between `---` at the top of the file holds this note's properties. It is now shown in a dedicated
+**property bar** between the title/toolbar and the body (not mixed in with refs and tags), visible in Edit, Split,
+Preview-only and Live modes. A note without properties does not get this row — it only keeps a small “+ Properties”
+entry in the toolbar row.
+
+- Click any chip or **+ Properties** to open the property panel. There you can change a value, delete it, add one, or
+  edit `date:` directly.
+- When adding, pick from "keys / values used in your notes", or follow the hints at the bottom of the panel. Keys must
+  be ASCII identifiers (letters / digits / `_` / `-`, not starting with a digit), up to 12 keys, values up to 120
+  characters.
+- Only **top-level single-line scalars** are supported. Nested maps, lists, block scalars, anchors and flow collections
+  (`status: [a, b]`) are neither recognised nor rewritten by the panel — they stay in the file exactly as written.
+- `title`, `created`, `updated`, `tags`, `pinned`, `refs`, `stickyTheme`, `stickyShade` and `date` are managed by the
+  app and cannot be added or renamed from the panel.
+- **Filter** on each property saves the current change first, then opens the table filtered by that property value, so
+  you can see every note sharing a status or an owner.
+- `date:` versus the file-name date: Calendar and Today **prefer the date in the file name** (for example
+  `Journal/2026-12-06.md`); `date:` is only used when the name is not a date. The panel says so explicitly.
+
+A header you can copy:
+
+```yaml
+---
+title: Release checklist
+status: in progress
+priority: high
+owner: Alex
+date: 2026-12-06
+---
+```
+
+Property changes are written with autosave, and **only the matching line** changes: comments, unknown keys, BOM and
+line endings are preserved byte for byte. If an existing value cannot be parsed safely (nested, flow collection,
+oversized frontmatter), the write is refused with a message instead of guessing.
+
+### Table and board
+
+The **Views** entry at the bottom of the left rail lays the whole note library out as a table or a board, which is handy
+for browsing and organising by property. Like the calendar it is a global view: it does not follow the folder selected in
+the rail, and it has its own filter bar; the Table and Board tabs share the same filters.
+
+- **Where properties come from**: only single-line top-level frontmatter scalars (such as `status: todo` or
+  `priority: high`). Nested maps, lists, block scalars, anchors and flow collections (`status: [a, b]`) are not treated
+  as editable properties. Keys must be ASCII identifiers (letters / digits / `_` / `-`, not starting with a digit),
+  with at most 12 keys and values up to 120 characters. Keys the app owns (`title`, `tags`, `created`, …) are not
+  properties.
+- **Table**: one row per note, showing the note (title + folder), every property, tags, the update time and task
+  progress; when any note has `date:` there is a date column too. Click a header to sort (click again to reverse);
+  missing values always sort last. Click a row or press Enter to open the editor. Pinned notes get no special place —
+  the table is a data view sorted by the chosen column.
+- **Board**: columns are one property's values (default `status`, switchable), with the value and card count in each
+  header. Drag a card into another column to write the new value back to the same frontmatter line; the **Not set**
+  column is always there, and dragging into it removes the key. Dragging only changes the property — it does not move
+  `updated:` or bump the note in "recently updated". Holding the pointer near the board's left / right edge or a
+  column's top / bottom edge auto-scrolls. Dragging inside the same column does not reorder (there is no order field to
+  write) and shows no drop line. Cards also show their task progress.
+- **Back from a note**: after opening a note from the table, board, calendar or Today, a "Back to Table / Board /
+  Calendar / Today" button appears next to the title; Esc does the same. The tab, filters, sort, group-by and scroll
+  position you left are restored.
+- **When the write is refused**: an existing value that can't be parsed safely (nested, flow collection, oversized
+  frontmatter) or a file changed outside the app makes the write fail with a toast, and the card returns to its
+  original column. Hand-written content is never overwritten.
+- **Filters**: search matches titles, folders, tags and property values; folder (including subfolders), tag and
+  property key / value filters combine. When any filter is active, **Clear filters** resets them all at once.
+- **The whole view state is remembered**: for this run, the tab, filters, sort, group-by and scroll positions are kept —
+  returning from a note, or opening Views from the rail again, lands where you left. A restart starts from the default
+  view.
 
 
 ### Canvases and diagrams
@@ -577,6 +701,20 @@ Preview-only, the empty state, file pages and canvases all end in the same 38px 
 (GitHub icon + `BeCrafter/Launcher`). Edit and split still use the formatting toolbar plus character count; the two never
 appear together.
 
+### Command palette (⌘K)
+
+Press `⌘K` (or `Ctrl+K` on Windows / Linux) anywhere to open the command palette and start typing:
+
+- **Notes**: title, folder, tags and property values; body matches are fetched from disk after a 180ms debounce and
+  merged with the local results.
+- **Files and services**: file name / path, and service name / command / port / address.
+- **Actions**: open Today, open the calendar, Table / Board views, create today's daily note, new note, Settings, Help.
+
+With an empty query it lists actions, running services and recent notes first. `↑` / `↓` select, `Home` / `End` jump to
+the ends, `Enter` opens, and `Esc` closes and returns focus to the element that had it. Arrow keys are left alone while
+an IME is composing, and `Tab` stays inside the panel. The editor's old `⌘K` link shortcut now belongs to the palette;
+links are still available on the toolbar.
+
 ### Letting the AI write notes
 
 The assistant has six note tools (list / read / view image / write / link / delete). Try "write up the troubleshooting we just did for port 8080 as a note" —
@@ -619,16 +757,13 @@ This chapter is a **reference** for the things you would not find by poking arou
 open the **Notes feature tour** note in your notes folder (generated on first run when the folder is
 empty) and edit it.
 
-### The editor is a source editor
+### Live is the default; source mode is line-by-line source
 
-The left pane is the **source**, the right pane is the **output**. The editor does exactly two
-things: **colour** (markers dimmed, syntax coloured) and **glyph shape** (bold looks bold, italic
-slants). Headings do not grow, code blocks get no background panel — so every line is exactly the
-same height and it reads like source you can edit.
+A note opens in **Live**: you edit the typeset text and the source pane stays hidden. The one button at the top switches between Live and Source.
 
-That is deliberate: the moment headings grow or code blocks get a background, line heights stop
-matching and it reads like a **rendered document** rather than source you are editing. **Typesetting
-is the preview pane's job.**
+**Source** does exactly two things: **colour** (markers dimmed, syntax coloured) and **glyph shape** (bold looks bold, italic slants). Headings do not grow, code blocks get no background panel — so every line is exactly the same height and it reads like source you can edit.
+
+That is deliberate: the moment headings grow or code blocks get a background, line heights stop matching. To put the typeset result beside the source, switch to Source and use **Split** on the bottom bar: editable source on the left, a read-only typeset pane on the right.
 
 ### Line breaks
 
@@ -674,12 +809,10 @@ shrink with the content as you type, and with the pointer resting on the table t
 follow the table's height in real time. The same single- / double-click
 editing works for tables inside quotes, nested quotes, callouts, details blocks, aligned blocks, lists, or nested
 inside another table's cell. In Live, clicking the table frame or the blank margin around it selects the whole
-table. Hover the table and `×` buttons appear in the row gutter and on the header cells
-(delete that row / column); below the table sit "add row" and "add column".
-**Click a column handle** to choose that column's alignment (default / left / centre / right) — the
-separator row's `:---` / `:---:` / `---:` is rewritten. **Hover a horizontal row line** and a `+`
-appears; click it to insert a row just below that line (on the header's bottom edge, the new row
-goes right after the header).
+table. Row handles sit in the blank margin on the left (the header row shows a lock: it cannot be moved or deleted), and column handles sit above the header. Click a handle to select that row or column; the menu then offers "Insert above / Insert below" or "Insert left / Insert right", plus "Delete this row / Delete this column".
+**Click a column handle** to select that column, then use the same menu to set its alignment (default / left / centre / right) — the
+separator row's `:---` / `:---:` / `---:` is rewritten.
+The plus under the table is "Add row" and the plus on the right is "Add column"; both append at the end.
 
 What changes is the **source**: re-aligning only touches whitespace, never cell content. Deleting the
 last remaining column is refused — a table with no columns is not a table.
@@ -691,7 +824,7 @@ they all come from that same line of source, and writing back by line number wou
 Images / video / diagrams inside a cell scale with the cell.
 
 **Column widths and row heights** live in the style comment directly above the table
-(`cols=200,100,auto`, `rows=80,40`), or you can **drag a column / row boundary** in the preview and the
+(`cols=200,100,auto`, `rows=80,40`), or you can **drag a column / row boundary** in live or the preview and the
 number is written back on release. For "image left, text right" layouts, add `layout` to the comment —
 the table becomes a grid: no borders, and the first row stops being a header.
 
@@ -713,7 +846,12 @@ GFM's table syntax has nowhere to put attributes, so borders work in two levels:
 ````
 
 The recognised keys are `border=none|thin|medium|thick`, `color=#8b5cf6` (or a colour name), plus
-`width=` `cols=` `rows=` `head=` `fill=` and the bare word `layout`. Unknown keys are ignored —
+`width=`, `cols=` and `rows=`.
+`head=` (also `header=`) tints the header, and `fill=` (also `bg=` or `background=`) tints the cells;
+the value uses the same rules as `color=`: `#rgb`, `#rrggbb`, or a colour name of 3–20 letters.
+The tint mixes into the theme colour instead of painting a solid block.
+The bare word `layout` removes the border on its own; if `border=` is also set, `border=` wins. Do not write `layout=true`.
+Unknown keys are ignored —
 one misspelled word should not turn a table into an error message.
 
 Many options can go one per line with `-->` closing on its own line — it is still a standard HTML
@@ -790,10 +928,7 @@ Hover the left of any line and a pill appears (a type badge plus six dots); an e
 "Move to…" opens a list picker: search, ↑↓ to choose, Enter to move, Esc to cancel; nested blocks can only move among
 their siblings.
 
-In a note's **live** mode, tables, formulas, diagrams, embeds, quotes and callouts, collapsible blocks and fenced code
-are all replaced by their previews, so there is no source line on the left to hover; a table cannot be edited cell by
-cell or resized, and media has no resize handles. To use the block menu, drag, or edit in place, click into the block to
-return to its source line, or switch to **edit-only**.
+The pill on the left belongs to **source** mode. In live, tables, formulas, diagrams, embeds, quotes and callouts, collapsible blocks and fenced code are shown typeset, so there is no source line on the left to hover. To edit a table, drag a column or resize media, use "Selecting and deleting blocks" and "Tables are editable in place" above. Switch to source to use the block menu on a source line.
 
 The keyboard works too: **Alt+↑ / Alt+↓** swaps with the adjacent sibling; **Shift+Alt+↑ / ↓** moves the whole section
 up / down. At the edges the key is consumed rather than falling back to "move by line", which would break tables and
@@ -847,6 +982,13 @@ The rightmost toolbar button inserts a Mermaid diagram (flowchart / mindmap / se
 state / ER / pie / gantt) with visual direction and theme controls. Hovering a rendered diagram
 reveals copy-source and edit. Settings are written back as **standard Mermaid source**, so the file
 looks the same in Obsidian or on GitHub.
+
+A Gantt chart gets an extra interactive layer: the preview stays a static chart by default, and **Edit schedule**
+in the top-right corner switches to a draggable timeline. Drag a bar to move its dates, drag either edge to resize;
+arrow keys nudge by a day and Shift+arrow changes the end date; Esc cancels a drag. On release only the task's own
+source line is rewritten (adding a stable id if needed), so a single `⌘Z` undoes it. Dependencies (`after` / `until`),
+`inclusiveEndDates` and `excludes weekends` follow Mermaid's semantics. Syntax outside the narrow parser (custom
+`dateFormat x`, complex `excludes`, …) makes the whole chart read-only with an explanation — it never guesses.
 
 ### Linked scrolling
 
@@ -958,7 +1100,7 @@ The top of the dialog shows the real state of the PATH link (installed / not ins
 | **Plist editor** | New task label prefix | Default Label prefix when creating an Agent (`com.user.` by default) |
 | | XML indentation | Indentation used when saving/formatting plists (2 spaces / 4 spaces / Tab) |
 | **Notebook** | Notes folder | Where notes live; blank uses the default, and it can point at an existing Obsidian vault |
-| | Table style | Default border weight and colour in the preview (a single table can override it in a `table` fence) |
+| | Table style | Default border weight and colour in the preview (override one table with a `<!-- table: ... -->` comment directly above it) |
 | | Quick note | Enable / shortcut (⌘⌥N by default) / folder (default `便签`) |
 | | Sync | Mirror the notes folder to GitHub / GitLab / WebDAV / SMB / S3 — see [§6](#6-notebook) |
 | **Security** | Quiet period | Don't ask again for this long after authorizing (aligned with macOS's ~5 minute authorization cache) |

@@ -559,6 +559,36 @@ const MODULE_TWO_TABLE_DOC = [
   '后面。'
 ].join('\n')
 
+/**
+ * 左右两张图，再加一段里套着代码块的引用：外框要横着滑，也要在外层和里层之间缩放。
+ * 定宽图的 `.md-media-box.sized` 是 block，写在同一段里也会上下堆；alt 里的 `|宽` 又会拆开表格。
+ * 两列各放一张不定宽的图，盒子才是左右并排。
+ * 两段代码围栏中间隔一行正文：外框收起之后，再进下一段仍要从上一段滑过去。
+ */
+const MODULE_RING_GLIDE_DOC = [
+  '# 外框滑动',
+  '',
+  '| ![](assets/sample.png) | ![](assets/sample.png) |',
+  '| --- | --- |',
+  '',
+  '> 引用里的一行字。',
+  '>',
+  '> ```bash',
+  '> echo inside',
+  '> ```',
+  '',
+  '```bash',
+  'echo one',
+  '```',
+  '',
+  '两段围栏之间的正文。',
+  '',
+  '```json',
+  '{ "n": 2 }',
+  '```',
+  ''
+].join('\n')
+
 const CELL_TABLE_DOC = [
   '# 表格里的块',
   '',
@@ -814,6 +844,32 @@ async function dragAcrossGlyph(ctx, rect, direction = 'forward', steps = 3) {
   }
   await ctx.cdp.mouse('mouseReleased', endX, y, { buttons: 0 })
   await sleep(200)
+}
+
+/** 记下外框每一帧的矩形。直接改坐标不会出现介于两块之间的一帧。 */
+async function watchRing(ctx) {
+  await ctx.cdp.eval(`(() => {
+    window.__ringSamples = []
+    if (window.__ringRaf) cancelAnimationFrame(window.__ringRaf)
+    const tick = () => {
+      const ring = document.querySelector('.live-module-ring')
+      if (ring instanceof HTMLElement && !ring.hidden) {
+        const r = ring.getBoundingClientRect()
+        window.__ringSamples.push({ left: r.left, top: r.top, width: r.width, height: r.height })
+      }
+      window.__ringRaf = requestAnimationFrame(tick)
+    }
+    window.__ringRaf = requestAnimationFrame(tick)
+    return true
+  })()`)
+}
+
+async function stopRingWatch(ctx) {
+  await ctx.cdp.eval(`(() => {
+    if (window.__ringRaf) cancelAnimationFrame(window.__ringRaf)
+    window.__ringRaf = 0
+    return true
+  })()`)
 }
 
 /** 悬停模块 → 出外框和右上角删除角标。折叠块 / 普通代码块只能这样整块删。 */
@@ -1927,6 +1983,96 @@ export default [
       ok(point !== null, '量到任务复选框')
       await ctx.cdp.click(point.x, point.y)
       includes(await untilBody(ctx, '- [x] 待办一项'), '- [x] 待办一项', '勾选写回源码')
+    }
+  },
+
+  {
+    id: 'live/loose-task',
+    area: 'live',
+    title: '实时档:宽松任务写出复选框，并收成标准写法',
+    tags: ['live', 'task'],
+    fixture: ['# 宽松任务', '', '- [ ] xxx', '- [] xxxx', '-[] xsss'].join('\n'),
+    async run(ctx) {
+      // 能画出来就改源码。只打开、还没勾时，三行都收成 `- [ ] `，正文留着。
+      await ctx.setMode('live')
+      const settled = await untilBody(ctx, '- [ ] xsss')
+      ok(settled.includes('- [ ] xxx'), '标准行保持原样')
+      ok(settled.includes('- [ ] xxxx'), '- [] 收成标准空格写法')
+      ok(settled.includes('- [ ] xsss'), '-[] 收成标准空格写法')
+      ok(!settled.includes('-[]'), '源码里不再留下贴着的括号')
+      const boxes = await ctx.cdp.json(`(() => {
+        const nodes = [...document.querySelectorAll('.notes-milk .md-task-box')]
+        return nodes.map((box) => ({
+          checked: box.getAttribute('aria-checked'),
+          text: box.closest('li')?.textContent?.trim() ?? ''
+        }))
+      })()`)
+      eq(boxes.length, 3, '三行宽松写法都是任务项')
+      eq(boxes.map((box) => box.checked).join(','), 'false,false,false', '三行都还没勾')
+      eq(boxes.map((box) => box.text).join(','), 'xxx,xxxx,xsss', '括号后面的字留在任务项里')
+      const point = await ctx.cdp.json(`(() => {
+        const box = [...document.querySelectorAll('.notes-milk .md-task-box')]
+          .find((node) => (node.closest('li')?.textContent ?? '').includes('xxxx'))
+        const r = box?.getBoundingClientRect()
+        return r && r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null
+      })()`)
+      ok(point !== null, '量到第二行的复选框')
+      await ctx.cdp.click(point.x, point.y)
+      const body = await untilBody(ctx, '- [x] xxxx')
+      includes(body, '- [x] xxxx', '勾选只改这一行的括号')
+      ok(body.includes('- [ ] xsss'), '没勾的那一行留着标准写法')
+    }
+  },
+
+  {
+    id: 'live/loose-task-typed',
+    area: 'live',
+    title: '实时档:键入 -[] 和 - [] 当场变成复选框，并收成标准写法',
+    tags: ['live', 'task'],
+    fixture: ['# 键入任务', '', '第一段。'].join('\n'),
+    async run(ctx) {
+      await ctx.setMode('live')
+      const point = await ctx.cdp.json(clickScript('p', '第一段。'))
+      ok(point !== null, '量到第一段')
+      await ctx.cdp.click(point.x, point.y)
+      await ctx.cdp.waitFor(`document.activeElement?.closest('.ProseMirror') !== null`, {
+        message: '段落进入编辑'
+      })
+      await ctx.press('End')
+      await ctx.press('Enter')
+      await ctx.typeText('-[] SSS')
+      const first = await untilBody(ctx, '- [ ] SSS')
+      ok(first.includes('- [ ] SSS'), '键入 -[] 收成标准写法')
+      ok(!first.includes('-[]'), '源码里不再留下贴着的括号')
+
+      await ctx.press('Enter')
+      await ctx.typeText('- [] xxx')
+      const second = await untilBody(ctx, '- [ ] xxx')
+      ok(second.includes('- [ ] xxx'), '键入 - [] 收成标准写法')
+      ok(!second.includes('- []'), '圆点那一行也不再留下空括号')
+
+      const boxes = await ctx.cdp.json(`(() => {
+        const nodes = [...document.querySelectorAll('.notes-milk .md-task-box')]
+        return nodes.map((box) => ({
+          checked: box.getAttribute('aria-checked'),
+          text: box.closest('li')?.textContent?.trim() ?? ''
+        }))
+      })()`)
+      eq(boxes.length, 2, '两行键入都是任务项')
+      eq(boxes.map((box) => box.checked).join(','), 'false,false', '两行都还没勾')
+      eq(boxes.map((box) => box.text).join(','), 'SSS,xxx', '括号后面的字留在任务项里')
+
+      // 空任务项再回车才退出列表。链接写法不能被收成勾选框。
+      await ctx.press('Enter')
+      await ctx.press('Enter')
+      await ctx.typeText('- [x](https://x.test/a)')
+      await sleep(400)
+      const linked = await ctx.body()
+      ok(linked.includes('https://x.test/a'), '链接地址还在')
+      const after = await ctx.cdp.json(
+        `document.querySelectorAll('.notes-milk .md-task-box').length`
+      )
+      eq(after, 2, '- [x](url) 没有多出一个复选框')
     }
   },
 
@@ -5692,6 +5838,8 @@ export default [
       )
 
       // 标题的块带着整节：底色要铺成一整片，而不是每行一个圆角小方块。
+      // 整节左留 4px、右留 12px、上下各 8px、圆角 6px。左侧留窄，是因为折叠三角
+      // 就在正文左边，再往左铺会把三角泡进底色。
       // 手柄有 90ms 的位移动画。等它停稳在第二段再往标题挪 —— 动画中的胶囊
       // 会挡住指针，pointermove 被手柄自己吃掉，悬停就停在原处（run 10 的偶发失败）。
       await ctx.cdp.waitFor(
@@ -5706,14 +5854,15 @@ export default [
       ok(head !== null, '量到标题')
       await ctx.cdp.mouse('mouseMoved', head.x, head.y)
       // 上一段已经有一片底色了，不能只等「有底色」；要等这片底色挪到标题上。
+      // 整节底色比标题顶高出 8px，字和上沿之间才有空隙。
       await ctx.cdp.waitFor(
         `(() => {
           const h = document.querySelector('.notes-milk .ProseMirror h1')
           const w = document.querySelector('.notes-live-chrome .md-block-wash')
           if (h === null || w === null) return false
-          return Math.abs(w.getBoundingClientRect().top - h.getBoundingClientRect().top) <= 2
+          return Math.abs(w.getBoundingClientRect().top - (h.getBoundingClientRect().top - 8)) <= 2
         })()`,
-        { message: '标题整节铺上底色' }
+        { message: '标题整节铺上底色，并比字高出一圈' }
       )
       const wash = await ctx.cdp.json(`(() => {
         const list = [...document.querySelectorAll('.notes-live-chrome .md-block-wash')]
@@ -5721,11 +5870,21 @@ export default [
         if (list.length === 0 || pm === null) return null
         const w = list[0].getBoundingClientRect()
         const p = pm.getBoundingClientRect()
-        return { count: list.length, width: w.width, height: w.height, pmWidth: p.width }
+        const caret = document.querySelector('.notes-live-chrome .cm-block-caret')
+        return {
+          count: list.length,
+          width: w.width,
+          height: w.height,
+          pmWidth: p.width,
+          radius: getComputedStyle(list[0]).borderRadius,
+          caretGap: caret === null ? null : w.left - caret.getBoundingClientRect().right
+        }
       })()`)
       eq(wash.count, 1, '整节只铺一条底色，不是一行一条')
-      ok(Math.abs(wash.width - wash.pmWidth) <= 2, '底色铺满正文宽度')
+      ok(Math.abs(wash.width - (wash.pmWidth + 16)) <= 2, '底色比正文宽 16px，左留 4px、右留 12px')
       ok(wash.height > 150, '底色覆盖整节的纵向范围')
+      eq(wash.radius, '6px', '整节底色是略圆的角，不是直角')
+      ok(wash.caretGap !== null && wash.caretGap >= 1, '折叠标在底色左边，不泡在底色里')
 
       // 指针离开正文（这里移到窗口左上角）时手柄不收起，而是停在最后那一块上。
       // 先等 200ms 的位移动画停稳，不然量到的是上一次的高度。
@@ -5860,6 +6019,307 @@ export default [
       const b = moved.indexOf('第二段正文。')
       ok(b >= 0 && b < a, '第二段整块搬到了第一段前面')
       includes(moved, '# 浮层', '标题没被搬走')
+    }
+  },
+
+  {
+    id: 'live/quote-hover-no-wash',
+    area: 'live',
+    // 引用自己已有底色。悬停再铺一层同色，会把卡片下面的空行也涂上，看起来比这一行字高出一截。
+    // 段落和列表的悬停底要和字留空，但上下只能留 2px：列表项之间只有 3px，再多会涂到下一项。
+    title: '实时档:卡片块悬停不再另铺底色；段落和列表的底色和字留空，不盖到下一块',
+    tags: ['live', 'chrome', 'quote'],
+    fixture: [
+      '上面一段。',
+      '',
+      '> 引用这一行。',
+      '>',
+      '',
+      '下面一段。',
+      '',
+      '- 第一项。',
+      '- 第二项。',
+      '',
+      '- [ ] 待办一项。',
+      '- [ ] 待办二项。'
+    ].join('\n'),
+    async run(ctx) {
+      await ctx.setMode('live')
+      await ctx.cdp.waitFor(`document.querySelector('.notes-milk blockquote.md-quote') !== null`, {
+        message: '实时档画出引用'
+      })
+      const quote = await ctx.cdp.json(clickScript('.md-quote p', '引用这一行。'))
+      ok(quote !== null, '量到引用文字')
+      await ctx.cdp.mouse('mouseMoved', quote.x, quote.y)
+      await ctx.cdp.waitFor(
+        `(() => {
+          const h = document.querySelector('.notes-live-chrome .cm-block-handle')
+          return h !== null && !h.classList.contains('cm-block-handle-hidden') &&
+            Math.abs(h.getBoundingClientRect().top + 13 - ${quote.y}) <= 8
+        })()`,
+        { message: '引用上仍出现块手柄' }
+      )
+      eq(
+        await ctx.cdp.eval(`document.querySelectorAll('.notes-live-chrome .md-block-wash').length`),
+        0,
+        '引用不再另铺一层悬停底色'
+      )
+
+      const para = await ctx.cdp.json(clickScript('p', '上面一段。'))
+      ok(para !== null, '量到上面一段')
+      await ctx.cdp.mouse('mouseMoved', para.x, para.y)
+      // 段落左留 8px、右留 12px、上下各 2px。上下再多会涂进下面的引用卡片。
+      await ctx.cdp.waitFor(
+        `(() => {
+          const p = [...document.querySelectorAll('.notes-milk .ProseMirror > p')]
+            .find((node) => (node.textContent ?? '').includes('上面一段。'))
+          const w = document.querySelector('.notes-live-chrome .md-block-wash')
+          if (p === null || w === null) return false
+          const a = p.getBoundingClientRect()
+          const b = w.getBoundingClientRect()
+          const quote = document.querySelector('.notes-milk blockquote.md-quote')?.getBoundingClientRect()
+          return Math.abs(b.left - (a.left - 8)) <= 2 && Math.abs(b.right - (a.right + 12)) <= 2 &&
+            Math.abs(b.top - (a.top - 2)) <= 2 && Math.abs(b.bottom - (a.bottom + 2)) <= 2 &&
+            quote !== undefined && b.bottom <= quote.top + 2
+        })()`,
+        { message: '普通段落的底色和字留空，不盖到下面的引用' }
+      )
+
+      const item = await ctx.cdp.json(clickScript('li.list-item', '第一项。'))
+      ok(item !== null, '量到第一项')
+      await ctx.cdp.mouse('mouseMoved', item.x, item.y)
+      // 固定向左 6px 不是标记和文字的中点：勾选框比圆点宽，空隙不一样。
+      // 左缘放在标记右缘和文字左缘的正中间，下沿不进入下一项。
+      await ctx.cdp.waitFor(
+        `(() => {
+          const first = [...document.querySelectorAll('.notes-milk .ProseMirror li.list-item')]
+            .find((node) => (node.textContent ?? '').includes('第一项。'))
+          const second = [...document.querySelectorAll('.notes-milk .ProseMirror li.list-item')]
+            .find((node) => (node.textContent ?? '').includes('第二项。'))
+          const text = first?.querySelector('p')
+          const bullet = first?.querySelector('.md-list-bullet')
+          const next = second?.querySelector('p')
+          const w = document.querySelector('.notes-live-chrome .md-block-wash')
+          if (text === null || text === undefined || bullet === null || bullet === undefined ||
+              next === null || next === undefined || w === null) return false
+          const a = text.getBoundingClientRect()
+          const b = w.getBoundingClientRect()
+          const dot = bullet.getBoundingClientRect()
+          const mid = (a.left + dot.right) / 2
+          return Math.abs(b.left - mid) <= 2 && Math.abs(b.right - (a.right + 12)) <= 2 &&
+            dot.right <= b.left - 1 && b.bottom <= next.getBoundingClientRect().top + 2
+        })()`,
+        { message: '列表项的底色左缘在圆点和文字中间，不盖到下一项' }
+      )
+
+      const task = await ctx.cdp.json(clickScript('li.list-item', '待办一项。'))
+      ok(task !== null, '量到待办一项')
+      await ctx.cdp.mouse('mouseMoved', task.x, task.y)
+      await ctx.cdp.waitFor(
+        `(() => {
+          const first = [...document.querySelectorAll('.notes-milk .ProseMirror li.list-item')]
+            .find((node) => (node.textContent ?? '').includes('待办一项。'))
+          const second = [...document.querySelectorAll('.notes-milk .ProseMirror li.list-item')]
+            .find((node) => (node.textContent ?? '').includes('待办二项。'))
+          const text = first?.querySelector('p')
+          const box = first?.querySelector('.md-task-box')
+          const next = second?.querySelector('p')
+          const w = document.querySelector('.notes-live-chrome .md-block-wash')
+          if (text === null || text === undefined || box === null || box === undefined ||
+              next === null || next === undefined || w === null) return false
+          const a = text.getBoundingClientRect()
+          const b = w.getBoundingClientRect()
+          const mark = box.getBoundingClientRect()
+          const mid = (a.left + mark.right) / 2
+          return Math.abs(b.left - mid) <= 2 && mark.right <= b.left - 1 &&
+            b.bottom <= next.getBoundingClientRect().top + 2
+        })()`,
+        { message: '任务项的底色左缘在勾选框和文字中间，勾选框在底色外' }
+      )
+
+      // 代码、公式、图表、嵌入、被替换的表格和媒体都会把源码行藏起来。行映射于是把
+      // 卡片后面那条空行算进这块，悬停底就涂到卡片下面。这些块自己已经是卡片，不该再铺。
+      // 同名节点可能有一份高度为 0 的（源码被藏起来）。只量看得见的那一个。
+      const visibleCard = (selector) =>
+        `[...document.querySelectorAll(${JSON.stringify(selector)})].find((node) => {
+          const r = node.getBoundingClientRect()
+          return r.width > 0 && r.height > 0
+        })`
+      const hoverCard = async (body, selector, label) => {
+        await ctx.replaceBody(body)
+        await ctx.cdp.waitFor(`(${visibleCard(selector)}) !== undefined`, {
+          message: `${label}画出来`,
+          timeout: 15000
+        })
+        const point = await ctx.cdp.json(`(() => {
+          const el = ${visibleCard(selector)}
+          if (el === undefined) return null
+          const r = el.getBoundingClientRect()
+          return { x: r.left + Math.min(48, r.width / 2), y: r.top + Math.min(20, r.height / 2) }
+        })()`)
+        ok(point !== null, `量到${label}`)
+        await ctx.cdp.mouse('mouseMoved', point.x, point.y)
+        await ctx.cdp.waitFor(
+          `(() => {
+            const card = ${visibleCard(selector)}
+            const h = document.querySelector('.notes-live-chrome .cm-block-handle')
+            if (card === undefined || h === null || h.classList.contains('cm-block-handle-hidden')) return false
+            const a = card.getBoundingClientRect()
+            const handle = h.getBoundingClientRect()
+            const mid = handle.top + handle.height / 2
+            return mid >= a.top - 16 && mid <= a.bottom + 16
+          })()`,
+          { message: `${label}上仍出现块手柄` }
+        )
+        eq(
+          await ctx.cdp.eval(`document.querySelectorAll('.notes-live-chrome .md-block-wash').length`),
+          0,
+          `${label}不再往卡片下面多涂一条悬停底色`
+        )
+      }
+      await hoverCard(
+        ['```bash', 'echo hi', '```', '', '代码后面。'].join('\n'),
+        '.notes-milk .milkdown-code-block',
+        '代码块'
+      )
+      await hoverCard(
+        ['$$', 'e = mc^2', '$$', '', '公式后面。'].join('\n'),
+        '.notes-milk .md-math-block',
+        '公式块'
+      )
+      await hoverCard(
+        ['```mermaid', 'flowchart LR', '  A --> B', '```', '', '图表后面。'].join('\n'),
+        '.notes-milk .md-diagram, .notes-milk .md-mermaid',
+        '图表块'
+      )
+      await hoverCard(
+        ['```embed', 'https://example.com', '```', '', '嵌入后面。'].join('\n'),
+        '.notes-milk .md-embed',
+        '嵌入块'
+      )
+      await hoverCard(
+        ['| a | b |', '| --- | --- |', '| 1 | 2 |', '', '表格后面。'].join('\n'),
+        '.notes-milk .md-live-table',
+        '表格'
+      )
+      await hoverCard(
+        ['![示意图](assets/sample.png)', '', '图片后面。'].join('\n'),
+        '.notes-milk .md-live-media, .notes-milk .md-media-box, .notes-milk img',
+        '图片'
+      )
+      await hoverCard(
+        ['> [!note]', '> 提示这一行。', '', '提示后面。'].join('\n'),
+        '.notes-milk blockquote.md-callout',
+        '提示块'
+      )
+      await hoverCard(
+        ['<details>', '<summary>折叠标题</summary>', '', '里面一段。', '', '</details>', '', '折叠后面。'].join('\n'),
+        '.notes-milk .md-live-details',
+        '折叠块'
+      )
+      await hoverCard(
+        ['<div align="center">', '', '居中的一段。', '', '</div>', '', '对齐后面。'].join('\n'),
+        '.notes-milk .md-live-html .md-align',
+        '对齐块'
+      )
+    }
+  },
+
+  {
+    id: 'live/media-wash-fits-component',
+    area: 'live',
+    title: '实时档:悬停图片、视频、PDF 时底色只盖住这个组件，不涂整节',
+    tags: ['live', 'chrome'],
+    fixture: ['# 占位', ''].join('\n'),
+    async run(ctx) {
+      await ctx.setMode('live')
+      // 图片段落没有文字，行映射会落到前面的空行，而空行只属于外层标题。
+      // 修之前悬停图片会把标题和前后段落整节涂灰。视频 / PDF 同一条路径。
+      const hoverMedia = async (body, label) => {
+        await ctx.replaceBody(body)
+        await ctx.cdp.waitFor(
+          `(() => {
+            const box = [...document.querySelectorAll('.notes-milk .md-media-box')].find((node) => {
+              const r = node.getBoundingClientRect()
+              return r.width > 0 && r.height > 0
+            })
+            return box !== undefined &&
+              [...document.querySelectorAll('.notes-milk h2')].some((node) => node.textContent.includes('图片与媒体'))
+          })()`,
+          { message: `${label}画出来`, timeout: 15000 }
+        )
+        const point = await ctx.cdp.json(`(() => {
+          const el = [...document.querySelectorAll('.notes-milk .md-media-box')].find((node) => {
+            const r = node.getBoundingClientRect()
+            return r.width > 0 && r.height > 0
+          })
+          if (el === undefined) return null
+          const r = el.getBoundingClientRect()
+          return { x: r.left + Math.min(48, r.width / 2), y: r.top + Math.min(24, r.height / 2) }
+        })()`)
+        ok(point !== null, `量到${label}`)
+        await ctx.cdp.mouse('mouseMoved', point.x, point.y)
+        // 先等悬停被认下（手柄出现），再量底色。底色可能本来就没有（媒体块自己不铺），
+        // 不能把「还没画」当成「没涂到字上」。
+        await ctx.cdp.waitFor(
+          `(() => {
+            const handle = document.querySelector('.notes-live-chrome .cm-block-handle')
+            return handle !== null && !handle.classList.contains('cm-block-handle-hidden')
+          })()`,
+          { message: `${label}上悬停已生效` }
+        )
+        const fit = await ctx.cdp.json(`(() => {
+          const covers = (wash, text) => {
+            const r = wash.getBoundingClientRect()
+            const t = text.getBoundingClientRect()
+            const x = t.left + Math.min(12, t.width / 2)
+            const y = t.top + Math.min(10, t.height / 2)
+            return x > r.left && x < r.right && y > r.top && y < r.bottom
+          }
+          const box = [...document.querySelectorAll('.notes-milk .md-media-box')].find((node) => {
+            const r = node.getBoundingClientRect()
+            return r.width > 0 && r.height > 0
+          })
+          const texts = [
+            ...document.querySelectorAll('.notes-milk h2, .notes-milk p, .notes-milk li')
+          ].filter((node) => /图片与媒体|不该被涂上|后面这段|不写尺寸/.test(node.textContent ?? ''))
+          if (box === undefined || texts.length < 3) return null
+          const washes = [...document.querySelectorAll('.notes-live-chrome .md-block-wash')]
+          const spilled = texts.filter((text) => washes.some((wash) => covers(wash, text))).map((text) => text.textContent)
+          const b = box.getBoundingClientRect()
+          const fitted =
+            washes.length === 0 ||
+            (washes.length === 1 &&
+              (() => {
+                const r = washes[0].getBoundingClientRect()
+                return r.top >= b.top - 8 && r.bottom <= b.bottom + 8 &&
+                  r.left >= b.left - 8 && r.right <= b.right + 8
+              })())
+          return { spilled, fitted, count: washes.length }
+        })()`)
+        ok(fit !== null, `量到${label}周围的文字`)
+        eq(fit.spilled.length, 0, `${label}的底色涂到了组件外面：${fit.spilled.join(' / ')}`)
+        ok(fit.fitted, `${label}的底色没有收在组件盒里（${fit.count} 片）`)
+      }
+      const around = (line) =>
+        ['## 图片与媒体', '', '一段说明，不该被涂上。', '', line, '', '后面这段也不该被涂上。'].join('\n')
+      await hoverMedia(around('![示意图](assets/sample.png)'), '图片')
+      await hoverMedia(around('![录像](assets/sample.mp4)'), '视频')
+      await hoverMedia(around('![](assets/sample.pdf)'), 'PDF')
+      // 图片写在列表项里时，底色也不能跟着条目文字一起铺开。
+      await hoverMedia(
+        [
+          '## 图片与媒体',
+          '',
+          '一段说明，不该被涂上。',
+          '',
+          '1. 不写尺寸',
+          '   ![示意图](assets/sample.png)',
+          '',
+          '后面这段也不该被涂上。'
+        ].join('\n'),
+        '列表里的图片'
+      )
     }
   },
 
@@ -6808,8 +7268,20 @@ export default [
       )
       eq(await ringOn(0), true, '外框压在第一张表格上')
 
-      // 悬停第二张表：外框和角标挪过去，第一张表的框收起。
+      // 悬停第二张表：外框从第一张滑过去。直接改坐标不会出现落在两张表之间的一帧。
+      await watchRing(ctx)
       await move(geometry.b.cx, geometry.b.cy)
+      await ctx.cdp.waitFor(
+        `(() => {
+          const frames = Array.from(document.querySelectorAll('.notes-milk .md-live-table .md-table'))
+          if (frames.length < 2) return false
+          const a = frames[0].getBoundingClientRect().top
+          const b = frames[1].getBoundingClientRect().top
+          return (window.__ringSamples ?? []).some((s) => s.top > a + 4 && s.top < b - 4)
+        })()`,
+        { message: '外框从第一张表格滑向第二张，中间有一帧' }
+      )
+      await stopRingWatch(ctx)
       await ctx.cdp.waitFor(`(() => {
         const frames = Array.from(document.querySelectorAll('.notes-milk .md-live-table .md-table'))
         const ring = document.querySelector('.live-module-ring')
@@ -6840,13 +7312,19 @@ export default [
       })()`)
       ok(handle !== null, '第一张表格有右下角缩放柄')
       await move(handle.cx, handle.cy)
+      // 外框从第二张滑回第一张要 200ms。角柄一 hover 就亮，不能在滑到一半时量矩形。
       await ctx.cdp.waitFor(`(() => {
         const block = document.querySelectorAll('.notes-milk .md-live-table .md-table-block')[0]
         const h = block?.querySelector(':scope > .md-resize-handle')
+        const frames = Array.from(document.querySelectorAll('.notes-milk .md-live-table .md-table'))
         const ring = document.querySelector('.live-module-ring')
-        return h !== null && h !== undefined &&
-          Number(getComputedStyle(h).opacity) > 0.5 && ring?.hidden === false
-      })()`, { message: '角柄与模块外框一起出现' })
+        if (h === null || h === undefined || frames.length < 1 || ring === null || ring.hidden) return false
+        if (!(Number(getComputedStyle(h).opacity) > 0.5)) return false
+        const f = frames[0].getBoundingClientRect()
+        const r = ring.getBoundingClientRect()
+        return Math.abs(f.left - r.left) <= 2 && Math.abs(f.top - r.top) <= 2 &&
+          Math.abs(f.width - r.width) <= 2 && Math.abs(f.height - r.height) <= 2
+      })()`, { message: '角柄亮着，外框滑回第一张表格' })
       eq(await ringOn(0), true, '悬停缩放柄时外框仍压在第一张表格上')
 
       // 指针挪到标题（不是组件盒）：外框、角标和缩放柄一起收起，选中状态保留。
@@ -6861,6 +7339,238 @@ export default [
       )
       eq(handleOpacity, '0', '缩放柄同步收起')
       eq(await selectedKind(), 'table', '选中状态一直保留')
+    }
+  },
+
+  {
+    id: 'live/module-ring-glides',
+    area: 'live',
+    title:
+      '实时档:模块外框从一块滑到另一块，左右相邻、从引用缩进代码块再涨回去，以及隔着正文收起后再滑，都经过中间矩形',
+    tags: ['live', 'module', 'hover', 'regression'],
+    fixture: MODULE_RING_GLIDE_DOC,
+    async run(ctx) {
+      await ctx.setMode('live')
+      await ctx.cdp.waitFor(
+        `document.querySelectorAll('.notes-milk .md-media-box').length >= 2 &&
+         document.querySelector('.notes-milk blockquote.md-quote .milkdown-code-block') !== null`,
+        { message: '两张图和引用里的代码块都画出来' }
+      )
+      const move = (x, y) =>
+        ctx.cdp.mouse('mouseMoved', Math.round(x), Math.round(y), {
+          button: 'none',
+          buttons: 0,
+          clickCount: 0
+        })
+      const ringMatches = (selector) =>
+        ctx.cdp.eval(`(() => {
+          const el = document.querySelector(${JSON.stringify(selector)})
+          const ring = document.querySelector('.live-module-ring')
+          if (!(el instanceof Element) || ring === null || ring.hidden) return false
+          const f = el.getBoundingClientRect()
+          const r = ring.getBoundingClientRect()
+          return Math.abs(f.left - r.left) <= 2 && Math.abs(f.top - r.top) <= 2 &&
+            Math.abs(f.width - r.width) <= 2 && Math.abs(f.height - r.height) <= 2
+        })()`)
+
+      const images = await ctx.cdp.json(`(() => {
+        const imgs = Array.from(document.querySelectorAll('.notes-milk .md-media-box')).slice(0, 2)
+        imgs[0].scrollIntoView({ block: 'center' })
+        const box = (el) => {
+          const r = el.getBoundingClientRect()
+          return { left: r.left, top: r.top, width: r.width, cx: r.left + r.width / 2, cy: r.top + r.height / 2 }
+        }
+        return { a: box(imgs[0]), b: box(imgs[1]) }
+      })()`)
+      ok(
+        images.b.left - images.a.left > 20,
+        `两张图左右并排（左缘差 ${Math.round(images.b.left - images.a.left)}px）`
+      )
+      await move(images.a.cx, images.a.cy)
+      await ctx.cdp.waitFor(
+        `document.querySelector('.live-module-ring')?.hidden === false`,
+        { message: '左边的图出外框' }
+      )
+      eq(await ringMatches('.notes-milk .md-media-box'), true, '外框先压在左边的图上')
+      await watchRing(ctx)
+      await move(images.b.cx, images.b.cy)
+      await ctx.cdp.waitFor(
+        `(() => {
+          const imgs = Array.from(document.querySelectorAll('.notes-milk .md-media-box')).slice(0, 2)
+          if (imgs.length < 2) return false
+          const a = imgs[0].getBoundingClientRect().left
+          const b = imgs[1].getBoundingClientRect().left
+          return (window.__ringSamples ?? []).some((s) => s.left > a + 4 && s.left < b - 4)
+        })()`,
+        { message: '外框从左边的图滑向右边，中间有一帧' }
+      )
+      await stopRingWatch(ctx)
+      await ctx.cdp.waitFor(
+        `(() => {
+          const img = document.querySelectorAll('.notes-milk .md-media-box')[1]
+          const ring = document.querySelector('.live-module-ring')
+          if (!(img instanceof Element) || ring === null || ring.hidden) return false
+          const f = img.getBoundingClientRect()
+          const r = ring.getBoundingClientRect()
+          return Math.abs(f.left - r.left) <= 2 && Math.abs(f.top - r.top) <= 2 &&
+            Math.abs(f.width - r.width) <= 2 && Math.abs(f.height - r.height) <= 2
+        })()`,
+        { message: '外框落在右边的图上' }
+      )
+
+      const points = await ctx.cdp.json(`(() => {
+        const quote = document.querySelector('.notes-milk blockquote.md-quote')
+        quote.scrollIntoView({ block: 'center' })
+        const text = Array.from(quote.querySelectorAll('p')).find((p) =>
+          (p.textContent ?? '').includes('引用里的一行字')
+        )
+        const code = quote.querySelector('.milkdown-code-block')
+        const box = (el) => {
+          const r = el.getBoundingClientRect()
+          return { cx: r.left + r.width / 2, cy: r.top + r.height / 2 }
+        }
+        return { text: box(text), code: box(code) }
+      })()`)
+      await move(points.text.cx, points.text.cy)
+      await ctx.cdp.waitFor(
+        `(() => {
+          const quote = document.querySelector('.notes-milk blockquote.md-quote')
+          const ring = document.querySelector('.live-module-ring')
+          if (!(quote instanceof Element) || ring === null || ring.hidden) return false
+          const f = quote.getBoundingClientRect()
+          const r = ring.getBoundingClientRect()
+          return Math.abs(f.width - r.width) <= 2 && Math.abs(f.left - r.left) <= 2
+        })()`,
+        { message: '外框先压在引用上' }
+      )
+      await watchRing(ctx)
+      await move(points.code.cx, points.code.cy)
+      await ctx.cdp.waitFor(
+        `(() => {
+          const quote = document.querySelector('.notes-milk blockquote.md-quote')
+          const code = quote?.querySelector('.milkdown-code-block')
+          if (!(quote instanceof Element) || !(code instanceof Element)) return false
+          const qw = quote.getBoundingClientRect().width
+          const cw = code.getBoundingClientRect().width
+          const lo = Math.min(qw, cw)
+          const hi = Math.max(qw, cw)
+          return (window.__ringSamples ?? []).some((s) => s.width > lo + 4 && s.width < hi - 4)
+        })()`,
+        { message: '外框从引用缩进代码块，中间有一帧' }
+      )
+      await stopRingWatch(ctx)
+      // 中间帧一出现过渡还没走完，先等它落定再比 ±2px。
+      await ctx.cdp.waitFor(
+        `(() => {
+          const el = document.querySelector('.notes-milk blockquote.md-quote .milkdown-code-block')
+          const ring = document.querySelector('.live-module-ring')
+          if (!(el instanceof Element) || ring === null || ring.hidden) return false
+          const f = el.getBoundingClientRect()
+          const r = ring.getBoundingClientRect()
+          return Math.abs(f.left - r.left) <= 2 && Math.abs(f.top - r.top) <= 2 &&
+            Math.abs(f.width - r.width) <= 2 && Math.abs(f.height - r.height) <= 2
+        })()`,
+        { message: '外框缩进引用里的代码块' }
+      )
+      eq(
+        await ringMatches('.notes-milk blockquote.md-quote .milkdown-code-block'),
+        true,
+        '外框落在引用里的代码块上'
+      )
+
+      await watchRing(ctx)
+      await move(points.text.cx, points.text.cy)
+      await ctx.cdp.waitFor(
+        `(() => {
+          const quote = document.querySelector('.notes-milk blockquote.md-quote')
+          const code = quote?.querySelector('.milkdown-code-block')
+          if (!(quote instanceof Element) || !(code instanceof Element)) return false
+          const qw = quote.getBoundingClientRect().width
+          const cw = code.getBoundingClientRect().width
+          const lo = Math.min(qw, cw)
+          const hi = Math.max(qw, cw)
+          return (window.__ringSamples ?? []).some((s) => s.width > lo + 4 && s.width < hi - 4)
+        })()`,
+        { message: '外框从代码块涨回引用，中间有一帧' }
+      )
+      await stopRingWatch(ctx)
+      await ctx.cdp.waitFor(
+        `(() => {
+          const el = document.querySelector('.notes-milk blockquote.md-quote')
+          const ring = document.querySelector('.live-module-ring')
+          if (!(el instanceof Element) || ring === null || ring.hidden) return false
+          const f = el.getBoundingClientRect()
+          const r = ring.getBoundingClientRect()
+          return Math.abs(f.left - r.left) <= 2 && Math.abs(f.top - r.top) <= 2 &&
+            Math.abs(f.width - r.width) <= 2 && Math.abs(f.height - r.height) <= 2
+        })()`,
+        { message: '外框涨回引用' }
+      )
+      eq(await ringMatches('.notes-milk blockquote.md-quote'), true, '外框落回引用上')
+
+      // 隔着一行字、并且外框已经收起：仍要从上一段滑到下一段。直接改坐标不会有中间那一帧。
+      const fences = await ctx.cdp.json(`(() => {
+        const blocks = Array.from(
+          document.querySelectorAll('.notes-milk .ProseMirror > .milkdown-code-block')
+        )
+        const gap = Array.from(document.querySelectorAll('.notes-milk p')).find((p) =>
+          (p.textContent ?? '').includes('两段围栏之间的正文')
+        )
+        if (blocks.length < 2 || !(gap instanceof Element)) return { count: blocks.length, a: null, b: null, gap: null }
+        blocks[0].scrollIntoView({ block: 'center' })
+        const box = (el) => {
+          const r = el.getBoundingClientRect()
+          return { top: r.top, cx: r.left + r.width / 2, cy: r.top + r.height / 2 }
+        }
+        return { a: box(blocks[0]), b: box(blocks[1]), gap: box(gap), count: blocks.length }
+      })()`)
+      ok(fences.a !== null && fences.gap !== null, '两段围栏和中间的正文都在')
+      ok(fences.count >= 2, '两段上下堆着的代码围栏')
+      ok(fences.b.top - fences.a.top > 8, '两段围栏上下分开')
+      await move(fences.a.cx, fences.a.cy)
+      await ctx.cdp.waitFor(
+        `(() => {
+          const el = document.querySelector('.notes-milk .ProseMirror > .milkdown-code-block')
+          const ring = document.querySelector('.live-module-ring')
+          if (!(el instanceof Element) || ring === null || ring.hidden) return false
+          const f = el.getBoundingClientRect()
+          const r = ring.getBoundingClientRect()
+          return Math.abs(f.top - r.top) <= 2 && Math.abs(f.left - r.left) <= 2
+        })()`,
+        { message: '外框先压在第一段代码围栏上' }
+      )
+      await move(fences.gap.cx, fences.gap.cy)
+      await ctx.cdp.waitFor(
+        `document.querySelector('.live-module-ring')?.hidden === true`,
+        { message: '指针停在两段围栏之间，外框收起' }
+      )
+      await watchRing(ctx)
+      await move(fences.b.cx, fences.b.cy)
+      await ctx.cdp.waitFor(
+        `(() => {
+          const blocks = Array.from(
+            document.querySelectorAll('.notes-milk .ProseMirror > .milkdown-code-block')
+          )
+          if (blocks.length < 2) return false
+          const a = blocks[0].getBoundingClientRect().top
+          const b = blocks[1].getBoundingClientRect().top
+          return (window.__ringSamples ?? []).some((s) => s.top > a + 4 && s.top < b - 4)
+        })()`,
+        { message: '外框收起后仍从第一段围栏滑向第二段，中间有一帧' }
+      )
+      await stopRingWatch(ctx)
+      await ctx.cdp.waitFor(
+        `(() => {
+          const el = document.querySelectorAll('.notes-milk .ProseMirror > .milkdown-code-block')[1]
+          const ring = document.querySelector('.live-module-ring')
+          if (!(el instanceof Element) || ring === null || ring.hidden) return false
+          const f = el.getBoundingClientRect()
+          const r = ring.getBoundingClientRect()
+          return Math.abs(f.left - r.left) <= 2 && Math.abs(f.top - r.top) <= 2 &&
+            Math.abs(f.width - r.width) <= 2 && Math.abs(f.height - r.height) <= 2
+        })()`,
+        { message: '外框落在第二段代码围栏上' }
+      )
     }
   },
 

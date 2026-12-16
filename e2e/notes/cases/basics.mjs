@@ -280,6 +280,155 @@ export default [
   },
 
   {
+    id: 'basics/rail-footer-actions',
+    area: 'basics',
+    title:
+      '左栏底栏:今日入口已移除(改走 ⌘K 命令面板),四颗入口居中成组、间距固定;「便签」缩成两个字后 200px 默认窄栏仍能展示四颗文字,再窄先收文件夹保住三颗文字,最后才收成图标',
+    tags: ['rail'],
+    fixture: BASIC,
+    async run(ctx) {
+      const notesDir = join(ctx.profileDir, 'notes')
+      const footer = await ctx.cdp.json(`(() => {
+        const buttons = [...document.querySelectorAll('.notes-rail-ft > button')]
+        const main = [...document.querySelectorAll('.notes-rail-ft > .notes-rail-capture')]
+        const dir = document.querySelector('.notes-rail-dir')
+        const r = dir?.getBoundingClientRect()
+        const ft = document.querySelector('.notes-rail-ft')?.getBoundingClientRect()
+        return {
+          count: buttons.length,
+          labels: main.map((el) => el.textContent?.trim() ?? ''),
+          rects: buttons.map((el) => {
+            const br = el.getBoundingClientRect()
+            return { left: br.left, right: br.right }
+          }),
+          hasToday: document.querySelector('[data-rail-today]') !== null,
+          dirHasSpan: Boolean(dir?.querySelector('span')),
+          dirText: dir?.textContent?.trim() ?? null,
+          dirAria: dir?.getAttribute('aria-label') ?? null,
+          dirTitle: dir?.getAttribute('title') ?? null,
+          dirW: r?.width ?? 0,
+          dirH: r?.height ?? 0,
+          dirVisible: r !== undefined && r.width > 0 && r.height > 0,
+          inFooter:
+            r !== undefined && ft !== undefined &&
+            r.top >= ft.top - 1 && r.bottom <= ft.bottom + 1 && r.right <= ft.right + 1,
+          rightGap: r !== undefined && ft !== undefined ? ft.right - r.right : -1,
+          ftLeft: ft?.left ?? 0,
+          ftRight: ft?.right ?? 0
+        }
+      })()`)
+      eq(footer.count, 4, '底栏仍是四颗按钮')
+      eq(footer.hasToday, false, '底栏不再有「今日」按钮')
+      eq(footer.labels, ['日历', '视图', '便签'], '三颗主入口保留图标 + 文字')
+      eq(footer.dirHasSpan, false, '目录按钮只留图标,不再有 span')
+      eq(footer.dirText, '', '目录按钮没有可见文案')
+      eq(footer.dirAria, '打开路径', '图标按钮保留读屏名称')
+      eq(footer.dirTitle, `打开路径 · ${notesDir}`, '悬停标题是动作 + 完整路径')
+      ok(footer.dirVisible && footer.inFooter, '目录按钮可见且在底栏里')
+      eq(Math.round(footer.dirW), 26, '目录按钮 26px 宽')
+      eq(Math.round(footer.dirH), 26, '目录按钮与主入口同高 26px')
+
+      // 四颗按钮作为一组居中:间距固定,不随栏宽拉开,也不是「左边三颗 + 右边一颗」
+      const defaultGaps = footer.rects
+        .slice(1)
+        .map((r, i) => r.left - footer.rects[i].right)
+      ok(
+        defaultGaps.every((g) => Math.abs(g - 6) <= 1),
+        `四颗入口保持固定间距(实际 ${defaultGaps.map((g) => g.toFixed(1)).join(' / ')})`
+      )
+      const defaultMarginLeft = footer.rects[0].left - footer.ftLeft
+      const defaultMarginRight = footer.ftRight - footer.rects[3].right
+      ok(
+        Math.abs(defaultMarginLeft - defaultMarginRight) <= 1,
+        `四颗入口整体居中(左 ${defaultMarginLeft.toFixed(1)} / 右 ${defaultMarginRight.toFixed(1)})`
+      )
+
+      await ctx.cdp.eval(`document.querySelector('.notes-rail-dir')?.click()`)
+      await ctx.waitForLog(
+        `[note-reveal] ${notesDir}`,
+        '点击打开笔记目录(E2E 只验证路径,不拉起访达)'
+      )
+
+      // 窄栏:200px(窗口 ≤860 的默认栏宽)仍显示四颗文字;再窄先收文件夹保住三颗文字;
+      // 最后才把三颗收成图标,图标态四颗放得下时文件夹恢复。
+      const narrowWidths = [200, 190, 150, 120]
+      const narrow = await ctx.cdp.json(`(() => {
+        const rail = document.querySelector('.notes-rail')
+        const ft = document.querySelector('.notes-rail-ft')
+        const prev = rail.style.width
+        const read = () => {
+          rail.getBoundingClientRect()
+          const ftRect = ft.getBoundingClientRect()
+          const dir = document.querySelector('.notes-rail-dir')
+          const dirRect = dir.getBoundingClientRect()
+          return {
+            labels: [...document.querySelectorAll('.notes-rail-capture span')].map(
+              (s) => s.textContent
+            ),
+            labelsHidden: [...document.querySelectorAll('.notes-rail-capture span')]
+              .every((s) => getComputedStyle(s).display === 'none'),
+            buttons: [...document.querySelectorAll('.notes-rail-capture')].map((b) => {
+              const r = b.getBoundingClientRect()
+              return { w: r.width, h: r.height, left: r.left, right: r.right }
+            }),
+            dir: {
+              w: dirRect.width,
+              h: dirRect.height,
+              left: dirRect.left,
+              right: dirRect.right,
+              visible: dirRect.width > 0 && dirRect.height > 0,
+              display: getComputedStyle(dir).display
+            },
+            ftLeft: ftRect.left,
+            ftRight: ftRect.right
+          }
+        }
+        const out = {}
+        for (const w of ${JSON.stringify(narrowWidths)}) {
+          rail.style.width = w + 'px'
+          rail.classList.toggle('rail-narrow', w < 160)
+          out[w] = read()
+        }
+        rail.style.width = prev
+        rail.classList.remove('rail-narrow')
+        return out
+      })()`)
+
+      const narrowExpect = {
+        200: { labels: true, dir: true },
+        190: { labels: true, dir: false },
+        150: { labels: false, dir: true },
+        120: { labels: false, dir: false }
+      }
+      for (const w of narrowWidths) {
+        const snap = narrow[String(w)]
+        const exp = narrowExpect[w]
+        eq(snap.labels, ['日历', '视图', '便签'], `${w}px:主入口文案仍在 DOM`)
+        eq(!snap.labelsHidden, exp.labels, `${w}px:${exp.labels ? '保留' : '隐藏'}三颗主入口文字`)
+        eq(snap.dir.display !== 'none', exp.dir, `${w}px:${exp.dir ? '显示' : '收起'}文件夹按钮`)
+
+        const items = [...snap.buttons, ...(exp.dir ? [snap.dir] : [])]
+        items.forEach((b, i) => {
+          ok(Math.round(b.h) === 26, `${w}px:第 ${i + 1} 颗高度 26px`)
+          ok(b.w >= 25, `${w}px:第 ${i + 1} 颗点击区不小于 26px`)
+          ok(b.right <= snap.ftRight + 1, `${w}px:第 ${i + 1} 颗没有溢出底栏`)
+        })
+        const gaps = items.slice(1).map((it, i) => it.left - items[i].right)
+        ok(
+          gaps.every((g) => Math.abs(g - 6) <= 1),
+          `${w}px:入口保持固定间距(实际 ${gaps.map((g) => g.toFixed(1)).join(' / ')})`
+        )
+        const marginLeft = items[0].left - snap.ftLeft
+        const marginRight = snap.ftRight - items[items.length - 1].right
+        ok(
+          Math.abs(marginLeft - marginRight) <= 1,
+          `${w}px:入口整体居中(左 ${marginLeft.toFixed(1)} / 右 ${marginRight.toFixed(1)})`
+        )
+      }
+    }
+  },
+
+  {
     id: 'basics/autosave',
     area: 'basics',
     title: '输入后自动保存:内容落盘、保存状态回到已保存',
@@ -1921,6 +2070,75 @@ export default [
         `document.querySelector('.notes-row[data-note-id=${JSON.stringify(id)}]') !== null`,
         { timeout: 10_000, message: `笔记「${id}」建在目录内` }
       )
+    }
+  },
+
+  {
+    id: 'basics/editor-side-inset',
+    area: 'basics',
+    // 正文左起点仍是 92px（32 + 60 的老口径）。胶囊加宽后手柄左缘改到 14px，
+    // 多出来的空隙在「类型标 / 抓手 / 折叠三角」之间，字不右移。
+    title: '编辑器左右留白:实时与源码的正文、手柄都离开栏边',
+    tags: ['basics', 'layout'],
+    fixture: BASIC,
+    async run(ctx) {
+      await ctx.setMode('live')
+      await ctx.cdp.waitFor(`document.querySelector('.notes-milk h1') !== null`, {
+        message: '实时档标题画好'
+      })
+      const live = await ctx.cdp.json(`(() => {
+        const pane = document.querySelector('.notes-preview')
+        const text = document.querySelector('.notes-milk h1')
+        if (pane === null || text === null) return null
+        const a = pane.getBoundingClientRect()
+        const b = text.getBoundingClientRect()
+        return { left: b.left - a.left, right: a.right - b.right }
+      })()`)
+      ok(live !== null, '量到实时档标题')
+      ok(live.left >= 88 && live.left <= 96, `实时档文字离左栏边约 92px(${live.left})`)
+      // 右内边距是 58px。滚动条若占布局，还会再多出一截，所以只卡下限。
+      ok(live.right >= 54, `实时档文字离右栏边至少 58px(${live.right})`)
+
+      const at = await ctx.cdp.json(`(() => {
+        const text = document.querySelector('.notes-milk h1')
+        if (text === null) return null
+        const r = text.getBoundingClientRect()
+        return { x: r.left + 12, y: r.top + r.height / 2 }
+      })()`)
+      ok(at !== null, '量到标题上的落点')
+      await ctx.cdp.mouse('mouseMoved', at.x, at.y)
+      await ctx.cdp.waitFor(
+        `(() => {
+          const pane = document.querySelector('.notes-preview')
+          const h = document.querySelector('.notes-live-chrome .cm-block-handle:not(.cm-block-handle-hidden)')
+          if (pane === null || h === null) return false
+          const gap = h.getBoundingClientRect().left - pane.getBoundingClientRect().left
+          return gap >= 10 && gap <= 22
+        })()`,
+        { message: '实时档手柄离开左栏边约 14px' }
+      )
+
+      await ctx.setMode('edit')
+      await ctx.cdp.waitFor(`document.querySelector('.notes-editor-pane .cm-line') !== null`, {
+        message: '源码行画好'
+      })
+      const source = await ctx.cdp.json(`(() => {
+        const line = document.querySelector('.notes-editor-pane .cm-line')
+        const pane = document.querySelector('.notes-editor-pane')
+        const h = document.querySelector('.notes-editor-pane .cm-block-handle')
+        if (line === null || pane === null || h === null) return null
+        const pad = getComputedStyle(line)
+        const gap = h.getBoundingClientRect().left - pane.getBoundingClientRect().left
+        return {
+          left: pad.paddingLeft,
+          right: pad.paddingRight,
+          handle: gap
+        }
+      })()`)
+      ok(source !== null, '量到源码行和手柄')
+      eq(source.left, '92px', '源码左侧仍是 92px，字不因为胶囊变宽而右移')
+      eq(source.right, '54px', '源码右侧是原来的 22px 再加 32px')
+      ok(source.handle >= 10 && source.handle <= 22, `源码手柄离开左栏边约 14px(${source.handle})`)
     }
   }
 ]

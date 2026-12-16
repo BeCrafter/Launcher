@@ -51,7 +51,15 @@ export async function exportNote(draft: NoteDraft, format: ExportFormat): Promis
       const res = await window.launcher.notes.exportMarkdown({
         id: draft.id,
         body: draft.body,
-        meta: { title: draft.title, tags: draft.tags, pinned: draft.pinned, refs: draft.refs }
+        meta: {
+          title: draft.title,
+          tags: draft.tags,
+          pinned: draft.pinned,
+          refs: draft.refs,
+          // 导出的是当前缓冲:未落盘的属性 / 日期也要带上
+          properties: draft.properties,
+          date: draft.date === '' ? null : draft.date
+        }
       })
       if (!res.ok) throw new Error(res.message)
       path = await window.launcher.saveTextFile({

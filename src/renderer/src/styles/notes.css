@@ -40,6 +40,7 @@
   right: 0;
   bottom: 0;
   width: 1px;
+  z-index: 4;
   background: linear-gradient(to bottom, transparent 4px, var(--border) 82px);
   pointer-events: none;
 }
@@ -287,7 +288,9 @@
 }
 
 /* 标签面板:默认收起,标题只占一行;展开后限高滚动 ——
-   标签一多不能把笔记列表整个顶下去 */
+   标签一多不能把笔记列表整个顶下去。
+   不铺底色:和列表的分界只在列表离开顶部时,
+   由 .notes-rail-listwrap 顶沿那条渐变表达。 */
 .notes-tag-panel {
   padding: 4px 10px 0;
 }
@@ -478,12 +481,40 @@
 }
 
 
-/* 外层不滚动,只用来给自绘滚动条做定位参照 */
+/* 外层不滚动,只用来给自绘滚动条做定位参照。
+   列表离开顶部时,顶沿铺一条渐变,让标签区和正在滚的列表衔接。
+   回到顶部就消失:没有内容压在交界下面,不需要过渡。
+   左右铺满到栏的两条竖线。右边那 4px 是以前给滚动条留的,会在线上空出一条缝。
+   竖线和滚动条的层级更高,铺满也不会把它们盖住。
+   不能用栏的底色:和 --surface 相同,深浅主题都看不出来。
+   也不能一头一尾直线收掉:8px 里从有色收到透明,看起来是一条硬边。
+   颜色在前三分之一就淡下去,后面只留尾巴,所以拉长也不涂成一条脏带。 */
 .notes-rail-listwrap {
   position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
+}
+.notes-rail-listwrap::before {
+  content: '';
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 18px;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--text) 12%, transparent),
+    color-mix(in srgb, var(--text) 4%, transparent) 35%,
+    transparent
+  );
+  transition: opacity 0.18s ease;
+}
+.notes-rail-listwrap[data-scrolled='true']::before {
+  opacity: 1;
 }
 
 .notes-rail-list {
@@ -699,6 +730,7 @@
  */
 .notes-rail-scrollbar {
   position: absolute;
+  z-index: 4;
   right: -2px;
   top: 0;
   width: 4px;
@@ -1125,13 +1157,18 @@ body.notes-pin-dragging {
 .notes-rail-ft {
   display: flex;
   align-items: center;
-  gap: 4px;
+  /* 四颗入口作为一组居中排布:栏变宽时保持固定间距,不被拉开 */
+  justify-content: center;
+  gap: 6px;
   height: 38px;
   flex-shrink: 0;
   border-top: 1px solid var(--border);
   padding: 0 8px;
+  /* 容器查询基准:栏宽变化时主入口自动收成图标(内容盒 = 栏宽 - 左右 padding) */
+  container-type: inline-size;
+  container-name: rail-ft;
 }
-/* 常驻的「便签」入口:固定宽度,目录路径那一颗吃掉剩下的空间 */
+/* 常驻入口:三颗图标 + 文字,与最右的文件夹动作组成一组 */
 .notes-rail-capture {
   display: flex;
   align-items: center;
@@ -1152,31 +1189,86 @@ body.notes-pin-dragging {
   background: var(--wash-accent);
   color: var(--accent2);
 }
+/* 英文标签更长(Calendar / Views / Sticky),按钮全程用更紧的内边距才放得下 */
+.notes-rail-ft:lang(en) .notes-rail-capture {
+  padding: 0 4px;
+}
 .notes-rail-dir {
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex: 1;
-  min-width: 0;
+  justify-content: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
   border: 0;
   background: transparent;
   color: var(--dim);
-  font-size: 10.5px;
+  font-size: 12px;
   cursor: pointer;
-  height: 26px;
-  padding: 0 5px;
   border-radius: 6px;
-  text-align: left;
 }
 .notes-rail-dir:hover {
   background: var(--hover);
   color: var(--text);
 }
-.notes-rail-dir span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  direction: rtl; /* 路径长了先省略中间,保住末尾的目录名 */
+/* 内容盒 ≤200px(栏宽 ≤216px):「便签」缩成两个字后,四颗文字 + 图标仍放得下,
+   只略收内边距;200px 默认窄栏因此也能保住四颗文字 */
+@container rail-ft (max-width: 200px) {
+  .notes-rail-capture {
+    padding: 0 4px;
+  }
+}
+/* 英文四颗文字约需 226px:内容盒 ≤226px 时先收起文件夹,保住三颗文字 */
+@container rail-ft (max-width: 226px) {
+  .notes-rail-ft:lang(en) .notes-rail-dir {
+    display: none;
+  }
+}
+/* 内容盒 ≤180px(栏宽 ≤196px)放不下四颗文字入口:先收起低频的文件夹动作,
+   把空间留给三颗主入口的文字 */
+@container rail-ft (max-width: 180px) {
+  .notes-rail-dir {
+    display: none;
+  }
+}
+/* 英文三颗文字约需 194px:内容盒 ≤194px 时收成图标 */
+@container rail-ft (max-width: 194px) {
+  .notes-rail-ft:lang(en) .notes-rail-capture span {
+    display: none;
+  }
+  .notes-rail-ft:lang(en) .notes-rail-capture {
+    min-width: 26px;
+    justify-content: center;
+    padding: 0;
+    gap: 0;
+  }
+  .notes-rail-ft:lang(en) .notes-rail-dir {
+    display: flex;
+  }
+}
+/* 内容盒 ≤148px(栏宽 ≤164px)连三颗文字也放不下:收成图标;
+   此时四颗图标放得下,文件夹动作恢复 */
+@container rail-ft (max-width: 148px) {
+  .notes-rail-capture span {
+    display: none;
+  }
+  .notes-rail-capture {
+    min-width: 26px;
+    justify-content: center;
+    padding: 0;
+    gap: 0;
+  }
+  .notes-rail-dir {
+    display: flex;
+  }
+}
+/* 极窄:内容盒 ≤122px(栏宽 ≤138px)四颗图标也放不下,再收起文件夹 */
+@container rail-ft (max-width: 122px) {
+  .notes-rail-dir,
+  .notes-rail-ft:lang(en) .notes-rail-dir {
+    display: none;
+  }
 }
 
 /* ── 主区 ── */
@@ -1646,6 +1738,14 @@ body.notes-pin-dragging {
   background: var(--editor-bg);
   /* 打开另一篇时的骨架层以它为定位基准 */
   position: relative;
+  /* 正文离栏边的留白。右侧、以及「字的起点」仍用它：字不因为胶囊变宽而右移。 */
+  --notes-side-inset: 32px;
+  /* 胶囊左缘。比 side-inset 再靠左 18px，把多出来的空隙留给
+     「类型标 / 抓手 / 折叠三角」这三样，而不是继续贴在一起。
+     字的起点 = handle-left + handle-gutter = 14 + 78 = 92，和原来的 32 + 60 一样。 */
+  --notes-handle-left: 14px;
+  --notes-handle-gutter: 78px;
+  --notes-pill-width: 52px;
 }
 /* 打开另一篇期间盖住旧正文。延迟 120ms 才渐显:快的时候完全不闪,慢的时候明确可见。 */
 .notes-opening-layer {
@@ -1907,16 +2007,18 @@ body.notes-pin-dragging {
 /* ── Markdown 区块手柄（浮层） ──
    整区只有**一个**手柄，绝对定位挂在编辑器上，位置由 JS 写成 `transform: translateY()`。
    配一段短过渡 —— 鼠标换行时它是从上一行**滑**过去的，而不是「这行没了、那行出现」。
-   左侧那 60px 的留白由 .cm-line 的内边距撑着（见 NoteEditor 的 MD_THEME），手柄不占布局，
+   左侧留白由 .cm-line 的内边距撑着（见 NoteEditor 的 MD_THEME），手柄不占布局，
    所以悬停与拖拽都不会让光标位置、滚动同步或邻近行发生跳动。
-   尺寸照飞书实测：胶囊 42×26 + 折叠三角槽 16 + 2px 间隙。 */
+   胶囊 52×26（H10 比 H1 宽一截，固定 42 会把字和抓手挤在一起）+ 4px 间隙 + 折叠三角槽 16。 */
 .note-editor-host .cm-block-handle {
   position: absolute;
   top: 0;
-  left: 0;
+  /* 比字的外侧留白更靠左，空隙用在胶囊内部和折叠三角上，字的起点不动。 */
+  left: var(--notes-handle-left, 14px);
   z-index: 8;
   display: flex;
   align-items: center;
+  gap: 4px;
   /* 与 Milkdown 的块手柄同速：换块时从上一处滑过去，而不是消失后在新的地方冒出来。 */
   transition: transform 200ms cubic-bezier(0.2, 0.7, 0.3, 1), opacity 120ms ease;
   will-change: transform;
@@ -1929,9 +2031,13 @@ body.notes-pin-dragging {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  width: 42px;
+  box-sizing: border-box;
+  /* 6px：H1 与六点之间要能看出是两样东西。H10 比 H1 宽约 7px，
+     52 的内容区（扣掉边框和左右 4px）还剩一截，不会顶到抓手上。 */
+  gap: 6px;
+  width: var(--notes-pill-width, 52px);
   height: 26px;
+  padding: 0 4px;
   border: 1px solid var(--border2);
   border-radius: 6px;
   background: var(--surface3);
@@ -1949,7 +2055,8 @@ body.notes-pin-dragging {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
+  /* 不锁 18px：H1 大约 13px，H10 大约 20px，锁死会把 H10 的字挤进抓手。 */
+  width: auto;
   height: 18px;
   color: var(--accent2);
   font-size: 10px;
@@ -2045,6 +2152,8 @@ body.notes-pin-dragging {
   z-index: 8;
   display: flex;
   align-items: center;
+  /* 和源码档一样：胶囊和折叠三角之间留 4px，不再叠在一起。 */
+  gap: 4px;
   pointer-events: auto;
   transition: transform 200ms cubic-bezier(0.2, 0.7, 0.3, 1), opacity 120ms ease;
   will-change: transform;
@@ -2059,9 +2168,11 @@ body.notes-pin-dragging {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  width: 42px;
+  box-sizing: border-box;
+  gap: 6px;
+  width: var(--notes-pill-width, 52px);
   height: 26px;
+  padding: 0 4px;
   border: 1px solid var(--border2);
   border-radius: 6px;
   background: var(--surface3);
@@ -2082,7 +2193,7 @@ body.notes-pin-dragging {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
+  width: auto;
   height: 18px;
   color: var(--accent2);
   font-size: 10px;
@@ -2125,9 +2236,9 @@ body.notes-pin-dragging {
   background: var(--hover);
   color: var(--accent2);
 }
-/* 实时档的胶囊 / 折叠槽直接用上面 `.notes-preview` 那一套尺寸（42×26 + 16）：
-   预览的左内边距是 60px，正好是这两块加起来的宽度，手柄整个待在留白里。
-   两档看起来是同一个手柄，不再为了挤进 40px 而收窄。 */
+/* 折叠三角不再往胶囊里收。以前 -4px 是为了塞进 60px 的槽，
+   结果六点抓手和箭头贴在一起。现在三角停在胶囊右边 4px（见上面的 gap），
+   右缘仍在正文左边约 6px，悬停底（再往左 4px）盖不到它。 */
 /* ── 选中文字浮条 ──
    实时档复用同一套浮条，绝对定位挂在预览上、位置写成 transform、隐藏用透明度
    （保留布局，第一次显示之前才量得到宽度来夹边界）。
@@ -2216,7 +2327,10 @@ body.notes-pin-dragging {
   color: var(--accent2);
 }
 /* 几何就是原生缩放框：2px 描边、offset 3。直接铺在 frameElement 的 rect 上，
-   两层描边像素级重合，不再出现「里面一圈虚的、外面一圈实的」。 */
+   两层描边像素级重合，不再出现「里面一圈虚的、外面一圈实的」。
+   换一块时矩形从旧位置滑到新位置，缓动和块手柄一样。上下、左右、缩进内层、涨回外层
+   都是同一段。外框已经收起也一样：先在上一块现在的位置瞬间显出来，再滑向这一块。
+   第一次出现、同一块被拉高、收起时加 .is-instant，不滑。 */
 .live-module-ring {
   position: absolute;
   box-sizing: border-box;
@@ -2224,6 +2338,15 @@ body.notes-pin-dragging {
   outline: 2px solid var(--accent2);
   outline-offset: 3px;
   pointer-events: none;
+  transition:
+    left 200ms cubic-bezier(0.2, 0.7, 0.3, 1),
+    top 200ms cubic-bezier(0.2, 0.7, 0.3, 1),
+    width 200ms cubic-bezier(0.2, 0.7, 0.3, 1),
+    height 200ms cubic-bezier(0.2, 0.7, 0.3, 1),
+    border-radius 200ms cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+.live-module-ring.is-instant {
+  transition: none;
 }
 .live-module-ring[data-kind='diagram'],
 .live-module-ring[data-kind='embed'] {
@@ -2251,7 +2374,25 @@ body.notes-pin-dragging {
   pointer-events: auto;
   cursor: pointer;
   user-select: none;
+  /* left / top 跟着外框滑。transform 仍是居中，不拿来做位移。 */
+  transition:
+    left 200ms cubic-bezier(0.2, 0.7, 0.3, 1),
+    top 200ms cubic-bezier(0.2, 0.7, 0.3, 1),
+    background 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+.live-module-delete.is-instant {
   transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-module-ring {
+    transition: none;
+  }
+  .live-module-delete,
+  .live-module-delete.is-instant {
+    transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+  }
 }
 .live-module-delete:hover {
   border-color: var(--red);
@@ -2346,12 +2487,14 @@ body.notes-pin-dragging {
   display: none;
 }
 
-/* 块手柄指着的那一块铺一层极淡底色，和源码档的 `.cm-line.cm-block-hovered` 同一观感：
-   一整片、铺满这一块的范围、不带圆角。画在浮层里，不碰 ProseMirror 的节点 ——
-   给正文节点加 class 会被它当成文档改动。 */
+/* 块手柄指着的那一块铺一层极淡底色。一整片、盖住这一块的范围，圆角和块手柄
+   胶囊一样（6px），字和底边之间留一点空隙靠画的时候外扩，不靠这里加 padding。
+   画在浮层里，不碰 ProseMirror 的节点 —— 给正文节点加 class 会被它当成文档改动。
+   源码档仍是逐行铺色：那边加圆角会变成一叠胶囊，所以不跟着改。 */
 .notes-live-chrome .md-block-wash {
   position: absolute;
   z-index: 0;
+  border-radius: 6px;
   background: var(--hover);
   pointer-events: none;
 }
@@ -3072,11 +3215,16 @@ body.cm-block-dragging {
    * 用户拖到 473 却只能看到 353,右边那截凭空消失。
    */
   overflow-x: auto;
-  /* 左侧 60px 留给浮动控件:实时档的块手柄是「胶囊 42 + 折叠槽 16」,与源码档
-     同一个尺寸;预览档标题前方那个大号斜体 H(右缘在标题外 4px,本身约 30px)
-     也落在这一段里。两档用同一条内边距,正文才能逐像素对齐;再窄手柄就会压到字上,
+  /* 左侧 = 手柄左缘 + 手柄槽（14 + 78 = 92）。和原来的 32 + 60 同一条线，
+     字不右移；多出来的是胶囊内部和折叠三角的空隙。预览档标题前的斜体 H
+     也落在这一段里。右侧仍是 26 + side-inset。
+     两档用同一条内边距,正文才能逐像素对齐;再窄手柄就会压到字上,
      而这里 overflow-x 是 auto,探出去还会凭空多出一条水平滚动条。 */
-  padding: 20px 26px 56px 60px;
+  padding:
+    20px
+    calc(26px + var(--notes-side-inset, 32px))
+    56px
+    calc(var(--notes-handle-left, 14px) + var(--notes-handle-gutter, 78px));
   background: var(--surface);
 }
 
@@ -4294,6 +4442,145 @@ body.light-theme .notes-milk .ProseMirror .md-task-box.is-checked {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ── 预览文末 · 局部关系图 ──
+   1 跳 / 2 跳切换 + 环布局 SVG。图只是导航:节点可点、可 Tab 到、可用 Enter / 空格打开。
+   颜色全部走主题令牌;外环节点更淡,读的时候先看到直接关系。 */
+.note-graph {
+  margin-top: 26px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.note-graph-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--dim);
+}
+.note-graph-title {
+  flex: none;
+}
+.note-graph-count {
+  color: var(--accent2);
+  font-size: 11px;
+  font-weight: 600;
+}
+.note-graph-hops {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  margin-left: auto;
+  padding: 1px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+.note-graph-hops button {
+  height: 20px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 10px;
+  letter-spacing: 0;
+  cursor: pointer;
+}
+.note-graph-hops button:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+.note-graph-hops button[aria-pressed='true'] {
+  color: var(--accent2);
+  background: var(--wash-accent);
+}
+.note-graph-canvas {
+  margin-top: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background:
+    radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 68%),
+    var(--surface-2);
+}
+.note-graph-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 340px;
+  font-family: var(--font-body, inherit);
+}
+.note-graph-edge {
+  stroke: var(--border2);
+  stroke-width: 1;
+}
+.note-graph-edge.far {
+  stroke-dasharray: 3 4;
+  opacity: 0.65;
+}
+.note-graph-center circle {
+  fill: var(--accent);
+  stroke: var(--accent2);
+  stroke-width: 1.5;
+}
+.note-graph-center text {
+  fill: #fff;
+  font-size: 9.5px;
+  font-weight: 700;
+}
+.note-graph-node {
+  cursor: pointer;
+  outline: none;
+}
+.note-graph-node circle {
+  fill: var(--surface);
+  stroke: var(--border2);
+  stroke-width: 1;
+  transition:
+    fill 120ms ease,
+    stroke 120ms ease;
+}
+.note-graph-node.depth-2 circle {
+  fill: var(--surface);
+  opacity: 0.82;
+}
+.note-graph-node text {
+  fill: var(--text);
+  font-size: 9.5px;
+}
+.note-graph-node.depth-2 text {
+  fill: var(--muted);
+}
+.note-graph-node:hover circle,
+.note-graph-node:focus-visible circle {
+  fill: var(--wash-accent);
+  stroke: var(--accent2);
+}
+.note-graph-node:hover text,
+.note-graph-node:focus-visible text {
+  fill: var(--accent2);
+}
+.note-graph-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 6px;
+  color: var(--dim);
+  font-size: 10px;
+}
+.note-graph-more {
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .note-graph-node circle {
+    transition: none;
+  }
 }
 
 /* 预览里的代码块:全局 .md-code 是给 AI 消息那种窄栏用的(10.5px / break-all / 220px 上限),
@@ -8973,7 +9260,7 @@ button.file-pdf-outline-item:hover {
   line-height: 1.45;
   color: var(--muted);
 }
-.notes-rail-calendar[data-active='true'] {
+.notes-rail-capture[data-active='true'] {
   background: var(--wash-accent);
   color: var(--accent2);
 }
@@ -9157,4 +9444,297 @@ button.file-pdf-outline-item:hover {
 .notes-daily-create:disabled {
   opacity: 0.6;
   cursor: default;
+}
+
+/* ── 预览里的实时服务卡片(`​```service` 围栏) ──
+   与正文同宽的一张只读卡:状态点 + 状态词 + 名称 + 类型。动作按钮只做导航 / 打开 URL。
+   卡片自身不加阴影,避免在长文里跳出来像浮层;悬停只提亮描边。 */
+.note-svc-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  transition: border-color 120ms ease;
+}
+.note-svc-card:hover {
+  border-color: var(--border2);
+}
+.note-svc-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.note-svc-dot,
+.notes-service-picker-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dim);
+}
+.note-svc-dot[data-status='running'],
+.note-svc-dot[data-status='loaded'],
+.note-svc-dot[data-status='enabled'],
+.notes-service-picker-dot[data-status='running'],
+.notes-service-picker-dot[data-status='loaded'],
+.notes-service-picker-dot[data-status='enabled'] {
+  background: var(--green);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 18%, transparent);
+}
+.note-svc-dot[data-status='exited'],
+.note-svc-dot[data-status='missing'],
+.note-svc-dot[data-status='ambiguous'],
+.notes-service-picker-dot[data-status='exited'] {
+  background: var(--red);
+}
+.note-svc-dot[data-status='ambiguous'],
+.notes-service-picker-dot[data-status='ambiguous'] {
+  background: var(--yellow);
+}
+.note-svc-status {
+  flex: none;
+  color: var(--muted);
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+.note-svc-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.note-svc-kind {
+  flex: none;
+  margin-left: auto;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: var(--dim);
+  font-size: 9.5px;
+  white-space: nowrap;
+}
+.note-svc-cmd {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.note-svc-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--dim);
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 10.5px;
+}
+.note-svc-hint {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--wash-yellow);
+  color: var(--muted);
+  font-size: 11px;
+}
+.note-svc-hint[data-svc-hint='missing'] {
+  background: color-mix(in srgb, var(--red) 10%, transparent);
+}
+.note-svc-candidates {
+  color: var(--dim);
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 10px;
+}
+.note-svc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 1px;
+}
+.note-svc-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.note-svc-act:hover {
+  border-color: var(--border2);
+  background: var(--hover);
+  color: var(--text);
+}
+.note-svc-act.accent {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  color: var(--accent2);
+}
+.note-svc-act i {
+  font-size: 10px;
+}
+
+/* ── 「插入 → 服务卡片」选择器 ── */
+.notes-service-picker {
+  position: fixed;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border2);
+  border-radius: 9px;
+  background: var(--menu-bg);
+  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.32);
+  color: var(--text);
+  font-size: 12px;
+  overflow: hidden;
+}
+.notes-service-picker-hd {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.notes-service-picker-hd > i {
+  color: var(--accent2);
+  font-size: 11px;
+}
+.notes-service-picker-close {
+  margin-left: auto;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dim);
+  cursor: pointer;
+}
+.notes-service-picker-close:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.notes-service-picker-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  margin: 7px 8px 4px;
+  padding: 0 8px;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--dim);
+}
+.notes-service-picker-search:focus-within {
+  border-color: var(--accent);
+}
+.notes-service-picker-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 11.5px;
+}
+.notes-service-picker-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 6px 6px;
+}
+.notes-service-picker-group-title {
+  padding: 6px 4px 3px;
+  color: var(--dim);
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+}
+.notes-service-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.notes-service-picker-row:hover,
+.notes-service-picker-row:focus-visible {
+  outline: none;
+  background: var(--hover);
+}
+.notes-service-picker-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.notes-service-picker-title {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notes-service-picker-sub {
+  overflow: hidden;
+  color: var(--dim);
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 9.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notes-service-picker-state {
+  flex: none;
+  margin-left: auto;
+  color: var(--dim);
+  font-size: 10px;
+}
+.notes-service-picker-empty {
+  padding: 18px 10px;
+  color: var(--dim);
+  font-size: 11px;
+  text-align: center;
+}
+.notes-service-picker-ft {
+  flex: none;
+  padding: 6px 10px;
+  border-top: 1px solid var(--border);
+  color: var(--dim);
+  font-size: 9.5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .note-svc-card {
+    transition: none;
+  }
 }

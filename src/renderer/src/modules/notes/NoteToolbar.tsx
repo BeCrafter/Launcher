@@ -43,7 +43,7 @@ const FORMATS: FormatAction[] = [
   { id: 'italic', icon: 'italic', labelKey: 'notes.fmt.italic', shortcut: '⌘I', run: (h) => h.wrapSelection('*'), live: { kind: 'mark', name: 'italic' } },
   { id: 'code', icon: 'code', labelKey: 'notes.fmt.code', run: (h) => h.wrapSelection('`'), live: { kind: 'mark', name: 'code' } },
   { id: 'highlight', icon: 'highlighter', labelKey: 'notes.fmt.highlight', run: (h) => h.wrapSelection('=='), live: { kind: 'wrap', before: '==' } },
-  { id: 'link', icon: 'link', labelKey: 'notes.fmt.link', shortcut: '⌘K', run: (h) => h.wrapSelection('[', '](https://)'), live: { kind: 'link' } },
+  { id: 'link', icon: 'link', labelKey: 'notes.fmt.link', run: (h) => h.wrapSelection('[', '](https://)'), live: { kind: 'link' } },
   { id: 'heading', icon: 'heading', labelKey: 'notes.fmt.heading', groupStart: true, run: (h) => h.prefixLines('## ') },
   { id: 'list', icon: 'list', labelKey: 'notes.fmt.list', run: (h) => h.setListStyle('- ') },
   { id: 'indent', icon: 'indent-increase', labelKey: 'notes.fmt.indent', run: (h) => h.indentBlock('in'), live: { kind: 'indent', dir: 'in' } },

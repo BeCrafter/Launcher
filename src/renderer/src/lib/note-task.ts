@@ -4,9 +4,12 @@
 // 只靠**行号**关联,而用户可能刚改过那一行 —— 所以这里先校验该行仍是任务项,不是就返回 null
 // 让调用方放弃(而不是把别的内容改坏)。
 //
-// 识别口径统一在 `md-list-syntax.ts`:引用前缀、缩进、无序/有序标记、宽松的 `[]` 都在那一处,
-// 这里只负责把 `[ ]` / `[x]` 那一段原地换掉,其余字节逐字不动。
+// 识别口径统一在 `md-list-syntax.ts`:引用前缀、缩进、无序/有序标记、宽松的 `[]` 都在那一处。
+// 已经是标准写法的行,只把 `[ ]` / `[x]` 那一段换掉,其余字节不动。
+// 宽松写法在勾选时一起收成标准前缀,避免源码里留下 `-[]`。
 
+import { fenceStep } from './list-markers'
+import { canonicalTaskPrefix, taskLineNormalize } from './md-list-continuation'
 import { parseListLine } from './md-list-syntax'
 
 /**
@@ -24,6 +27,33 @@ export function toggleTaskLine(body: string, line: number, next: boolean): strin
 
   if (syntax.checked === next) return null // 已经是目标状态:不改,省掉一次无意义的写盘与 updated 前移
 
-  lines[line] = `${text.slice(0, syntax.taskFrom)}${next ? '[x]' : '[ ]'}${text.slice(syntax.taskTo)}`
+  // 标准行只翻括号。宽松行顺手收成 `标记 [ ] ` / `标记 [x] `,正文、缩进、引用前缀留着。
+  const flipped = syntax.canonical
+    ? `${text.slice(0, syntax.taskFrom)}${next ? '[x]' : '[ ]'}${text.slice(syntax.taskTo)}`
+    : `${canonicalTaskPrefix({ ...syntax, checked: next })}${text.slice(syntax.contentStart)}`
+  if (flipped === text) return null
+  lines[line] = flipped
   return lines.join('\n')
 }
+
+/**
+ * 把围栏以外的宽松任务行收成标准前缀。
+ * 已经标准的行、链接、普通文字、围栏里的字面量都逐字节不动。
+ * 列表标记（`-` / `*` / `+` / `1.`）保留,不整篇重排。
+ */
+export function canonicalizeLooseTasks(text: string): string {
+  const lines = text.split('\n')
+  let fence: Parameters<typeof fenceStep>[1] = null
+  let changed = false
+  for (let index = 0; index < lines.length; index += 1) {
+    const step = fenceStep(lines[index], fence)
+    fence = step.fence
+    if (step.inside) continue
+    const norm = taskLineNormalize(lines[index])
+    if (norm === null) continue
+    lines[index] = norm.insert + lines[index].slice(norm.to)
+    changed = true
+  }
+  return changed ? lines.join('\n') : text
+}
+

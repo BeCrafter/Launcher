@@ -1,0 +1,1509 @@
+<title>便签图钉样式</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+
+<style>
+  :root {
+    --bg: #f2efe7;
+    --bg-2: #e9e4d8;
+    --panel: #fbf9f3;
+    --panel-2: #f6f2e8;
+    --ink: #24212c;
+    --ink-2: #3a3647;
+    --muted: #6f6979;
+    --faint: #a49dac;
+    --line: #ddd6c8;
+    --line-strong: #cdc5b5;
+    --accent: #6a58e0;
+    --accent-2: #7c6af4;
+    --accent-soft: rgba(106, 88, 224, 0.1);
+    --gold: #9a6b12;
+    --red: #c6544c;
+    --green: #2f7d5b;
+    --stage: #ebe6da;
+    --stage-line: rgba(60, 52, 40, 0.06);
+    --code-bg: #26232f;
+    --code-ink: #ece9f4;
+    --paper-a: #f4e4a1;
+    --paper-b: #f1d3c3;
+    --paper-c: #dce8c8;
+    --paper-d: #d8e2f0;
+    --paper-ink: #2c2722;
+    --shadow-note: 0 10px 24px -12px rgba(46, 39, 28, 0.35), 0 2px 4px rgba(46, 39, 28, 0.08);
+    --shadow-note-pinned: 0 3px 8px -4px rgba(46, 39, 28, 0.3);
+    --radius: 14px;
+    --radius-sm: 9px;
+    --pin-tilt: 12deg;
+    color-scheme: light;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #111016;
+      --bg-2: #17151e;
+      --panel: #1a1821;
+      --panel-2: #201d29;
+      --ink: #ece9f4;
+      --ink-2: #d4d0df;
+      --muted: #9d97ab;
+      --faint: #6f6980;
+      --line: #2c2838;
+      --line-strong: #3a3548;
+      --accent: #a78bfa;
+      --accent-2: #c4b5fd;
+      --accent-soft: rgba(167, 139, 250, 0.14);
+      --gold: #eec04d;
+      --red: #ef8080;
+      --green: #5ecf9e;
+      --stage: #1d1a25;
+      --stage-line: rgba(255, 255, 255, 0.045);
+      --code-bg: #0c0b10;
+      --code-ink: #e7e3f1;
+      --paper-a: #e7d68f;
+      --paper-b: #e6c4b1;
+      --paper-c: #cddab4;
+      --paper-d: #c9d5e4;
+      --paper-ink: #2a251f;
+      --shadow-note: 0 14px 30px -14px rgba(0, 0, 0, 0.75), 0 2px 6px rgba(0, 0, 0, 0.3);
+      --shadow-note-pinned: 0 4px 10px -4px rgba(0, 0, 0, 0.6);
+      color-scheme: dark;
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --bg: #111016;
+    --bg-2: #17151e;
+    --panel: #1a1821;
+    --panel-2: #201d29;
+    --ink: #ece9f4;
+    --ink-2: #d4d0df;
+    --muted: #9d97ab;
+    --faint: #6f6980;
+    --line: #2c2838;
+    --line-strong: #3a3548;
+    --accent: #a78bfa;
+    --accent-2: #c4b5fd;
+    --accent-soft: rgba(167, 139, 250, 0.14);
+    --gold: #eec04d;
+    --red: #ef8080;
+    --green: #5ecf9e;
+    --stage: #1d1a25;
+    --stage-line: rgba(255, 255, 255, 0.045);
+    --code-bg: #0c0b10;
+    --code-ink: #e7e3f1;
+    --paper-a: #e7d68f;
+    --paper-b: #e6c4b1;
+    --paper-c: #cddab4;
+    --paper-d: #c9d5e4;
+    --paper-ink: #2a251f;
+    --shadow-note: 0 14px 30px -14px rgba(0, 0, 0, 0.75), 0 2px 6px rgba(0, 0, 0, 0.3);
+    --shadow-note-pinned: 0 4px 10px -4px rgba(0, 0, 0, 0.6);
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background:
+      radial-gradient(1200px 600px at 78% -8%, var(--accent-soft), transparent 60%),
+      linear-gradient(180deg, var(--bg), var(--bg-2));
+    color: var(--ink);
+    font-family: "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 15px;
+    line-height: 1.7;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .page {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: clamp(36px, 6vw, 84px) 72px;
+  }
+
+  .eyebrow {
+    margin: 0 0 14px;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 11px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(260px, 0.75fr);
+    gap: clamp(28px, 5vw, 72px);
+    align-items: center;
+    padding-bottom: clamp(36px, 6vw, 72px);
+    border-bottom: 1px solid var(--line);
+  }
+
+  h1 {
+    margin: 0;
+    max-width: 13ch;
+    font-family: "Noto Serif SC", "Songti SC", serif;
+    font-size: clamp(36px, 5.4vw, 66px);
+    line-height: 1.08;
+    letter-spacing: -0.03em;
+    font-weight: 700;
+    text-wrap: balance;
+  }
+
+  .lede {
+    max-width: 62ch;
+    margin: 22px 0 0;
+    color: var(--ink-2);
+    font-size: clamp(15px, 1.5vw, 17px);
+  }
+
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 24px;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--panel);
+    color: var(--muted);
+    font-size: 11.5px;
+    line-height: 1.4;
+  }
+
+  .chip strong { color: var(--ink); font-weight: 600; }
+
+  .hero-art {
+    position: relative;
+    min-height: 300px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+    isolation: isolate;
+  }
+
+  .hero-visual {
+    position: relative;
+    width: min(100%, 310px);
+  }
+
+  .hero-note {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 4 / 3.2;
+    padding: 24px 22px;
+    border-radius: 4px;
+    background:
+      linear-gradient(155deg, rgba(255, 255, 255, 0.4), transparent 45%),
+      var(--paper-a);
+    color: var(--paper-ink);
+    box-shadow: var(--shadow-note);
+    transform: rotate(-2.4deg);
+  }
+
+  .hero-note::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 -22px 30px -30px rgba(60, 44, 20, 0.45);
+    pointer-events: none;
+  }
+
+  .hero-note .note-kicker {
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    opacity: 0.58;
+  }
+
+  .hero-note .note-title {
+    margin: 8px 0 14px;
+    font-family: "Noto Serif SC", serif;
+    font-size: 24px;
+    line-height: 1.25;
+    font-weight: 700;
+  }
+
+  .hero-note .note-rule {
+    height: 1px;
+    margin: 12px 0;
+    background: rgba(44, 39, 34, 0.18);
+  }
+
+  .hero-note .note-line {
+    height: 7px;
+    margin: 8px 0;
+    border-radius: 99px;
+    background: rgba(44, 39, 34, 0.14);
+  }
+
+  .hero-note .note-line.short { width: 62%; }
+
+  .hero-pin {
+    position: absolute;
+    top: -8px;
+    right: 18px;
+    width: 172px;
+    height: 172px;
+    color: var(--accent-2);
+    transform: rotate(14deg);
+    transform-origin: 62% 80%;
+    filter: drop-shadow(0 8px 10px rgba(20, 12, 40, 0.28));
+    z-index: 2;
+    pointer-events: none;
+    overflow: visible;
+  }
+
+  .hero-pin .hp-neck { stroke: var(--accent-2); }
+  .hero-pin .hp-needle { stroke: var(--muted); }
+  .hero-pin .hp-shine { fill: rgba(255, 255, 255, 0.38); }
+
+  .hero-caption {
+    max-width: 280px;
+    margin: 0;
+    color: var(--muted);
+    font-size: 11.5px;
+    line-height: 1.6;
+    text-align: center;
+  }
+
+  .hero-caption strong { color: var(--ink); font-weight: 600; }
+
+  section { padding-top: clamp(40px, 6vw, 76px); }
+
+  .section-head {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    margin-bottom: 8px;
+  }
+
+  .section-num {
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 11px;
+    color: var(--accent);
+    letter-spacing: 0.08em;
+  }
+
+  h2 {
+    margin: 0;
+    font-family: "Noto Serif SC", serif;
+    font-size: clamp(24px, 3vw, 34px);
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    font-weight: 700;
+    text-wrap: balance;
+  }
+
+  .section-sub {
+    max-width: 68ch;
+    margin: 10px 0 0;
+    color: var(--muted);
+    font-size: 14px;
+  }
+
+  .inventory {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    margin-top: 26px;
+  }
+
+  .inv {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--panel);
+  }
+
+  .inv-stage {
+    display: grid;
+    place-items: center;
+    min-height: 92px;
+    border-radius: var(--radius-sm);
+    background:
+      linear-gradient(var(--stage-line) 1px, transparent 1px) 0 0 / 100% 16px,
+      var(--stage);
+  }
+
+  .inv-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+
+  .inv-title span:last-child {
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 10.5px;
+    font-weight: 400;
+    color: var(--faint);
+  }
+
+  .inv p { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.6; }
+
+  .demo-tack {
+    display: inline-grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    color: var(--accent-2);
+  }
+
+  .demo-tack svg { width: 22px; height: 22px; }
+
+  .demo-noteicon {
+    display: inline-grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    color: var(--muted);
+  }
+
+  .demo-noteicon svg { width: 24px; height: 24px; }
+
+  .demo-mini-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 9px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--panel-2);
+    color: var(--muted);
+    font-size: 11px;
+  }
+
+  .demo-mini-btn svg { width: 12px; height: 12px; color: var(--accent-2); }
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px 22px;
+    margin: 24px 0 18px;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--panel);
+  }
+
+  .control {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .control output {
+    min-width: 38px;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 12px;
+    color: var(--ink);
+  }
+
+  input[type="range"] {
+    width: 150px;
+    accent-color: var(--accent);
+  }
+
+  .control-note { margin-left: auto; color: var(--faint); font-size: 11.5px; }
+
+  .options {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .opt {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--panel);
+    transition: border-color 160ms ease, background 160ms ease;
+  }
+
+  .opt[data-pinned="true"] { border-color: color-mix(in srgb, var(--accent) 42%, var(--line)); }
+
+  .opt-hd {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .opt-name { font-size: 13.5px; font-weight: 600; }
+
+  .opt-idx {
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 10.5px;
+    color: var(--faint);
+  }
+
+  .opt-stage {
+    display: grid;
+    place-items: center;
+    min-height: 190px;
+    padding: 20px 16px;
+    border-radius: var(--radius-sm);
+    background:
+      radial-gradient(circle at 50% 0%, var(--accent-soft), transparent 70%),
+      linear-gradient(var(--stage-line) 1px, transparent 1px) 0 0 / 100% 18px,
+      var(--stage);
+    overflow: hidden;
+  }
+
+  .note {
+    position: relative;
+    width: min(100%, 210px);
+    aspect-ratio: 4 / 3.15;
+    padding: 14px 13px;
+    border-radius: 3px;
+    background:
+      linear-gradient(150deg, rgba(255, 255, 255, 0.35), transparent 42%),
+      var(--paper);
+    color: var(--paper-ink);
+    box-shadow: var(--shadow-note);
+    transform: rotate(var(--note-tilt, 0deg));
+    transition: transform 360ms cubic-bezier(.2, .8, .25, 1), box-shadow 360ms ease;
+  }
+
+  .opt[data-pinned="true"] .note {
+    box-shadow: var(--shadow-note-pinned);
+    transform: rotate(calc(var(--note-tilt, 0deg) * 0.25));
+  }
+
+  .note-hd {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+
+  .note-kicker {
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 8px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    opacity: 0.55;
+  }
+
+  .note-title {
+    margin: 2px 0 0;
+    font-family: "Noto Serif SC", serif;
+    font-size: 15px;
+    line-height: 1.3;
+    font-weight: 700;
+  }
+
+  .note-line {
+    height: 5px;
+    margin: 7px 0;
+    border-radius: 99px;
+    background: rgba(44, 39, 34, 0.13);
+  }
+
+  .note-line.short { width: 64%; }
+
+  .note-foot {
+    position: absolute;
+    left: 13px;
+    bottom: 10px;
+    font-size: 8.5px;
+    letter-spacing: 0.04em;
+    opacity: 0.5;
+  }
+
+  .pin-btn {
+    --pin-tilt-local: var(--pin-tilt);
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color 140ms ease, color 140ms ease;
+  }
+
+  .pin-btn:hover { background: rgba(44, 39, 34, 0.08); color: var(--paper-ink); }
+  .pin-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .pin-svg {
+    display: block;
+    width: 20px;
+    height: 20px;
+    overflow: visible;
+    transform: rotate(var(--rotate, 0deg));
+    transition: transform 180ms cubic-bezier(.2, .8, .25, 1.12), filter 180ms ease;
+  }
+
+  .pin-btn[data-variant="note"] .pin-svg { transform: none; }
+  .pin-btn[data-variant="upright"] .pin-svg { transform: rotate(0deg); }
+  .pin-btn[data-variant="pre"] .pin-svg {
+    transform: rotate(40deg);
+    filter: drop-shadow(0 1px 1px rgba(30, 20, 10, 0.35));
+  }
+  .pin-btn[data-variant="custom"] .pin-svg {
+    transform: rotate(var(--pin-tilt-local));
+    filter: drop-shadow(0 1px 1px rgba(30, 20, 10, 0.35));
+  }
+  .pin-btn[data-variant="combined"] .pin-svg { transform: rotate(4deg); }
+
+  .pin-btn:hover .pin-svg { transform: rotate(0deg) translateY(-1px); }
+  .pin-btn[data-variant="upright"]:hover .pin-svg { transform: rotate(0deg) translateY(-1px); }
+  .pin-btn[data-variant="pre"]:hover .pin-svg { transform: rotate(35deg) translateY(-1px); }
+  .pin-btn[data-variant="custom"]:hover .pin-svg {
+    transform: rotate(calc(var(--pin-tilt-local) * 1.35)) translateY(-1px);
+  }
+  .pin-btn[data-variant="combined"]:hover .pin-svg { transform: rotate(0deg) translateY(-1px); }
+
+  .pin-btn[aria-pressed="true"] { color: var(--accent-2); }
+  .pin-btn[data-variant="custom"][aria-pressed="true"] .pin-svg {
+    transform: rotate(calc(var(--pin-tilt-local) * 0.4));
+  }
+  .pin-btn[data-variant="pre"][aria-pressed="true"] .pin-svg {
+    transform: rotate(36deg) scale(0.96);
+  }
+  .pin-btn[data-variant="note"][aria-pressed="true"] .pin-svg,
+  .pin-btn[data-variant="upright"][aria-pressed="true"] .pin-svg,
+  .pin-btn[data-variant="combined"][aria-pressed="true"] .pin-svg {
+    transform: scale(0.94);
+  }
+
+  .pin-btn:active .pin-svg { transform: rotate(calc(var(--pin-tilt-local) * 0.6)) translateY(1px) scale(0.94); }
+
+  /* 双色钉的颜色通过自定义属性继承进 <use> 的 shadow tree */
+  .pin-btn[data-variant="custom"] {
+    --pin-head: var(--muted);
+    --pin-neck: var(--muted);
+    --pin-needle: var(--muted);
+  }
+  .pin-btn[data-variant="custom"][aria-pressed="true"] {
+    --pin-head: var(--accent-2);
+    --pin-neck: var(--accent-2);
+    --pin-needle: var(--muted);
+  }
+  .pin-btn[data-variant="pre"] {
+    --pin-head: currentColor;
+    --pin-neck: currentColor;
+    --pin-needle: currentColor;
+  }
+  .pin-btn[data-variant="note"] .pin-svg,
+  .pin-btn[data-variant="upright"] .pin-svg,
+  .pin-btn[data-variant="pre"] .pin-svg,
+  .pin-btn[data-variant="combined"] .pin-svg { color: currentColor; }
+
+  .opt-desc { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.65; }
+
+  .opt-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: auto;
+  }
+
+  .tag {
+    padding: 3px 7px;
+    border-radius: 5px;
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 10.5px;
+    line-height: 1.4;
+  }
+
+  .tag.good { color: var(--green); border-color: color-mix(in srgb, var(--green) 32%, var(--line)); }
+  .tag.warn { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 32%, var(--line)); }
+
+  .opt-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 11px;
+    border-top: 1px solid var(--line);
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .actual {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .actual .pin-btn { width: 26px; height: 26px; border-radius: 6px; }
+  .actual .pin-svg { width: 14px; height: 14px; }
+
+  .state { display: inline-flex; align-items: center; gap: 6px; }
+  .state::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--faint);
+  }
+  .opt[data-pinned="true"] .state::before { background: var(--accent-2); }
+
+  .motion {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(240px, 0.62fr);
+    gap: clamp(20px, 4vw, 54px);
+    align-items: center;
+    margin-top: 20px;
+    padding: clamp(18px, 3vw, 30px);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--panel);
+  }
+
+  .motion-stage {
+    display: grid;
+    place-items: center;
+    min-height: 300px;
+    border-radius: var(--radius-sm);
+    background:
+      radial-gradient(circle at 50% 10%, var(--accent-soft), transparent 65%),
+      linear-gradient(var(--stage-line) 1px, transparent 1px) 0 0 / 100% 20px,
+      var(--stage);
+    overflow: hidden;
+  }
+
+  .motion-note {
+    position: relative;
+    width: min(100%, 280px);
+    aspect-ratio: 4 / 3.1;
+    padding: 20px 18px;
+    border-radius: 4px;
+    background:
+      linear-gradient(150deg, rgba(255, 255, 255, 0.38), transparent 42%),
+      var(--paper-b);
+    color: var(--paper-ink);
+    box-shadow: var(--shadow-note);
+    transform: rotate(2.4deg);
+    transition: transform 420ms cubic-bezier(.2, .82, .25, 1), box-shadow 420ms ease;
+  }
+
+  .motion-note.is-pinned {
+    transform: rotate(0.4deg);
+    box-shadow: var(--shadow-note-pinned);
+  }
+
+  .motion-note .note-title { font-size: 20px; }
+  .motion-note .note-line { height: 6px; margin: 10px 0; }
+
+  .motion-pin.pin-btn { width: 40px; height: 40px; }
+  .motion-pin .pin-svg { width: 26px; height: 26px; }
+
+  .motion-pin.is-pinning .pin-svg { animation: pin-drop 460ms cubic-bezier(.2, .8, .25, 1) both; }
+  .motion-pin.is-unpinning .pin-svg { animation: pin-pop 380ms cubic-bezier(.3, .1, .3, 1) both; }
+  .motion-note.is-swinging { animation: note-swing 620ms cubic-bezier(.25, .1, .25, 1); }
+
+  @keyframes pin-drop {
+    0% { transform: translateY(-20px) scale(1.65) rotate(-30deg); opacity: 0; }
+    28% { opacity: 1; }
+    78% { transform: translateY(1px) scale(0.96) rotate(5deg); }
+    100% { transform: rotate(calc(var(--pin-tilt-local) * 0.4)); opacity: 1; }
+  }
+
+  @keyframes pin-pop {
+    0% { transform: rotate(calc(var(--pin-tilt-local) * 0.4)); opacity: 1; }
+    100% { transform: translate(6px, -22px) rotate(40deg); opacity: 0; }
+  }
+
+  @keyframes note-swing {
+    0%, 100% { transform: rotate(2.4deg); }
+    42% { transform: rotate(-1.2deg); }
+    68% { transform: rotate(3.2deg); }
+  }
+
+  .motion-copy h3 {
+    margin: 0 0 8px;
+    font-family: "Noto Serif SC", serif;
+    font-size: 22px;
+    line-height: 1.3;
+    font-weight: 700;
+  }
+
+  .motion-copy p { margin: 0 0 16px; color: var(--muted); font-size: 13px; }
+
+  .motion-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 16px;
+    padding: 6px 10px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--panel-2);
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+
+  .motion-state::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--faint);
+  }
+
+  .motion-note.is-pinned + .motion-copy .motion-state::before { background: var(--accent-2); }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: 9px;
+    background: var(--panel-2);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .timeline {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 18px;
+    padding: 0;
+    list-style: none;
+  }
+
+  .timeline li {
+    padding: 9px 10px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--panel-2);
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.5;
+  }
+
+  .timeline b { display: block; color: var(--ink); font-size: 11.5px; font-weight: 600; }
+
+  .semantics {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 0.8fr);
+    gap: 18px;
+    margin-top: 22px;
+  }
+
+  .pair {
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--panel);
+  }
+
+  .pair-hd {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--stage);
+    border: 1px solid var(--line);
+  }
+
+  .pair-title { font-size: 12.5px; font-weight: 600; }
+
+  .pair-acts { display: flex; gap: 4px; }
+
+  .pair-acts .pin-btn { width: 28px; height: 28px; }
+  .pair-acts .pin-svg { width: 16px; height: 16px; }
+
+  .pair-legend {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 12px;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+
+  .pair-legend b { display: block; color: var(--ink); font-weight: 600; font-size: 12px; }
+
+  .callout {
+    padding: 18px;
+    border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line));
+    border-radius: var(--radius);
+    background: var(--accent-soft);
+  }
+
+  .callout h3 { margin: 0 0 8px; font-size: 14px; }
+  .callout p { margin: 0; color: var(--ink-2); font-size: 12.5px; }
+  .callout p + p { margin-top: 8px; }
+
+  .recommend {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(280px, 0.9fr);
+    gap: clamp(18px, 4vw, 44px);
+    align-items: start;
+    margin-top: 22px;
+  }
+
+  .rec-list {
+    counter-reset: rec;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .rec-list li {
+    position: relative;
+    padding: 0 0 16px 42px;
+    color: var(--ink-2);
+    font-size: 13.5px;
+  }
+
+  .rec-list li::before {
+    counter-increment: rec;
+    content: counter(rec, decimal-leading-zero);
+    position: absolute;
+    left: 0;
+    top: 1px;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 11px;
+    color: var(--accent);
+  }
+
+  .rec-list strong { color: var(--ink); }
+
+  .spec {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+
+  .table-wrap {
+    margin-top: 16px;
+    overflow-x: auto;
+  }
+
+  .table-wrap .spec { min-width: 420px; }
+
+  .recommend > *,
+  .motion > *,
+  .semantics > *,
+  .hero > * { min-width: 0; }
+
+  .spec th, .spec td {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+  }
+
+  .spec th { color: var(--muted); font-weight: 500; font-size: 11px; }
+  .spec td:first-child { color: var(--ink); font-weight: 600; white-space: nowrap; }
+
+  pre {
+    margin: 16px 0 0;
+    padding: 16px 18px;
+    overflow-x: auto;
+    border-radius: var(--radius-sm);
+    background: var(--code-bg);
+    color: var(--code-ink);
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 11.5px;
+    line-height: 1.65;
+  }
+
+  pre .c { color: #8f88a3; }
+  pre .k { color: #c4b5fd; }
+  pre .v { color: #a5d6b7; }
+  pre .n { color: #f0c674; }
+
+  .checklist {
+    display: grid;
+    gap: 8px;
+    margin: 16px 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+
+  .checklist li { display: flex; gap: 9px; }
+  .checklist li::before { content: "✓"; color: var(--green); font-weight: 700; }
+
+  .sources {
+    margin: 18px 0 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 22px;
+    font-size: 12px;
+  }
+
+  .sources li { padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .sources a { color: var(--ink-2); text-decoration: none; }
+  .sources a:hover { color: var(--accent); text-decoration: underline; }
+  .sources span { display: block; color: var(--faint); font-size: 10.5px; }
+
+  .foot {
+    margin-top: 56px;
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 10px;
+    color: var(--faint);
+    font-size: 11px;
+  }
+
+  @media (max-width: 900px) {
+    .hero { grid-template-columns: 1fr; }
+    .hero-art { min-height: 260px; }
+    .hero-visual { width: min(78%, 280px); }
+    .hero-pin { width: 140px; height: 140px; right: 12%; }
+    .inventory { grid-template-columns: 1fr; }
+    .options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .motion, .semantics, .recommend { grid-template-columns: 1fr; }
+    .sources { grid-template-columns: 1fr; }
+  }
+
+  @media (max-width: 620px) {
+    .options { grid-template-columns: 1fr; }
+    .control-note { margin-left: 0; }
+    .timeline { grid-template-columns: 1fr; }
+    .pair-legend { grid-template-columns: 1fr; }
+    .note { width: min(100%, 240px); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .note, .motion-note, .pin-svg, .opt { transition: none !important; }
+    .motion-pin.is-pinning .pin-svg,
+    .motion-pin.is-unpinning .pin-svg,
+    .motion-note.is-swinging { animation: none !important; }
+  }
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-note" viewBox="0 0 448 512">
+    <path fill="currentColor" d="M64 480c-35.3 0-64-28.7-64-64L0 96C0 60.7 28.7 32 64 32l320 0c35.3 0 64 28.7 64 64l0 213.5c0 17-6.7 33.3-18.7 45.3L322.7 461.3c-12 12-28.3 18.7-45.3 18.7L64 480zM389.5 304L296 304c-13.3 0-24 10.7-24 24l0 93.5 117.5-117.5z"/>
+  </symbol>
+  <symbol id="i-pin-upright" viewBox="0 0 384 512">
+    <path fill="currentColor" d="M32 32C32 14.3 46.3 0 64 0L320 0c17.7 0 32 14.3 32 32s-14.3 32-32 32l-29.5 0 10.3 134.1c37.1 21.2 65.8 56.4 78.2 99.7l3.8 13.4c2.8 9.7 .8 20-5.2 28.1S362 352 352 352L32 352c-10 0-19.5-4.7-25.5-12.7s-8-18.4-5.2-28.1L5 297.8c12.4-43.3 41-78.5 78.2-99.7L93.5 64 64 64C46.3 64 32 49.7 32 32zM160 400l64 0 0 112c0 17.7-14.3 32-32 32s-32-14.3-32-32l0-112z"/>
+  </symbol>
+  <symbol id="i-pin-custom" viewBox="0 0 24 24">
+    <circle cx="14.4" cy="8.1" r="4.1" fill="var(--pin-head, currentColor)"/>
+    <circle cx="13.25" cy="6.9" r="1.15" fill="#fff" opacity="0.35"/>
+    <path d="M12.1 11.3 10.1 13.3" stroke="var(--pin-neck, var(--pin-head, currentColor))" stroke-width="3.4" stroke-linecap="round" fill="none"/>
+    <path d="M10.1 13.3 6.2 20.8" stroke="var(--pin-needle, currentColor)" stroke-width="1.8" stroke-linecap="round" fill="none"/>
+  </symbol>
+  <symbol id="i-pin-combined" viewBox="0 0 24 24">
+    <g transform="rotate(-7 10 14)">
+      <rect x="3.2" y="9.4" width="11.6" height="10.6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.7"/>
+      <path d="M6 13h6M6 16h4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity="0.65"/>
+    </g>
+    <circle cx="16.7" cy="6.1" r="3.1" fill="currentColor"/>
+    <path d="M15 8.4 13.4 11.1" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/>
+    <path d="M14.2 10.4 12.3 15.7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity="0.72"/>
+  </symbol>
+</svg>
+
+<main class="page">
+  <header class="hero">
+    <div>
+      <p class="eyebrow">设计调研 · Launcher / 随心手记</p>
+      <h1>一颗图钉的<br>四种性格</h1>
+      <p class="lede">
+        便签需要「被钉住」的触感。图钉可以正立、可以预斜、可以做成双色的实物钉，
+        也可以让整张纸跟着轻轻翘起。下面是三种现有画法的盘点、六种可选方向，
+        以及一个更适合 Launcher 的折中方案。
+      </p>
+      <div class="meta">
+        <span class="chip"><strong>2026-12-08</strong></span>
+        <span class="chip">图标 · 状态 · 动效</span>
+        <span class="chip">参考 6 套图标库 + 1 个 Corkboard 交互</span>
+      </div>
+    </div>
+    <div class="hero-art" aria-hidden="true">
+      <div class="hero-visual">
+        <div class="hero-note">
+          <div class="note-kicker">Inbox / 03</div>
+          <div class="note-title">周五前<br>把图钉定下来</div>
+          <div class="note-rule"></div>
+          <div class="note-line"></div>
+          <div class="note-line"></div>
+          <div class="note-line short"></div>
+        </div>
+        <svg class="hero-pin" viewBox="0 0 24 24">
+          <defs>
+            <radialGradient id="hp-grad" cx="34%" cy="28%" r="78%">
+              <stop offset="0" stop-color="#ded4ff"/>
+              <stop offset="0.52" stop-color="#a78bfa"/>
+              <stop offset="1" stop-color="#6a58e0"/>
+            </radialGradient>
+          </defs>
+          <circle class="hp-head" cx="15" cy="7.2" r="3.2" fill="url(#hp-grad)"/>
+          <circle class="hp-shine" cx="14.1" cy="6.2" r="0.9"/>
+          <path class="hp-neck" d="M13 10 11.3 12.4" stroke-width="2.6" stroke-linecap="round" fill="none"/>
+          <circle cx="11.6" cy="11.9" r="1.3" fill="#7c6af4" opacity="0.85"/>
+          <path class="hp-needle" d="M11.3 12.4 4.6 22.6" stroke-width="1.4" stroke-linecap="round" fill="none"/>
+        </svg>
+      </div>
+      <p class="hero-caption"><strong>圆头 · 双色 · 12–15°</strong><br>钉帽用强调色，针保持中性；倾斜比 45° 更克制。</p>
+    </div>
+  </header>
+
+  <section>
+    <div class="section-head"><span class="section-num">01</span><h2>现在有三种「钉」</h2></div>
+    <p class="section-sub">
+      同一个「钉住」语义，在快速便签、卡片墙和左栏用了三种画法；卡片墙上两颗动作还并排在一起，
+      其中「钉到桌面」目前是一张便签纸，而不是钉子。
+    </p>
+    <div class="inventory">
+      <article class="inv">
+        <div class="inv-stage">
+          <span class="demo-noteicon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 3.5 20.5 9.5 16 14l1 5-4-4-6 6-1-1 6-6-4-4 5 1z"/></svg></span>
+        </div>
+        <div class="inv-title"><span>快速便签 · 头部</span><span>26 × 26</span></div>
+        <p>自绘 14px 描边钉，1.8px 线宽；hover 变亮。它实际执行的是「取消钉住 / 收起窗口」，没有倾斜。</p>
+      </article>
+      <article class="inv">
+        <div class="inv-stage">
+          <span class="demo-tack"><svg viewBox="0 0 384 512"><use href="#i-pin-upright"/></svg></span>
+          <span class="demo-noteicon" style="margin-left:14px"><svg viewBox="0 0 448 512"><use href="#i-note"/></svg></span>
+        </div>
+        <div class="inv-title"><span>便签卡片墙 · 两颗动作</span><span>22 × 22</span></div>
+        <p>左：置顶排序（实心钉）。右：钉到桌面（便签纸）。两者都只靠颜色区分状态，尺寸低于 24px 目标建议。</p>
+      </article>
+      <article class="inv">
+        <div class="inv-stage">
+          <span class="demo-mini-btn"><svg viewBox="0 0 384 512"><use href="#i-pin-upright"/></svg>已置顶</span>
+        </div>
+        <div class="inv-title"><span>左栏 · 置顶行</span><span>9px</span></div>
+        <p>9px 实心钉，accent2 常显。这个尺寸下任何倾斜都会变成噪点，保持正立是对的。</p>
+      </article>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head"><span class="section-num">02</span><h2>六种画法，放在同一张便签上</h2></div>
+    <p class="section-sub">
+      点每颗图钉切换「未钉住 / 已钉住」。03、04、06 号带倾斜；倾斜滑杆只影响圆头双色钉（04 / 06），
+      方便比较 0–24° 的观感。每张卡片底部都有 14px 实际尺寸预览。
+    </p>
+
+    <div class="controls">
+      <label class="control" for="tilt">
+        圆头钉倾斜
+        <input id="tilt" type="range" min="0" max="24" step="1" value="12">
+        <output id="tiltOut" for="tilt">12°</output>
+      </label>
+      <span class="control-note">倾斜只在图标内发生，按钮和便签纸不跟着转。</span>
+    </div>
+
+    <div class="options">
+      <article class="opt" data-pinned="false" style="--note-tilt: 0deg; --paper: var(--paper-d)">
+        <div class="opt-hd"><span class="opt-name">现状：便签纸</span><span class="opt-idx">01 / note-sticky</span></div>
+        <div class="opt-stage">
+          <div class="note">
+            <div class="note-hd">
+              <div><div class="note-kicker">Inbox / 03</div><div class="note-title">周五前定稿</div></div>
+              <button class="pin-btn" type="button" data-variant="note" data-toggle aria-pressed="false" aria-label="钉到桌面" title="钉到桌面">
+                <svg class="pin-svg" viewBox="0 0 448 512" aria-hidden="true"><use href="#i-note"/></svg>
+              </button>
+            </div>
+            <div class="note-line"></div><div class="note-line"></div><div class="note-line short"></div>
+            <div class="note-foot">当前实现</div>
+          </div>
+        </div>
+        <p class="opt-desc">语义清楚，但它和旁边的「置顶」钉子不是一套图形语言；点下去只变颜色，没有「钉住」的动作感。</p>
+        <div class="opt-tags"><span class="tag warn">不像钉子</span><span class="tag">状态只靠颜色</span></div>
+        <div class="opt-foot">
+          <span class="actual">14px 实际 <button class="pin-btn" type="button" data-variant="note" data-toggle aria-pressed="false" aria-label="钉到桌面"><svg class="pin-svg" viewBox="0 0 448 512" aria-hidden="true"><use href="#i-note"/></svg></button></span>
+          <span class="state" data-state>未钉住</span>
+        </div>
+      </article>
+
+      <article class="opt" data-pinned="false" style="--note-tilt: 0deg; --paper: var(--paper-c)">
+        <div class="opt-hd"><span class="opt-name">正立图钉</span><span class="opt-idx">02 / thumbtack</span></div>
+        <div class="opt-stage">
+          <div class="note">
+            <div class="note-hd">
+              <div><div class="note-kicker">Inbox / 03</div><div class="note-title">周五前定稿</div></div>
+              <button class="pin-btn" type="button" data-variant="upright" data-toggle aria-pressed="false" aria-label="钉到桌面" title="钉到桌面">
+                <svg class="pin-svg" viewBox="0 0 384 512" aria-hidden="true"><use href="#i-pin-upright"/></svg>
+              </button>
+            </div>
+            <div class="note-line"></div><div class="note-line"></div><div class="note-line short"></div>
+            <div class="note-foot">Material / Lucide / FA</div>
+          </div>
+        </div>
+        <p class="opt-desc">最稳、最省空间，10–14px 都清楚。它更像「工具栏动作」，和置顶钉并排时仍需要靠位置或文案区分。</p>
+        <div class="opt-tags"><span class="tag good">小尺寸清晰</span><span class="tag">物理感弱</span></div>
+        <div class="opt-foot">
+          <span class="actual">14px 实际 <button class="pin-btn" type="button" data-variant="upright" data-toggle aria-pressed="false" aria-label="钉到桌面"><svg class="pin-svg" viewBox="0 0 384 512" aria-hidden="true"><use href="#i-pin-upright"/></svg></button></span>
+          <span class="state" data-state>未钉住</span>
+        </div>
+      </article>
+
+      <article class="opt" data-pinned="false" style="--note-tilt: 0deg; --paper: var(--paper-b)">
+        <div class="opt-hd"><span class="opt-name">预倾斜 40°</span><span class="opt-idx">03 / pre-tilted</span></div>
+        <div class="opt-stage">
+          <div class="note">
+            <div class="note-hd">
+              <div><div class="note-kicker">Inbox / 03</div><div class="note-title">周五前定稿</div></div>
+              <button class="pin-btn" type="button" data-variant="pre" data-toggle aria-pressed="false" aria-label="钉到桌面" title="钉到桌面">
+                <svg class="pin-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pin-custom"/></svg>
+              </button>
+            </div>
+            <div class="note-line"></div><div class="note-line"></div><div class="note-line short"></div>
+            <div class="note-foot">参考 Phosphor / Keyline</div>
+          </div>
+        </div>
+        <p class="opt-desc">图标库常把 35–45° 直接画进字形，一眼就是「钉在表面上的实物」。方向性很强；在 14px 的线性按钮组里，它比 12° 的圆头钉更「歪」，也更容易和旁边的图标打架。</p>
+        <div class="opt-tags"><span class="tag good">实物感强</span><span class="tag warn">方向性过强</span></div>
+        <div class="opt-foot">
+          <span class="actual">14px 实际 <button class="pin-btn" type="button" data-variant="pre" data-toggle aria-pressed="false" aria-label="钉到桌面"><svg class="pin-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pin-custom"/></svg></button></span>
+          <span class="state" data-state>未钉住</span>
+        </div>
+      </article>
+
+      <article class="opt" data-pinned="false" style="--note-tilt: 1.2deg; --paper: var(--paper-a)">
+        <div class="opt-hd"><span class="opt-name">圆头双色斜钉</span><span class="opt-idx">04 / custom · 推荐</span></div>
+        <div class="opt-stage">
+          <div class="note">
+            <div class="note-hd">
+              <div><div class="note-kicker">Inbox / 03</div><div class="note-title">周五前定稿</div></div>
+              <button class="pin-btn" type="button" data-variant="custom" data-toggle aria-pressed="false" aria-label="钉到桌面" title="钉到桌面">
+                <svg class="pin-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pin-custom"/></svg>
+              </button>
+            </div>
+            <div class="note-line"></div><div class="note-line"></div><div class="note-line short"></div>
+            <div class="note-foot">12–15° · two-tone</div>
+          </div>
+        </div>
+        <p class="opt-desc">圆钉帽 + 短颈 + 细针，12–15° 是「手放上去」而不是「图标歪了」。钉帽可用 accent 表达状态，针保持中性，和现有 14px 线性图标最容易融合。</p>
+        <div class="opt-tags"><span class="tag good">推荐</span><span class="tag good">可双色表达状态</span><span class="tag">需自绘 SVG</span></div>
+        <div class="opt-foot">
+          <span class="actual">14px 实际 <button class="pin-btn" type="button" data-variant="custom" data-toggle aria-pressed="false" aria-label="钉到桌面"><svg class="pin-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pin-custom"/></svg></button></span>
+          <span class="state" data-state>未钉住</span>
+        </div>
+      </article>
+
+      <article class="opt" data-pinned="false" style="--note-tilt: 0deg; --paper: var(--paper-c)">
+        <div class="opt-hd"><span class="opt-name">便签 + 图钉</span><span class="opt-idx">05 / combined</span></div>
+        <div class="opt-stage">
+          <div class="note">
+            <div class="note-hd">
+              <div><div class="note-kicker">Inbox / 03</div><div class="note-title">周五前定稿</div></div>
+              <button class="pin-btn" type="button" data-variant="combined" data-toggle aria-pressed="false" aria-label="钉到桌面" title="钉到桌面">
+                <svg class="pin-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pin-combined"/></svg>
+              </button>
+            </div>
+            <div class="note-line"></div><div class="note-line"></div><div class="note-line short"></div>
+            <div class="note-foot">20–24px 更合适</div>
+          </div>
+        </div>
+        <p class="opt-desc">「一张被钉住的便签」语义最完整，不需要文字解释。14px 时纸和钉会糊在一起，更适合空态、卡片角标或拖拽预览。</p>
+        <div class="opt-tags"><span class="tag good">语义完整</span><span class="tag warn">14px 太挤</span></div>
+        <div class="opt-foot">
+          <span class="actual">14px 实际 <button class="pin-btn" type="button" data-variant="combined" data-toggle aria-pressed="false" aria-label="钉到桌面"><svg class="pin-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pin-combined"/></svg></button></span>
+          <span class="state" data-state>未钉住</span>
+        </div>
+      </article>
+
+      <article class="opt" data-pinned="false" style="--note-tilt: -1deg; --paper: var(--paper-d)">
+        <div class="opt-hd"><span class="opt-name">整张纸的倾斜</span><span class="opt-idx">06 / note tilt</span></div>
+        <div class="opt-stage">
+          <div class="note">
+            <div class="note-hd">
+              <div><div class="note-kicker">Inbox / 03</div><div class="note-title">周五前定稿</div></div>
+              <button class="pin-btn" type="button" data-variant="custom" data-toggle aria-pressed="false" aria-label="钉到桌面" title="钉到桌面">
+                <svg class="pin-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pin-custom"/></svg>
+              </button>
+            </div>
+            <div class="note-line"></div><div class="note-line"></div><div class="note-line short"></div>
+            <div class="note-foot">−1° · hover 摆正</div>
+          </div>
+        </div>
+        <p class="opt-desc">纸本身 1–2° 的倾斜能立刻带来「手放上去」的感觉；钉住后摆正、阴影变小。但卡片墙是瀑布流 + 拖拽，整卡旋转会影响命中区域与落点线。</p>
+        <div class="opt-tags"><span class="tag good">纸感</span><span class="tag warn">影响拖拽 / 命中</span></div>
+        <div class="opt-foot">
+          <span class="actual">14px 实际 <button class="pin-btn" type="button" data-variant="custom" data-toggle aria-pressed="false" aria-label="钉到桌面"><svg class="pin-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pin-custom"/></svg></button></span>
+          <span class="state" data-state>未钉住</span>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head"><span class="section-num">03</span><h2>落钉与拔出，才是「钉住」的手感</h2></div>
+    <p class="section-sub">
+      参考 Corkboard 的交互：未钉住时纸微微翘起，按下后图钉从上方落下、纸摆正、阴影收紧；
+      取消时钉子斜着弹出，纸再摆一下。只做一次，不循环。
+    </p>
+    <div class="motion" data-demo>
+      <div class="motion-stage">
+        <div class="motion-note" data-demo-note>
+          <div class="note-hd">
+            <div><div class="note-kicker">Inbox / 03</div><div class="note-title">周五前<br>把图钉定下来</div></div>
+            <button class="pin-btn motion-pin" type="button" data-demo-pin aria-pressed="false" aria-label="钉住这张便签" title="钉住这张便签">
+              <svg class="pin-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pin-custom"/></svg>
+            </button>
+          </div>
+          <div class="note-line"></div>
+          <div class="note-line"></div>
+          <div class="note-line short"></div>
+          <div class="note-foot">2.4° → 0.4°</div>
+        </div>
+      </div>
+      <div class="motion-copy">
+        <h3>「按下去」比「换个颜色」更像钉住</h3>
+        <p>键盘和读屏用户仍然只感知 <code>aria-pressed</code>；动效是可选的增强，<code>prefers-reduced-motion</code> 下直接切换状态。</p>
+        <span class="motion-state" data-demo-state>未钉住 · 便签微微翘起</span>
+        <div>
+          <button class="btn" type="button" data-demo-toggle>钉住这张便签</button>
+        </div>
+        <ol class="timeline">
+          <li><b>01 按下</b>钉从上方落下，缩放 1.6 → 1</li>
+          <li><b>02 落定</b>纸从 2.4° 摆到 0.4°，阴影收紧</li>
+          <li><b>03 取下</b>钉向上弹出，纸再轻摆一次</li>
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head"><span class="section-num">04</span><h2>先解决「两颗钉」的歧义</h2></div>
+    <p class="section-sub">
+      卡片墙上「置顶排序」和「钉到桌面」并排。如果两颗都做成斜钉，用户无法从图形判断哪个是哪个；
+      建议一正一斜、一灰一彩，工具提示仍然写全。
+    </p>
+    <div class="semantics">
+      <div class="pair">
+        <div class="pair-hd">
+          <span class="pair-title">周五前定稿</span>
+          <span class="pair-acts">
+            <button class="pin-btn" type="button" data-variant="upright" aria-pressed="true" aria-label="取消置顶" title="取消置顶">
+              <svg class="pin-svg" viewBox="0 0 384 512" aria-hidden="true"><use href="#i-pin-upright"/></svg>
+            </button>
+            <button class="pin-btn" type="button" data-variant="custom" aria-pressed="true" aria-label="取消钉住" title="取消钉住">
+              <svg class="pin-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pin-custom"/></svg>
+            </button>
+          </span>
+        </div>
+        <div class="pair-legend">
+          <div><b>正立 · 单色</b>置顶排序：留在列表顶部</div>
+          <div><b>倾斜 · 双色</b>钉到桌面：放进置顶小窗</div>
+        </div>
+      </div>
+      <div class="callout">
+        <h3>三条硬规则</h3>
+        <p><strong>不要两颗都是斜钉。</strong>朝向和颜色至少要有一个明显不同。</p>
+        <p><strong>不要让「未钉住」显示斜杠。</strong>斜杠在图标语义里是「禁用 / 不可用」，不是「未选中」。</p>
+        <p><strong>不要在 9px 的左栏标记上倾斜。</strong>那个尺寸只保留轮廓，倾斜会变成噪点。</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head"><span class="section-num">05</span><h2>建议：用 04 号做「钉到桌面」</h2></div>
+    <p class="section-sub">
+      保持现有信息架构不变，只替换图形与状态表达：卡片墙的「钉到桌面」用圆头双色斜钉，
+      「置顶排序」保持正立实心钉，快速便签头部保留描边钉并加拔出动效。
+    </p>
+    <div class="recommend">
+      <div>
+        <ol class="rec-list">
+          <li><strong>钉到桌面 = 圆头双色斜钉。</strong>14px，默认 12°；钉帽 accent2、针 muted；hover 16° + 上移 1px；已钉住收到 4–6°、钉帽 accent、加 1px 阴影。</li>
+          <li><strong>置顶排序 = 正立实心钉</strong>，或改成「置顶」箭头。不要在同一行动作里放第二颗斜钉。</li>
+          <li><strong>快速便签头部保留现有描边钉。</strong>hover 逆时针 15° + 上移 1px，表示「拔出来」；点击后窗口收起。</li>
+          <li><strong>左栏 9px 标记保持正立</strong>，不做倾斜。</li>
+          <li><strong>卡片本体不旋转。</strong>想要纸感，只在空态 / 插画 / 拖拽预览里做 1–2°；卡片墙保持 0°，避免影响拖拽和落点线。</li>
+          <li><strong>目标尺寸从 22px 提到 24px</strong>；保留 <code>aria-pressed</code>、<code>aria-label</code> / <code>title</code>；减少动态下关闭落钉 / 弹出 / 摆动。</li>
+        </ol>
+        <div class="table-wrap">
+          <table class="spec">
+            <thead><tr><th>状态</th><th>角度</th><th>颜色 / 阴影</th></tr></thead>
+            <tbody>
+              <tr><td>未钉住</td><td>12°</td><td>钉帽 muted，针 muted，无额外阴影</td></tr>
+              <tr><td>hover</td><td>16°，上移 1px</td><td>钉帽 accent2，阴影略增</td></tr>
+              <tr><td>已钉住</td><td>4–6°</td><td>钉帽 accent，1px drop-shadow</td></tr>
+              <tr><td>按下</td><td>7°，下移 1px</td><td>scale 0.94，阴影收紧</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div>
+        <pre><code><span class="c">/* 图标自己转，按钮不转 */</span>
+.pin-svg {
+  <span class="k">transform</span>: <span class="n">rotate</span>(<span class="k">var</span>(--pin-tilt, <span class="n">12deg</span>));
+  <span class="k">transform-origin</span>: <span class="n">62% 78%</span>;
+  <span class="k">transition</span>: transform <span class="n">180ms</span> <span class="n">cubic-bezier(.2,.8,.25,1.12)</span>,
+              filter <span class="n">180ms</span> ease;
+  <span class="k">filter</span>: drop-shadow(<span class="n">0 1px 1px</span> rgb(<span class="n">0 0 0</span> / .35));
+}
+
+.pin-btn:hover .pin-svg {
+  <span class="k">transform</span>: <span class="n">rotate</span>(<span class="k">calc</span>(<span class="k">var</span>(--pin-tilt) * <span class="n">1.35</span>))
+             <span class="n">translateY</span>(<span class="n">-1px</span>);
+}
+
+.pin-btn[aria-pressed="true"] .pin-svg {
+  <span class="k">transform</span>: <span class="n">rotate</span>(<span class="k">calc</span>(<span class="k">var</span>(--pin-tilt) * <span class="n">.4</span>));
+}
+
+<span class="c">/* 双色：自定义属性会继承进 &lt;use&gt; */</span>
+.pin-head { <span class="k">fill</span>: <span class="k">var</span>(--pin-head, currentColor); }
+.pin-needle { <span class="k">stroke</span>: <span class="k">var</span>(--pin-needle, currentColor); }</code></pre>
+        <ul class="checklist">
+          <li>14px 下钉帽 / 颈 / 针三段仍能分开</li>
+          <li>hover 的倾斜不改变按钮命中区域</li>
+          <li>已钉住不靠颜色单独表意（角度也收正）</li>
+          <li><code>prefers-reduced-motion</code> 下直接切换状态</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head"><span class="section-num">06</span><h2>参考</h2></div>
+    <ul class="sources">
+      <li><a href="https://fonts.google.com/icons?selected=Material+Symbols+Outlined:push_pin" target="_blank" rel="noopener">Material Symbols push_pin</a><span>正立、fill 轴切换描边 / 实心</span></li>
+      <li><a href="https://lucide.dev/icons/pin" target="_blank" rel="noopener">Lucide pin</a><span>24×24、stroke 2、圆头</span></li>
+      <li><a href="https://phosphoricons.com/?q=push-pin" target="_blank" rel="noopener">Phosphor push-pin</a><span>45° 斜钉，6 种字重</span></li>
+      <li><a href="https://keylineicons.com/icons/pin" target="_blank" rel="noopener">Keyline pin</a><span>斜钉，stroke / two-tone / duotone / fill，MIT</span></li>
+      <li><a href="https://reui.io/icons/preview/pin" target="_blank" rel="noopener">ReUI pin</a><span>斜钉，四种风格 + aria-label 建议</span></li>
+      <li><a href="https://plainicons.com/icons/icon-park/pin" target="_blank" rel="noopener">IconPark pushpin</a><span>多色斜钉，Apache 2.0</span></li>
+      <li><a href="https://library.aimran.es/blocks/uv-mi27-pin-note" target="_blank" rel="noopener">Sticky notes pinned to cork</a><span>落钉 / 摆正 / 弹出 / aria-pressed 的完整交互</span></li>
+      <li><a href="https://webdesign.tutsplus.com/create-a-sticky-note-effect-in-5-easy-steps-with-css3-and-html5--net-13934t" target="_blank" rel="noopener">Envato Tuts+ 便签倾斜教程</a><span>−6° / 4° / −3° 的随机纸感</span></li>
+      <li><a href="https://developer.apple.com/sf-symbols/" target="_blank" rel="noopener">Apple SF Symbols pin / pin.fill</a><span>用 fill 变体表达已钉住</span></li>
+      <li><a href="https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html" target="_blank" rel="noopener">WCAG 2.2 Target Size Minimum</a><span>24×24 指针目标</span></li>
+    </ul>
+  </section>
+
+  <footer class="foot">
+    <span>Launcher / 随心手记 · 便签图钉样式调研</span>
+    <span>2026-12-08 · 仅设计调研，未改应用代码</span>
+  </footer>
+</main>
+
+<script>
+  (() => {
+    const root = document.documentElement
+    const tilt = document.querySelector('#tilt')
+    const tiltOut = document.querySelector('#tiltOut')
+
+    if (tilt) {
+      const sync = () => {
+        const value = `${tilt.value}deg`
+        root.style.setProperty('--pin-tilt', value)
+        tiltOut.textContent = `${tilt.value}°`
+      }
+      tilt.addEventListener('input', sync)
+      sync()
+    }
+
+    const OPT = document.querySelectorAll('.opt')
+    OPT.forEach((opt) => {
+      opt.addEventListener('click', (event) => {
+        const btn = event.target.closest('.pin-btn[data-toggle]')
+        if (!btn) return
+        const pressed = btn.getAttribute('aria-pressed') === 'true'
+        const next = !pressed
+        btn.setAttribute('aria-pressed', String(next))
+        const label = next ? '取消钉住' : '钉到桌面'
+        btn.setAttribute('aria-label', label)
+        btn.setAttribute('title', label)
+        opt.dataset.pinned = String(next)
+        opt.querySelectorAll('[data-toggle]').forEach((other) => {
+          other.setAttribute('aria-pressed', String(next))
+          other.setAttribute('aria-label', label)
+          other.setAttribute('title', label)
+        })
+        const state = opt.querySelector('[data-state]')
+        if (state) state.textContent = next ? '已钉住' : '未钉住'
+      })
+    })
+
+    const demo = document.querySelector('[data-demo]')
+    if (demo) {
+      const note = demo.querySelector('[data-demo-note]')
+      const pin = demo.querySelector('[data-demo-pin]')
+      const toggle = demo.querySelector('[data-demo-toggle]')
+      const state = demo.querySelector('[data-demo-state]')
+      const PIN_LABEL = '钉住这张便签'
+      const UNPIN_LABEL = '取下这张便签'
+      let pinned = false
+      let busy = false
+
+      const render = () => {
+        note.classList.toggle('is-pinned', pinned)
+        pin.setAttribute('aria-pressed', String(pinned))
+        pin.setAttribute('aria-label', pinned ? UNPIN_LABEL : PIN_LABEL)
+        pin.setAttribute('title', pinned ? UNPIN_LABEL : PIN_LABEL)
+        toggle.textContent = pinned ? '取下这张便签' : '钉住这张便签'
+        state.textContent = pinned ? '已钉住 · 便签被按平' : '未钉住 · 便签微微翘起'
+      }
+
+      const togglePinned = () => {
+        if (busy) return
+        busy = true
+        pinned = !pinned
+        pin.classList.remove('is-pinning', 'is-unpinning')
+        note.classList.remove('is-swinging')
+        // 强制一次回流，让同一颗按钮上的动画可以重新播放
+        void pin.offsetWidth
+        pin.classList.add(pinned ? 'is-pinning' : 'is-unpinning')
+        if (!pinned) note.classList.add('is-swinging')
+        render()
+        window.setTimeout(() => {
+          pin.classList.remove('is-pinning', 'is-unpinning')
+          note.classList.remove('is-swinging')
+          busy = false
+        }, 640)
+      }
+
+      pin.addEventListener('click', togglePinned)
+      toggle.addEventListener('click', togglePinned)
+      render()
+    }
+  })()
+</script>

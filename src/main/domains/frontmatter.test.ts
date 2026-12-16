@@ -4,10 +4,15 @@
 // 未知键能存活是结构性的,不是靠解析器正确性推出来的。
 
 import { describe, expect, it } from 'vitest'
+import { NOTE_SYSTEM_KEYS } from '../../shared/notes'
 import {
+  OWNED_KEYS,
   assembleFile,
   bodyText,
+  patchForeignProperties,
   patchFrontmatter,
+  patchNoteDate,
+  readForeignProperties,
   readFrontmatter,
   renderFrontmatter,
   splitFrontmatter,
@@ -187,7 +192,7 @@ describe('读:refs', () => {
   })
 })
 
-describe('读:只读 date', () => {
+describe('读 / 写 date', () => {
   it('合法日期与 ISO 日期时间前缀都取日期部分', () => {
     expect(fields('---\ndate: 2026-11-24\n---\n').date).toBe('2026-11-24')
     expect(fields('---\ndate: 2026-11-24T09:30:00+08:00\n---\n').date).toBe('2026-11-24')
@@ -206,7 +211,7 @@ describe('读:只读 date', () => {
     expect(fields('---\ndate: |\n  2026-11-24\n---\n').date).toBeUndefined()
   })
 
-  it('写路径从不产出、也不改写 date 行', () => {
+  it('patchFrontmatter 与 renderFrontmatter 不碰 date(属性面板走 patchNoteDate)', () => {
     const text = '---\ntitle: 标题\ndate: 2026-11-24\ncustom: keep\n---\nbody'
     const out = apply(text, { title: '新标题', updated: '2026-11-24T10:00:00' })
     expect(out).toContain('date: 2026-11-24')
@@ -219,6 +224,73 @@ describe('读:只读 date', () => {
   it('renderFrontmatter 不会把读到的 date 序列化出去', () => {
     const out = renderFrontmatter({ title: '标题' })
     expect(out.join('\n')).not.toContain('date:')
+  })
+})
+
+describe('patchNoteDate', () => {
+  it('系统键清单 = OWNED_KEYS + date(渲染侧属性面板据此拦截)', () => {
+    expect([...OWNED_KEYS, 'date']).toEqual([...NOTE_SYSTEM_KEYS])
+  })
+
+  function patched(frontmatter: string, value: string | null): string[] | string {
+    const out = patchNoteDate(fmLines(frontmatter), value)
+    return out.ok ? out.lines : out.error
+  }
+
+  it('已有 date 原位替换,其余行(注释 / 未知键 / 空行)逐字节保留', () => {
+    expect(
+      patched(['# 头部', 'date: 2026-11-24', 'custom: keep', '', 'other: 1'].join('\n'), '2026-12-01')
+    ).toEqual(['# 头部', 'date: 2026-12-01', 'custom: keep', '', 'other: 1'])
+  })
+
+  it('没有 date 时追加到末尾', () => {
+    expect(patched('title: 标题\ncustom: keep', '2026-12-01')).toEqual([
+      'title: 标题',
+      'custom: keep',
+      'date: 2026-12-01'
+    ])
+  })
+
+  it('null / 空串删除该键行;没有该键时是无操作', () => {
+    expect(patched('date: 2026-11-24\nkeep: 1', null)).toEqual(['keep: 1'])
+    expect(patched('date: 2026-11-24\nkeep: 1', '')).toEqual(['keep: 1'])
+    expect(patched('title: 标题', null)).toEqual(['title: 标题'])
+  })
+
+  it('非法日期整次拒绝', () => {
+    for (const value of ['2026-02-30', '2026-13-01', '明天', '2026/11/24']) {
+      expect(patched('date: 2026-11-24', value)).toContain('不是合法日期')
+    }
+  })
+
+  it('ISO 日期时间只写日期前缀', () => {
+    expect(patched('date: 2026-11-24', '2026-12-01T09:30:00+08:00')).toEqual(['date: 2026-12-01'])
+  })
+
+  it('原位替换保留裸值的行尾注释;引号值里的 # 不当作注释', () => {
+    expect(patched('date: 2026-11-24 # 日记', '2026-12-01')).toEqual([
+      'date: 2026-12-01 # 日记'
+    ])
+    expect(patched('date: "2026-11-24"', '2026-12-01')).toEqual(['date: 2026-12-01'])
+  })
+
+  it('重复 date 只改第一条(读取也取第一条),其余行原样', () => {
+    expect(patched('date: 2026-11-24\nkeep: 1\ndate: 2026-01-01', '2026-12-01')).toEqual([
+      'date: 2026-12-01',
+      'keep: 1',
+      'date: 2026-01-01'
+    ])
+  })
+
+  it('块体 / 无法解析的现有 date → 拒绝,绝不猜写', () => {
+    expect(patched('date: |\n  2026-11-24', '2026-12-01')).toContain('不是单行标量')
+    expect(patched('date: [2026-11-24]', '2026-12-01')).toContain('无法解析')
+  })
+
+  it('空行数组(新建 frontmatter)直接产出 date 行', () => {
+    const out = patchNoteDate([], '2026-12-01')
+    expect(out).toEqual({ ok: true, lines: ['date: 2026-12-01'] })
+    expect(patchNoteDate([], null)).toEqual({ ok: true, lines: [] })
   })
 })
 
@@ -425,5 +497,137 @@ describe('assembleFile', () => {
   it('空正文不会多出空行', () => {
     const text = assembleFile({ bom: false, eol: '\n', frontmatterLines: ['title: t'], body: '' })
     expect(text).toBe('---\ntitle: t\n---\n')
+  })
+})
+
+// ── 聚合视图属性(表格 / 看板) ──
+
+/** frontmatter 区文本 → 行数组 */
+function fmLines(frontmatter: string): string[] {
+  const split = splitFrontmatter(`---\n${frontmatter}\n---\nbody`)
+  expect(split.present).toBe(true)
+  return split.lines
+}
+
+describe('readForeignProperties', () => {
+  it('读顶层标量,支持裸值 / 双引号 / 单引号', () => {
+    const props = readForeignProperties(
+      fmLines(`status: 进行中\ndue: 2026-11-24\npriority: "high"\nowner: 'a''b'`)
+    )
+    expect(props).toEqual({
+      status: '进行中',
+      due: '2026-11-24',
+      priority: 'high',
+      owner: "a'b"
+    })
+  })
+
+  it('跳过本应用拥有的键与 date,value 为空也不收录', () => {
+    const props = readForeignProperties(
+      fmLines('title: t\ntags:\n  - a\ndate: 2026-01-01\nstatus: todo\nempty:')
+    )
+    expect(props).toEqual({ status: 'todo' })
+  })
+
+  it('同名键取最后一条', () => {
+    expect(readForeignProperties(fmLines('status: a\nstatus: b'))).toEqual({ status: 'b' })
+  })
+
+  it('裸值的行尾注释不算值;引号里的 # 保留', () => {
+    expect(readForeignProperties(fmLines('status: 待办 # 说明'))).toEqual({ status: '待办' })
+    expect(readForeignProperties(fmLines('status: "a # b"'))).toEqual({ status: 'a # b' })
+  })
+
+  it('跳过嵌套 map / 块标量 / flow 集合', () => {
+    const props = readForeignProperties(
+      fmLines(['meta:', '  a: b', 'desc: |', '  x', 'status: [a, b]', 'ok: yes'].join('\n'))
+    )
+    expect(props).toEqual({ ok: 'yes' })
+  })
+
+  it('拒绝保留键,防原型污染', () => {
+    const props = readForeignProperties(
+      fmLines('__proto__: x\nconstructor: y\nprototype: z\nstatus: todo')
+    )
+    expect(props).toEqual({ status: 'todo' })
+    expect(Object.getPrototypeOf(props)).toBe(Object.prototype)
+  })
+
+  it('有数量 / 键长 / 值长上限', () => {
+    const many = Array.from({ length: 20 }, (_, i) => `k${i}: v`).join('\n')
+    expect(Object.keys(readForeignProperties(fmLines(many)))).toHaveLength(12)
+    const longKey = 'k'.repeat(70)
+    expect(readForeignProperties(fmLines(`${longKey}: v`))).toEqual({})
+    const longValue = 'v'.repeat(200)
+    expect(readForeignProperties(fmLines(`status: ${longValue}`)).status).toHaveLength(120)
+  })
+
+  it('缩进行不算顶层键,中文键名也不认(键名必须是 ASCII 标识符)', () => {
+    expect(readForeignProperties(fmLines('  status: todo'))).toEqual({})
+    expect(readForeignProperties(fmLines('截止: 2026-11-24'))).toEqual({})
+  })
+})
+
+describe('patchForeignProperties', () => {
+  function patched(frontmatter: string, patch: Record<string, string | null>): string[] | string {
+    const out = patchForeignProperties(fmLines(frontmatter), patch)
+    return out.ok ? out.lines : out.error
+  }
+
+  it('已有标量原位替换,其余行(未知键 / 注释 / 空行)逐字节保留', () => {
+    const lines = patched(
+      ['# 注释', 'status: 待办', 'custom: keep', '', 'other: 1'].join('\n'),
+      { status: '进行中' }
+    )
+    expect(lines).toEqual(['# 注释', 'status: 进行中', 'custom: keep', '', 'other: 1'])
+  })
+
+  it('没有该键时追加到末尾', () => {
+    expect(patched('status: 待办', { priority: 'high' })).toEqual([
+      'status: 待办',
+      'priority: high'
+    ])
+  })
+
+  it('null / 空串删除该键行', () => {
+    expect(patched('status: 待办\nkeep: 1', { status: null })).toEqual(['keep: 1'])
+    expect(patched('status: 待办\nkeep: 1', { status: '' })).toEqual(['keep: 1'])
+  })
+
+  it('原位替换时保留裸值的行尾注释', () => {
+    expect(patched('status: 待办 # 状态说明', { status: '进行中' })).toEqual([
+      'status: 进行中 # 状态说明'
+    ])
+    expect(patched('status: "a # b"', { status: 'c' })).toEqual(['status: c'])
+  })
+
+  it('同名键只改最后一条,读回与写后一致', () => {
+    const lines = patched('status: a\nkeep: 1\nstatus: b', { status: 'c' })
+    expect(lines).toEqual(['status: a', 'keep: 1', 'status: c'])
+  })
+
+  it('需要引号的值用 scalar 的规则', () => {
+    expect(patched('status: todo', { status: 'true' })).toEqual(['status: "true"'])
+    expect(patched('status: todo', { status: 'a: b' })).toEqual(['status: "a: b"'])
+  })
+
+  it('现有值是 flow / 块体 / 无法解析 → 整次拒绝', () => {
+    expect(patched('status: [a, b]', { status: 'todo' })).toContain('无法解析')
+    expect(patched('meta:\n  a: b', { meta: 'x' })).toContain('不是单行标量')
+    expect(patched('desc: |\n  x', { desc: 'y' })).toContain('不是单行标量')
+  })
+
+  it('键不合法 / owned / date / 保留键 → 拒绝', () => {
+    for (const key of ['has space', '1abc', 'title', 'date', '__proto__', 'constructor']) {
+      expect(patched('status: todo', { [key]: 'x' })).toBeTypeOf('string')
+    }
+  })
+
+  it('一次 patch 里有非法键时不产生部分修改', () => {
+    const out = patchForeignProperties(fmLines('status: a'), {
+      status: 'b',
+      title: 'x'
+    })
+    expect(out.ok).toBe(false)
   })
 })

@@ -23,7 +23,7 @@ import { liveImagesPlugin } from './live-images'
 import { detailsSchema, detailsViewPlugin } from './live-details'
 import { liveChromePlugin, type LiveChromeOptions } from './live-chrome'
 import { liveMarksPlugin } from './live-marks'
-import { liveInputRules, liveInlineCode } from './live-inputs'
+import { liveInputRules, liveInlineCode, liveLooseTask } from './live-inputs'
 import { liveCalloutFallback, liveCalloutPlugin } from './live-callout'
 import { previewSurfacePlugin, type PreviewSurfaceHandlers, type SurfaceSource } from './preview-surface'
 import { liveModuleSelectPlugin } from './live-module-select'
@@ -195,8 +195,10 @@ export async function mountMilkdown(options: MilkdownHostOptions): Promise<Milkd
   crepe.editor.use($prose(() => liveMarksPlugin(options.preview ?? {})))
   // 键入语法当场按语法显示：链接、`==高亮==`、`~下标~`、`^上标^`、`~~删除线~~`
   // （见 live-inputs.ts）。行内代码「先打两个反引号再填字」的兜底也在这儿。
+  // 宽松任务（`-[]` / `- []`）在这一笔之后收成复选框，不整篇重解析。
   crepe.editor.use(liveInputRules())
   crepe.editor.use($prose(() => liveInlineCode()))
+  crepe.editor.use($prose(() => liveLooseTask()))
   // 提示块：粘贴 / 一次提交的字面兜底，以及引用首段打 `[` 的五选一菜单。
   crepe.editor.use($prose(() => liveCalloutFallback()))
   crepe.editor.use(

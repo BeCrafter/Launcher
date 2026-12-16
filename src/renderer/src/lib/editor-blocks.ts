@@ -158,8 +158,6 @@ const pinnedLines = new WeakMap<EditorView, number>()
 
 const HIDDEN_CLASS = 'cm-block-handle-hidden'
 const PILL_HEIGHT = 26
-/** 胶囊宽度（与 CSS 里的 .cm-block-pill 对齐）—— 「+」按钮的右边界要跟它对齐 */
-const PILL_WIDTH = 42
 const EMPTY_INSERT_SIZE = 20
 
 /**
@@ -368,6 +366,19 @@ function removeEmptyInsert(view: EditorView): void {
   view.dom.querySelector('.cm-empty-insert')?.remove()
 }
 
+/** 栏边留白。手柄和空行「+」都要跟着它内收，读不到时按贴边处理。 */
+function shellPx(el: Element, name: string, fallback: number): number {
+  const value = Number.parseFloat(getComputedStyle(el).getPropertyValue(name))
+  return Number.isFinite(value) ? value : fallback
+}
+
+/** 「+」的右边界跟胶囊对齐。胶囊比字的外侧留白更靠左，不能再用 side-inset 当左缘。 */
+function emptyInsertLeft(view: EditorView): number {
+  const handleLeft = shellPx(view.dom, '--notes-handle-left', 14)
+  const pillWidth = shellPx(view.dom, '--notes-pill-width', 52)
+  return handleLeft + pillWidth - EMPTY_INSERT_SIZE
+}
+
 function updateEmptyInsertAtLine(
   view: EditorView,
   lineNumber: number,
@@ -400,8 +411,8 @@ function updateEmptyInsertAtLine(
   }
   button.dataset.line = String(lineNumber)
   button.style.top = `${lineRect.top - editorRect.top}px`
-  // 右对齐：右边界与胶囊（42px）齐平，而不是贴编辑器左边缘
-  button.style.left = `${PILL_WIDTH - EMPTY_INSERT_SIZE}px`
+  // 右对齐：右边界与胶囊齐平，而不是贴编辑器左边缘。
+  button.style.left = `${emptyInsertLeft(view)}px`
 }
 
 /**

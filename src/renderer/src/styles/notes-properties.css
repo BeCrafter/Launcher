@@ -1,0 +1,341 @@
+/* 文档属性:正文上方独立一条 + 锚定弹层。颜色全部走主题变量。 */
+
+/* ── 正文上方的独立属性条 ── */
+
+/*
+ * 从工具条行里搬出来单独占一行:那一行要放视图切换 / 关联 / 标签 / 更新时间,
+ * 属性再挤进去就没有间距了。这里横跨正文全宽,chips 可以自然折行。
+ * 只在确实有属性 / 日期时渲染,空笔记不白占高度。
+ */
+.notes-props {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 14px 8px;
+  background: var(--surface2);
+  border-bottom: 1px solid var(--border);
+}
+
+.notes-props-label {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 21px;
+  color: var(--dim);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  user-select: none;
+}
+
+.notes-props-label i {
+  color: var(--accent);
+  font-size: 10px;
+}
+
+.notes-props-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+/* ── 属性 chips ── */
+
+.notes-prop-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 280px;
+  min-width: 0;
+  padding: 2px 9px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface3);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+  cursor: pointer;
+}
+
+.notes-prop-chip:hover {
+  color: var(--text);
+}
+
+.notes-prop-chip-key {
+  flex: none;
+  color: var(--dim);
+  font-weight: 500;
+}
+
+.notes-prop-chip-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notes-prop-chip.date .notes-prop-chip-value {
+  font-variant-numeric: tabular-nums;
+}
+
+.notes-prop-chip i {
+  color: var(--dim);
+  font-size: 10px;
+}
+
+/* 「＋ 属性」沿用 .notes-add-ref 的虚线药丸;这里只保证它不抢换行宽度 */
+.notes-prop-open {
+  flex: none;
+}
+
+/* ── 弹层 ── */
+
+.notes-properties-popover {
+  position: fixed;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border2);
+  border-radius: 10px;
+  background: var(--menu-bg);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(12px);
+}
+
+.notes-properties-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 11px;
+  border-bottom: 1px solid var(--border);
+}
+
+.notes-properties-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.notes-properties-title i {
+  color: var(--accent);
+  font-size: 11px;
+}
+
+.notes-properties-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dim);
+  cursor: pointer;
+}
+
+.notes-properties-close:hover {
+  background: var(--surface3);
+  color: var(--text);
+}
+
+.notes-properties-body {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 11px 11px;
+  overflow-y: auto;
+}
+
+.notes-properties-empty {
+  margin: 0;
+  color: var(--dim);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+/* ── 一行属性 ── */
+
+.notes-property-row {
+  display: grid;
+  grid-template-columns: minmax(58px, 104px) minmax(0, 1fr) 22px 22px;
+  align-items: center;
+  gap: 6px;
+}
+
+.notes-property-row.date {
+  grid-template-columns: 58px minmax(0, 1fr) 22px;
+}
+
+.notes-property-key {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dim);
+  font-size: 11px;
+}
+
+.notes-property-value-input,
+.notes-property-key-input,
+.notes-property-date {
+  min-width: 0;
+  padding: 4px 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface2);
+  color: var(--text);
+  font-size: 11.5px;
+  outline: none;
+}
+
+.notes-property-value-input:focus,
+.notes-property-key-input:focus,
+.notes-property-date:focus {
+  border-color: var(--accent);
+}
+
+.notes-property-date {
+  color-scheme: dark;
+}
+
+:root[data-theme='light'] .notes-property-date {
+  color-scheme: light;
+}
+
+.notes-property-act {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dim);
+  cursor: pointer;
+}
+
+.notes-property-act:hover {
+  background: var(--surface3);
+  color: var(--text);
+}
+
+.notes-property-act.danger:hover {
+  color: var(--red);
+}
+
+.notes-property-error {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--red);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.notes-property-hint {
+  grid-column: 2 / -1;
+  margin: 0;
+  color: var(--dim);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+/* ── 新增 ── */
+
+.notes-properties-add {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 3px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.notes-properties-add-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.notes-properties-add-fields .d-btn {
+  padding: 4px 10px;
+  font-size: 11px;
+}
+
+.notes-property-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.notes-property-suggest-label {
+  color: var(--dim);
+  font-size: 10px;
+}
+
+.notes-property-suggest-chip {
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.notes-property-suggest-chip:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+/* ── 参考说明 ── */
+
+.notes-properties-help {
+  margin-top: 3px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  color: var(--dim);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.notes-properties-help p {
+  margin: 0 0 4px;
+}
+
+.notes-properties-help-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.notes-properties-help-link:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 520px) {
+  .notes-properties-popover {
+    left: 8px !important;
+    right: 8px;
+    width: auto !important;
+  }
+}

@@ -68,6 +68,30 @@ export const NOTE_SLUG_MAX = 80
 export const MAX_ASSET_BYTES = 16 * 1024 * 1024
 /** 列表行里的摘录长度 */
 export const EXCERPT_MAX = 160
+/**
+ * 聚合视图(表格 / 看板)用的 frontmatter 顶层标量属性上限。
+ * 列表 payload 会带全部笔记,所以属性必须有界 —— 只收录可解析的单行标量。
+ */
+export const MAX_NOTE_PROPERTIES = 12
+export const MAX_NOTE_PROPERTY_KEY = 64
+export const MAX_NOTE_PROPERTY_VALUE = 120
+
+/**
+ * frontmatter 里**由应用管理**的顶层键(属性面板不可写入)。
+ * 主进程的 `OWNED_KEYS` + `date` 必须与它一致(单测守住):
+ * 渲染侧据此在提交前拦一次,主进程再拒绝一次。
+ */
+export const NOTE_SYSTEM_KEYS = [
+  'title',
+  'created',
+  'updated',
+  'tags',
+  'pinned',
+  'refs',
+  'stickyTheme',
+  'stickyShade',
+  'date'
+] as const
 
 /** 附件子目录(在**根层**排除,不参与笔记扫描;嵌套的同名目录是普通目录) */
 export const NOTES_ASSETS_DIR = 'assets'
@@ -228,9 +252,16 @@ export interface NoteMeta {
   excerpt: string
   /**
    * frontmatter 顶层 `date:` 的合法值(`YYYY-MM-DD`)。
-   * **只读**:本应用不写这个键;日历聚合时文件名里的日期优先(见 lib/notes-calendar)。
+   * 可在文档头部属性面板里编辑;日历聚合时**文件名里的日期仍然优先**(见 lib/notes-calendar)。
    */
   date?: string
+  /**
+   * frontmatter 顶层标量属性(表格 / 看板用),如 `status`、`priority`。
+   * **只读索引**:只收录可解析的单行标量(跳过嵌套 / 块标量 / flow 集合),
+   * 受 MAX_NOTE_PROPERTIES / 键长 / 值长限制;没有属性时**不写这个字段**。
+   * 本应用不拥有这些键,保存时只在看板拖动等显式动作里改写其中一条。
+   */
+  properties?: Record<string, string>
   /** 正文任务清单的完成/总数。没有任务时不写这个字段(同 links 的考虑) */
   tasks?: { done: number; total: number }
   /**
@@ -812,6 +843,17 @@ export interface NoteMetaPatch {
   stickyTheme?: string
   /** 空串 = 删掉这篇上的覆盖 */
   stickyShade?: string
+  /**
+   * 任意顶层标量属性的补丁(看板拖动用)。`null` / 空串 = 删除该键。
+   * 键不能是 OWNED_KEYS 或 `date`;同名键改最后一条;
+   * 现有值带块体 / flow 集合 / 无法解析时整次写入被拒绝,绝不静默重写。
+   */
+  properties?: Record<string, string | null>
+  /**
+   * 顶层 `date:` 的补丁(`YYYY-MM-DD`;ISO 日期时间按日期前缀接受)。
+   * `null` / 空串 = 删除该键。注意:日历 / 今日仍按文件名里的日期优先。
+   */
+  date?: string | null
 }
 
 export interface NoteSaveInput {

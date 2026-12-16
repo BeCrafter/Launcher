@@ -2,21 +2,48 @@ import { describe, expect, it } from 'vitest'
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
+import { decimalizeListMarkers, normalizeBulletMarkers } from '../../../lib/list-markers'
+import { holdSourceMarks } from './source-marks'
 import { escapeReferenceDefinitions, neutralizeSetext, remarkLiveSource, sourceHeadingLines } from './source-schema'
 
 interface Node {
   type: string
   value?: string
   depth?: number
+  ordered?: boolean
+  checked?: boolean | null
   children?: Node[]
 }
 
-/** 走和实时档同一条解析路径：先转义定义行、收掉 Setext，再跑 remark + 方言插件。 */
+/** 只留类型、勾选和文字，方便比对拆出来的任务项。 */
+function item(checked: boolean, text: string): unknown {
+  return {
+    type: 'listItem',
+    checked,
+    children: [{ type: 'paragraph', children: [{ type: 'text', value: text }] }]
+  }
+}
+
+function shape(node: Node): unknown {
+  const out: Record<string, unknown> = { type: node.type }
+  if (node.ordered !== undefined) out.ordered = node.ordered
+  if (node.checked !== undefined) out.checked = node.checked
+  if (node.type === 'text') out.value = node.value
+  if (node.children !== undefined) out.children = node.children.map(shape)
+  return out
+}
+
+/**
+ * 走和实时档同一条解析路径：转义定义行、收掉 Setext、字母序号落成十进制、
+ * 无序符号抹成 `-`、记号收成占位，再跑 remark + 方言插件。
+ */
 function parseTree(input: string): Node[] {
-  const text = neutralizeSetext(escapeReferenceDefinitions(input))
+  const text = holdSourceMarks(
+    normalizeBulletMarkers(decimalizeListMarkers(neutralizeSetext(escapeReferenceDefinitions(input))))
+  ).text
   const processor = unified().use(remarkParse).use(remarkGfm)
   // 插件的 MdNode 是自己的窄类型,unified 的 Pluggable 类型对不上;运行时是同一个函数。
-  processor.use(remarkLiveSource as never)
+  processor.use(remarkLiveSource as never, { source: text })
   const tree = processor.parse(text) as unknown as Node
   ;(processor as unknown as { runSync: (tree: Node, text: string) => unknown }).runSync(
     tree,
@@ -206,5 +233,70 @@ describe('escapeReferenceDefinitions', () => {
     expect(escapeReferenceDefinitions('```\n[ref]: https://example.com\n```')).toBe(
       '```\n[ref]: https://example.com\n```'
     )
+  })
+})
+
+describe('宽松任务', () => {
+  it('宽松任务行拆成和预览一样的复选框，正文留在括号后面', () => {
+    const blocks = parseTree('- [ ] xxx\n- [] xxxx\n-[] xsss')
+    expect(blocks).toHaveLength(1)
+    expect(shape(blocks[0])).toEqual({
+      type: 'list',
+      ordered: false,
+      children: [item(false, 'xxx'), item(false, 'xxxx'), item(false, 'xsss')]
+    })
+  })
+
+  it('贴着的勾选、星号和加号也认，已勾选的是 true', () => {
+    const blocks = parseTree('-[x] 已做\n*[] 星号\n+ [] 加号')
+    expect(shape(blocks[0])).toEqual({
+      type: 'list',
+      ordered: false,
+      children: [item(true, '已做'), item(false, '星号'), item(false, '加号')]
+    })
+  })
+
+  it('括号里的行内标记还在，不把整段当成普通文字', () => {
+    const blocks = parseTree('- [] **甲**')
+    const text = blocks[0].children?.[0].children?.[0]
+    expect(text?.children?.map((node) => node.type)).toEqual(['strong'])
+    expect(text?.children?.[0].children?.[0].value).toBe('甲')
+  })
+
+  it('链接不是任务，标准写法也不被再拆一次', () => {
+    const link = parseTree('- [x](https://x.test/a)')
+    expect(link[0].children?.[0].checked).toBeNull()
+    const canonical = parseTree('- [ ] 标准\n- [x] 已做')
+    expect(canonical[0].children?.map((entry) => entry.checked)).toEqual([false, true])
+    expect(canonical[0].children?.[0].children?.[0].children?.[0].value).toBe('标准')
+  })
+
+  it('引用里的宽松任务留在引用里', () => {
+    const blocks = parseTree('> -[] 引用里')
+    expect(blocks[0].type).toBe('blockquote')
+    expect(shape(blocks[0].children?.[0] ?? { type: '' })).toEqual({
+      type: 'list',
+      ordered: false,
+      children: [item(false, '引用里')]
+    })
+  })
+
+  it('有序列表里的宽松任务仍是有序', () => {
+    const blocks = parseTree('1. [] 第一\n2. [x] 第二')
+    expect(blocks[0].ordered).toBe(true)
+    expect(blocks[0].children?.map((entry) => entry.checked)).toEqual([false, true])
+  })
+
+  it('夹着普通文字的那一行不拆，标准任务后面的宽松行单独成项', () => {
+    const mixed = parseTree('- [] 任务\n普通文字')
+    expect(mixed[0].children).toHaveLength(1)
+    expect(mixed[0].children?.[0].checked).toBeNull()
+    const after = parseTree('- [ ] 标准\n-[] 宽松')
+    expect(
+      after[0].children?.map((entry) => [entry.checked, entry.children?.[0].children?.[0].value])
+    ).toEqual([
+      [false, '标准'],
+      [false, '宽松']
+    ])
   })
 })

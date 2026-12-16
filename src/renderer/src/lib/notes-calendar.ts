@@ -140,7 +140,8 @@ export function isDailyNoteId(id: string, date: string, dailyDir: string): boole
   return id === dailyNoteId(dailyDir, date)
 }
 
-function noteDate(note: NoteMeta): string | null {
+/** 笔记归属的日期:文件名优先,其次 frontmatter 的 `date:`。今日页与日历共用这一条 */
+export function noteDate(note: NoteMeta): string | null {
   return dateOfNoteId(note.id) ?? normalizeNoteDate(note.date)
 }
 

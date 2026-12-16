@@ -1,7 +1,7 @@
 // 预览文末的「链接到这篇」。
 //
-// 只做展示:来源由 collectBacklinks 从列表里反查得到,点击复用笔记 store 的 open
-// (它会先保存当前笔记再切换)。没有来源时整块不出现,不给空状态占位。
+// 只做展示:来源由 collectBacklinks 从列表里反查得到,点击走 NotesView 的预览内跳转
+// (记录上一篇,可返回)。没有来源时整块不出现,不给空状态占位。
 
 import type { ReactElement } from 'react'
 import { useT } from '../../hooks/useT'

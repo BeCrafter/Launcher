@@ -31,7 +31,7 @@ import { cleanIpcErrorMessage } from '../../lib/ipc-error'
 import { showToast } from '../../lib/utils'
 import { useNotesStore } from '../../state/notes-store'
 import { useSettingsStore } from '../../state/settings-store'
-import { openNoteDoc } from './doc-actions'
+import { calendarOrigin, openNoteDoc } from './doc-actions'
 
 export interface NotesCalendarProps {
   /** 左栏折叠状态:日历头部放同一颗折叠按钮,不再浮在月历上方挡住上个月 */
@@ -145,12 +145,14 @@ export function NotesCalendar({ railCollapsed, onToggleRail }: NotesCalendarProp
   const createDaily = async (): Promise<void> => {
     if (creating || selected === '') return
     setCreating(true)
+    // 创建要等磁盘;来源按点击时的日历状态捕获,返回时才能回到同一天
+    const origin = calendarOrigin()
     try {
       const result = await openOrCreateDaily(selected)
       if (result.templateMissing) {
         showToast(t('notes.daily.templateMissing'), '#fbbf24', 'fa-triangle-exclamation')
       }
-      openNoteDoc(result.id)
+      openNoteDoc(result.id, origin)
     } catch (err) {
       showToast(cleanIpcErrorMessage(err), '#f87171', 'fa-circle-exclamation')
     } finally {
@@ -334,7 +336,7 @@ export function NotesCalendar({ railCollapsed, onToggleRail }: NotesCalendarProp
                       type="button"
                       className="notes-cal-action"
                       data-calendar-open-daily
-                      onClick={() => openNoteDoc(dailyEntry.id)}
+                      onClick={() => openNoteDoc(dailyEntry.id, calendarOrigin())}
                     >
                       <i className="fa-regular fa-calendar-check" aria-hidden="true" />
                       {t('notes.calendar.openDaily')}
@@ -359,7 +361,7 @@ export function NotesCalendar({ railCollapsed, onToggleRail }: NotesCalendarProp
                         data-calendar-entry
                         data-note-id={entry.id}
                         data-daily={entry.isDaily ? 'true' : undefined}
-                        onClick={() => openNoteDoc(entry.id)}
+                        onClick={() => openNoteDoc(entry.id, calendarOrigin())}
                       >
                         <span className="notes-cal-entry-top">
                           <span className="notes-cal-entry-title">{entry.title}</span>

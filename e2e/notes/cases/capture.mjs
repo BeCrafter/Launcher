@@ -102,7 +102,7 @@ export default [
       ok(entry !== null, '左栏底部有便签入口')
       ok(entry.visible, '入口可见')
       ok(entry.inFooter, '入口在左栏底栏里')
-      eq(entry.label, '快速便签', '按钮文字')
+      eq(entry.label, '便签', '按钮文字')
 
       await ctx.cdp.eval(`document.querySelector('[data-rail-capture]')?.click()`)
       await ctx.quickNoteWindow()
@@ -2171,17 +2171,26 @@ export default [
       clearStickies(ctx.profileDir)
       await ctx.openQuickNote()
       const q = await ctx.quickNoteWindow()
+      // 图钉换成自绘斜钉,但仍和药丸里的外观 / 收起按钮共用同一个 14px 槽;
+      // 描边保持图标自带的 1.75。
       const pin = await q.json(`(() => {
         const el = document.querySelector('.quick-note-close')
+        const svg = el?.querySelector('svg')
+        const path = svg?.querySelector('path')
         return {
           label: el?.getAttribute('aria-label') ?? '',
           text: el?.textContent?.trim() ?? '',
-          svg: el?.querySelector('svg') !== null
+          svg: svg !== null,
+          svgW: Math.round(svg?.getBoundingClientRect().width ?? 0),
+          svgH: Math.round(svg?.getBoundingClientRect().height ?? 0),
+          stroke: path === null || path === undefined ? 0 : Number.parseFloat(getComputedStyle(path).strokeWidth)
         }
       })()`)
       eq(pin.label, '取消钉住', '可访问名')
       eq(pin.text, '', '按钮里没有 ×')
       ok(pin.svg === true, '里面是图钉')
+      ok(pin.svgW === 14 && pin.svgH === 14, `图钉和旁边按钮同为 14px 槽(实际 ${pin.svgW}×${pin.svgH})`)
+      eq(pin.stroke, 1.75, '描边保持 1.75')
       await ctx.quickNoteType('再钉一次\n第二行还在')
       await ctx.waitForNode(
         async () =>

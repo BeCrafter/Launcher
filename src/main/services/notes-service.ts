@@ -85,6 +85,7 @@ import {
   assembleFile,
   bodyText,
   patchFrontmatter,
+  readForeignProperties,
   readFrontmatter,
   renderFrontmatter,
   splitFrontmatter,
@@ -437,6 +438,9 @@ export function createNotesService(opts: {
   function parse(id: string, text: string, mtimeMs: number, size: number, birthMs: number): Parsed {
     const split = splitFrontmatter(text)
     const { fields, issues, refsUnparsed } = readFrontmatter(split)
+    // 聚合视图的属性索引:只有可解析的 frontmatter 才有;空对象不写进 meta
+    const properties =
+      split.present && !split.opaque ? readForeignProperties(split.lines) : {}
     // 旧版本可能把实时档占位写进了磁盘：读出来时统一自愈，摘要 / 搜索 / AI / 编辑器
     // 都拿到干净正文。下次保存时修复结果落盘。
     const body = repairSourceSentinels(bodyText(split))
@@ -474,6 +478,7 @@ export function createNotesService(opts: {
         ...(fields.stickyShade !== undefined ? { stickyShade: fields.stickyShade } : {}),
         excerpt: excerptOf(body),
         ...(fields.date !== undefined ? { date: fields.date } : {}),
+        ...(Object.keys(properties).length > 0 ? { properties } : {}),
         ...(tasks.total > 0 ? { tasks } : {}),
         ...(links.length > 0 ? { links } : {}),
         mtimeMs,

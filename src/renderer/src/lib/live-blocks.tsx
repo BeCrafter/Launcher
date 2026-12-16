@@ -13,6 +13,8 @@ import { createRoot, type Root } from 'react-dom/client'
 import { t } from '../i18n'
 import { MathBlock } from '../modules/notes/MathBlock'
 import { MermaidBlock } from '../modules/notes/MermaidBlock'
+import { ServiceCard } from '../modules/notes/ServiceCard'
+import { parseServiceFence } from './service-card'
 import { renderMarkdown, type CalloutKind, type MarkdownOptions } from './markdown'
 import { resolvePreviewSrc } from './note-asset'
 
@@ -26,6 +28,8 @@ function liveOptions(): MarkdownOptions {
     resolveEmbed: resolvePreviewSrc,
     renderMath: (tex, display) => <MathBlock tex={tex} display={display} />,
     renderDiagram: (block) => <MermaidBlock code={block.code} />,
+    renderService: (block) =>
+      parseServiceFence(block.code) === null ? null : <ServiceCard code={block.code} />,
     calloutLabel: (kind: CalloutKind) => t(`notes.callout.${kind}`),
     copyCodeLabel: t('common.copy')
   }

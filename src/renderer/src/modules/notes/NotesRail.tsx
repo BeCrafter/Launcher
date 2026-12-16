@@ -34,13 +34,20 @@ import { confirmDangerous } from '../../lib/elevation'
 import { useRailResize } from '../../lib/use-rail-resize'
 import { useFilesStore } from '../../state/files-store'
 import { useNotesStore } from '../../state/notes-store'
+import { useNotesViewsStore } from '../../state/notes-views-store'
 import { useSettingsStore } from '../../state/settings-store'
 import { showToast } from '../../lib/utils'
 import { cleanIpcErrorMessage } from '../../lib/ipc-error'
 import { openOrCreateDaily } from '../../lib/daily-note'
 import { isDailyNote, resolveDailyDir } from '../../lib/note-template'
 import { todayDate } from '../../lib/notes-calendar'
-import { openCalendarView, openFileDoc, openNoteDoc, useActiveDocKind } from './doc-actions'
+import {
+  openCalendarView,
+  openFileDoc,
+  openNoteDoc,
+  openViewsView,
+  useActiveDocKind
+} from './doc-actions'
 import { NotesNewMenu, type NewItemKind } from './NotesNewMenu'
 
 /**
@@ -519,6 +526,7 @@ export function NotesRail(): React.JSX.Element {
   const expanded = useNotesStore((s) => s.expanded)
   const selectedFolder = useNotesStore((s) => s.selectedFolder)
   const calendarOpen = useNotesStore((s) => s.calendarOpen)
+  const viewsOpen = useNotesViewsStore((s) => s.open)
   const loaded = useNotesStore((s) => s.loaded)
   const error = useNotesStore((s) => s.error)
   const truncated = useNotesStore((s) => s.truncated)
@@ -620,6 +628,8 @@ export function NotesRail(): React.JSX.Element {
   const [fileDragTarget, setFileDragTarget] = useState<string | null>(null)
   const railRef = useRef<HTMLDivElement | null>(null)
   const [scrolling, setScrolling] = useState(false)
+  /** 列表离开顶部。交界的渐变挂这个,不挂停手就摘掉的 scrolling。 */
+  const [listScrolled, setListScrolled] = useState(false)
   const scrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(
     () => () => {
@@ -1149,6 +1159,8 @@ export function NotesRail(): React.JSX.Element {
 
   const onListScroll = (): void => {
     syncThumb()
+    const top = listRef.current?.scrollTop ?? 0
+    setListScrolled(top > 0)
     // 拖拽中滚动(滚轮或贴边自动滚)后,插入线要按新位置重算,否则松手会落到别处
     const session = pinSessionRef.current
     if (session !== null && session.active) {
@@ -2485,7 +2497,7 @@ export function NotesRail(): React.JSX.Element {
         </div>
       )}
 
-      <div className="notes-rail-listwrap">
+      <div className="notes-rail-listwrap" data-scrolled={listScrolled ? 'true' : undefined}>
       {/* 移动还没结束。同盘 rename 很快,超过约 200ms 才挂上,避免一闪。
           不做确定百分比:rename 没有字节进度可报,用户看到的等待是这次 IPC 加上随后的整棵重扫。 */}
       {showMoving && (
@@ -2678,6 +2690,7 @@ export function NotesRail(): React.JSX.Element {
       </div>
 
       <div className="notes-rail-ft">
+        {/* 今日仪表盘不再常驻底栏(太挤),入口收进 ⌘K 命令面板 */}
         {/* 日历是聚合视图,不是某一篇笔记 —— 和便签一样常驻,不依赖「新增」菜单 */}
         <button
           type="button"
@@ -2692,6 +2705,20 @@ export function NotesRail(): React.JSX.Element {
           <i className="fa-regular fa-calendar" />
           <span>{t('notes.calendar.rail')}</span>
         </button>
+        {/* 聚合视图(表格 / 看板):同样是常驻入口,不占「新增」菜单 */}
+        <button
+          type="button"
+          className="notes-rail-capture"
+          data-rail-views="true"
+          data-active={viewsOpen ? 'true' : undefined}
+          title={t('notes.views.rail')}
+          aria-label={t('notes.views.rail')}
+          aria-pressed={viewsOpen}
+          onClick={() => openViewsView()}
+        >
+          <i className="fa-solid fa-table-columns" />
+          <span>{t('notes.views.rail')}</span>
+        </button>
         {/* 常驻入口:不依赖「新增」菜单,目录为空时也在 —— 否则用户根本发现不了便签 */}
         <button
           type="button"
@@ -2702,16 +2729,16 @@ export function NotesRail(): React.JSX.Element {
           onClick={() => void window.launcher.quickNote.open()}
         >
           <i className="fa-solid fa-bolt" />
-          <span>{t('notes.new.quickNote')}</span>
+          <span>{t('notes.rail.quickNote')}</span>
         </button>
         <button
           type="button"
           className="notes-rail-dir"
-          title={dir}
+          title={`${t('notes.rail.openDir')} · ${dir}`}
+          aria-label={t('notes.rail.openDir')}
           onClick={() => void window.launcher.notes.reveal()}
         >
-          <i className="fa-regular fa-folder-open" />
-          <span>{dir}</span>
+          <i className="fa-regular fa-folder-open" aria-hidden="true" />
         </button>
       </div>
 

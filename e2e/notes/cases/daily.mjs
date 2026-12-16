@@ -611,16 +611,9 @@ export default [
         '日记视图 key 独立记录'
       )
 
-      // 日记不在左栏逐篇铺开,点到的是普通笔记。它只有一枚切换,指向与当前档相反的那一档。
-      const opened = await ctx.cdp.eval(`(() => {
-        const row = [...document.querySelectorAll('.notes-row[data-note-id]')].find(
-          (el) => el.dataset.noteId !== '' && !el.dataset.noteId.endsWith(${JSON.stringify(date)})
-        )
-        if (row === undefined) return false
-        row.click()
-        return true
-      })()`)
-      ok(opened === true, '点开一篇普通笔记')
+      // 按标题回主笔记,不点左栏第一行 —— 导入用例可能在那里留下文件行。
+      // 普通笔记只有一枚实时/源码按钮,断言在下面。
+      await ctx.ensureMainNote()
       await ctx.cdp.waitFor(
         `(() => {
           const btns = [...document.querySelectorAll('.notes-mode-btn')]

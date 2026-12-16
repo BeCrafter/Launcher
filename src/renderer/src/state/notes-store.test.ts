@@ -47,6 +47,7 @@ vi.mock('./files-store', () => ({
 }))
 
 import { useNotesStore } from './notes-store'
+import { useNotesViewsStore } from './notes-views-store'
 import { todayDate } from '../lib/notes-calendar'
 
 /** files-store 被桩掉了,移动用例用这个对象模拟「当前打开的文件」。 */
@@ -937,3 +938,193 @@ describe('notes-store:日记视图模式与待定的一天', () => {
   })
 })
 
+describe('notes-store:今日页', () => {
+  beforeEach(() => {
+    seed([])
+    useNotesViewsStore.getState().close()
+    useNotesStore.setState({
+      calendarOpen: false,
+      calendarMonth: '',
+      calendarSelected: '',
+      todayOpen: false,
+      pendingDay: null,
+      selectedFolder: ''
+    })
+  })
+
+  it('openToday 与日历 / 待定日 / 聚合视图 / 目录选中互斥', () => {
+    useNotesStore.setState({
+      calendarOpen: true,
+      pendingDay: '2026-01-01',
+      selectedFolder: '目录'
+    })
+    useNotesViewsStore.getState().openViews('kanban')
+
+    useNotesStore.getState().openToday()
+
+    const s = useNotesStore.getState()
+    expect(s.todayOpen).toBe(true)
+    expect(s.calendarOpen).toBe(false)
+    expect(s.pendingDay).toBeNull()
+    expect(s.selectedFolder).toBe('')
+    expect(useNotesViewsStore.getState().open).toBe(false)
+  })
+
+  it('打开日历 / 选目录 / 待定的一天都会关掉今日', () => {
+    useNotesStore.setState({ todayOpen: true })
+    useNotesStore.getState().openCalendar()
+    expect(useNotesStore.getState().todayOpen).toBe(false)
+
+    useNotesStore.setState({ todayOpen: true })
+    useNotesStore.getState().setSelectedFolder('目录')
+    expect(useNotesStore.getState().todayOpen).toBe(false)
+
+    useNotesStore.setState({ todayOpen: true })
+    useNotesStore.getState().openPendingDay('2026-01-02')
+    expect(useNotesStore.getState().todayOpen).toBe(false)
+  })
+
+  it('任何路径打开笔记都会关掉今日', async () => {
+    useNotesStore.setState({ todayOpen: true })
+    mocks.read.mockResolvedValue(noteOf('a', '正文'))
+    await useNotesStore.getState().open('a')
+    expect(useNotesStore.getState().todayOpen).toBe(false)
+    expect(useNotesStore.getState().currentId).toBe('a')
+  })
+
+  it('closeToday 只关今日,不动其他状态', () => {
+    useNotesStore.setState({ todayOpen: true, calendarOpen: false })
+    useNotesStore.getState().closeToday()
+    expect(useNotesStore.getState().todayOpen).toBe(false)
+  })
+})
+
+describe('notes-store:文档属性', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    mocks.toast.mockReset()
+    mocks.list.mockReset()
+    mocks.read.mockReset()
+    mocks.save.mockReset()
+    mocks.search.mockReset()
+    mocks.list.mockResolvedValue({
+      notes: [],
+      folders: [],
+      files: [],
+      dir: '',
+      truncated: 0,
+      truncatedFiles: 0,
+      error: null
+    })
+    mocks.search.mockResolvedValue([])
+  })
+
+  afterEach(() => {
+    vi.clearAllTimers()
+    vi.useRealTimers()
+  })
+
+  function noted(extra: Partial<Note> = {}): Note {
+    return {
+      ...noteOf('A', '正文'),
+      properties: { status: '待办', priority: '高' },
+      date: '2026-11-24',
+      ...extra
+    }
+  }
+
+  async function opened(extra: Partial<Note> = {}): Promise<Note> {
+    const note = noted(extra)
+    seed([note])
+    mocks.read.mockResolvedValue(note)
+    mocks.save.mockImplementation(async () => ({ ok: true, note }))
+    await useNotesStore.getState().open('A')
+    return note
+  }
+
+  it('打开笔记时带出属性与 date，并记下基线', async () => {
+    await opened()
+    const d = useNotesStore.getState().draft!
+    expect(d.properties).toEqual({ status: '待办', priority: '高' })
+    expect(d.propertyBase).toEqual(d.properties)
+    expect(d.date).toBe('2026-11-24')
+    expect(d.dateBase).toBe('2026-11-24')
+  })
+
+  it('保存只带差异：改一条属性只发这一条', async () => {
+    await opened()
+    useNotesStore.getState().setProperty('status', '进行中')
+    expect(useNotesStore.getState().dirty).toBe(true)
+    await useNotesStore.getState().flush()
+    const input = mocks.save.mock.calls.at(-1)![0]
+    expect(input.meta.properties).toEqual({ status: '进行中' })
+    expect(input.meta.date).toBeUndefined() // 没变就不发
+    expect(useNotesStore.getState().draft!.propertyBase).toEqual({
+      status: '待办',
+      priority: '高'
+    })
+  })
+
+  it('删除属性发 null；清除日期发 null', async () => {
+    await opened()
+    useNotesStore.getState().deleteProperty('status')
+    useNotesStore.getState().setDate('')
+    await useNotesStore.getState().flush()
+    const input = mocks.save.mock.calls.at(-1)![0]
+    expect(input.meta.properties).toEqual({ status: null })
+    expect(input.meta.date).toBeNull()
+  })
+
+  it('新增属性与改日期一起保存', async () => {
+    const note = await opened()
+    mocks.save.mockImplementation(async () => ({
+      ok: true,
+      note: {
+        ...note,
+        properties: { status: '待办', priority: '高', owner: '甲' },
+        date: '2026-12-01'
+      }
+    }))
+    useNotesStore.getState().setProperty('owner', '甲')
+    useNotesStore.getState().setDate('2026-12-01')
+    await useNotesStore.getState().flush()
+    const input = mocks.save.mock.calls.at(-1)![0]
+    expect(input.meta.properties).toEqual({ owner: '甲' })
+    expect(input.meta.date).toBe('2026-12-01')
+    expect(useNotesStore.getState().draft!.propertyBase.owner).toBe('甲')
+    expect(useNotesStore.getState().draft!.dateBase).toBe('2026-12-01')
+  })
+
+  it('非法键 / 系统键 / 空值 / 非法日期都不进草稿，也不标脏', async () => {
+    await opened()
+    const before = useNotesStore.getState().draft
+    useNotesStore.getState().setProperty('title', 'x')
+    useNotesStore.getState().setProperty('has space', 'x')
+    useNotesStore.getState().setProperty('status', '   ')
+    useNotesStore.getState().setDate('2026-02-30')
+    const after = useNotesStore.getState().draft
+    expect(after).toBe(before)
+    expect(useNotesStore.getState().dirty).toBe(false)
+  })
+
+  it('保存期间又改属性：回写基线但保持 dirty，再存一次', async () => {
+    const note = await opened()
+    let resolve!: (v: unknown) => void
+    mocks.save.mockImplementationOnce(
+      (input: unknown) =>
+        new Promise((r) => {
+          resolve = r
+        })
+    )
+    useNotesStore.getState().setProperty('status', '进行中')
+    const flushing = useNotesStore.getState().flush()
+    useNotesStore.getState().setProperty('status', '完成')
+    resolve({ ok: true, note })
+    await flushing
+    await settle()
+    const d = useNotesStore.getState().draft!
+    expect(d.properties.status).toBe('完成')
+    expect(d.propertyBase.status).toBe('待办') // 基线来自这次保存的回读
+    expect(useNotesStore.getState().dirty).toBe(true) // 第二次改动仍待保存
+  })
+})

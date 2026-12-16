@@ -26,12 +26,15 @@ import { $node } from '@milkdown/kit/utils'
 import type { Node as ProseNode } from '@milkdown/prose/model'
 import { Decoration, DecorationSet, type EditorView } from '@milkdown/prose/view'
 import type { Options } from 'remark-stringify'
+import remarkGfm from 'remark-gfm'
+import remarkParse from 'remark-parse'
+import { unified } from 'unified'
 import { releaseSourceMarks, holdSourceMarks, SOURCE_MARK } from './source-marks'
 import { DETAILS_MARKDOWN } from './live-details'
 import { decimalizeListMarkers, fenceStep, formatListMarkers, normalizeBulletMarkers } from '../../../lib/list-markers'
 import { LIVE_GAP } from '../../../lib/live-block'
 import { buildPreviewOutline } from '../../../lib/preview-outline'
-import { QUOTE_PREFIX_RE } from '../../../lib/md-list-syntax'
+import { parseListLine, QUOTE_PREFIX_RE, THEMATIC_BREAK_RE } from '../../../lib/md-list-syntax'
 
 /** 挂到 Crepe 上，必须在 create 之前。 */
 export function useSourceSchema(
@@ -624,6 +627,9 @@ interface MdNode {
   value?: string
   children?: MdNode[]
   label?: string | null
+  ordered?: boolean | null
+  /** remark 的列表松紧；没写、`null` 都按「没有空行」处理。 */
+  spread?: boolean | null
   /** 任务项（mdast `listItem` 的勾选状态；普通列表项是 `null` 或没有这个键）。 */
   checked?: boolean | null
   /** 折叠块属性（mdast 节点类型是 `detailsBlock`）。 */
@@ -809,12 +815,17 @@ const detailsBlockOut = (
  *   · 七到十级标题（GFM 只认六级）；
  *   · 提示块的标题行与正文拆开；
  *   · 裸网址自动链接、引用式链接、脚注预览都不认，还原成原文文字。
+ *   · 宽松任务项（`-[]` / `- []` / `- [x]文字`）按预览的口径拆成真任务项。
  * Setext 标题与定义行在解析前就已经改写（见 `neutralizeSetext` /
  * `escapeReferenceDefinitions`），走到这里不会再有对应的节点。
  */
-export const remarkLiveSource = () => (tree: MdNode, file?: { value?: unknown }) => {
-  const source = typeof file?.value === 'string' ? file.value : ''
-  const walk = (node: MdNode): void => {
+export const remarkLiveSource =
+  (options?: { source?: string }) => (tree: MdNode, file?: { value?: unknown }) => {
+    // 单元测试把源码放在选项里。Milkdown 走 unified，源码在 file 上。
+    // 测试的 runSync 会把源码字符串再传一遍，file.value 是空串，不能盖掉选项。
+    const fromFile = typeof file?.value === 'string' && file.value !== '' ? file.value : ''
+    const source = options?.source || fromFile
+    const walk = (node: MdNode): void => {
     const children = node.children
     if (children === undefined) return
     mergeDetailsBlocks(children)
@@ -840,6 +851,7 @@ export const remarkLiveSource = () => (tree: MdNode, file?: { value?: unknown })
     }
   }
   walk(tree)
+  adoptLooseTasks(tree, source)
   literalizeSourceOf(tree, source)
 }
 
@@ -932,6 +944,337 @@ function adoptBareTaskItems(list: MdNode): void {
     item.checked = match[1] !== ' '
     first.children = []
   }
+}
+
+/**
+ * GFM 不认的任务写法，按预览同一份 `parseListLine` 拆成真任务项。
+ *
+ * remark 把 `-[]` 整行当成普通段落，把 `- [] 文字` / `- [x]文字` 的括号留在
+ * 列表项正文里。这里按源码行切开：每一行自己成一项，勾选状态和括号后面的
+ * 行内标记都留下。`- [x](url)` 这种链接不是任务，`parseListLine` 已经排除。
+ * 只动解析结果，不改源码。
+ */
+function adoptLooseTasks(node: MdNode, source: string): void {
+  const children = node.children
+  if (children === undefined) return
+  for (let index = 0; index < children.length; index += 1) {
+    const child = children[index]
+    if (child.type === 'paragraph') {
+      const next = children[index + 1]
+      const joined = joinGluedTaskRun(child, next, source)
+      const lists = looseTaskParagraph(joined ?? child, source)
+      if (lists !== null) {
+        const remove = joined === null ? 1 : 2
+        children.splice(index, remove, ...lists)
+        index += lists.length - 1
+        continue
+      }
+    } else if (child.type === 'list') {
+      // 插进发生在列表内部，不改父级的兄弟数量。只走一遍：
+      // 尾部宽松行一次性剥完，再扫会把刚拆出的项又拆一遍。
+      splitLooseTaskItems(child)
+    }
+    adoptLooseTasks(child, source)
+  }
+}
+
+/**
+ * GFM 把贴着括号的标记当普通文字，紧接着的标准空格写法又开了新列表，
+ * 两段之间没有空行。源码里它们是连着的任务行时，拼成一段再统一拆。
+ */
+function joinGluedTaskRun(paragraph: MdNode, next: MdNode | undefined, source: string): MdNode | null {
+  if (next === undefined || next.type !== 'list' || next.children?.length !== 1) return null
+  const head = sourceLinesOf(paragraph, source)
+  const tailNode = next.children[0].children?.[0] ?? next
+  const tail = sourceLinesOf(tailNode, source)
+  if (head === null || tail === null) return null
+  const rows = source.split('\n')
+  const headAt = rows.indexOf(head[0].quote + head[0].text)
+  const tailAt = rows.indexOf(tail[0].quote + tail[0].text)
+  if (headAt < 0 || tailAt !== headAt + head.length) return null
+  const lines = [...head, ...tail]
+  if (lines.some((line) => looseTaskOf(line.text, line.quote) === null)) return null
+  return {
+    type: 'paragraph',
+    children: [{ type: 'text', value: lines.map((line) => line.text).join('\n') }]
+  }
+}
+
+/** 一段全是宽松任务行时，换成一个或多个列表；否则不动。 */
+function looseTaskParagraph(paragraph: MdNode, source: string): MdNode[] | null {
+  const lines = sourceLinesOf(paragraph, source)
+  if (lines === null) return null
+  const lists = looseTaskLists(lines)
+  if (lists === null) return null
+  return lists
+}
+
+/**
+ * 列表项正文里夹着的宽松任务行拆出去。
+ *
+ * GFM 会把贴着的下一行吞进同一项，正文是 `[] xxxx\n-[] xsss`，或者标准任务
+ * 带着 `标准\n-[] 宽松`。按换行从末尾剥，每一行再用 `parseListLine` 认一次。
+ * 原项已经是任务时，头段留在原项，但要把尾部那几行从正文里拿掉，否则下一次
+ * 还会看见同一行。行内标记留在原节点上，不按拼出来的纯文字重解析。
+ */
+function splitLooseTaskItems(list: MdNode): void {
+  const items = list.children
+  if (items === undefined) return
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index]
+    if (item.type !== 'listItem') continue
+    const first = item.children?.[0]
+    if (first === undefined || first.type !== 'paragraph') continue
+    const children = first.children ?? []
+    const text = nodeText(first)
+    if (text === null) continue
+    if (!text.includes('\n')) {
+      const only = looseTaskText(text) ?? looseTaskText(`-${text}`)
+      if (only === null) continue
+      const kept = dropTaskMark(children, text.length - only.contentText.length)
+      if (kept === null) continue
+      if (typeof item.checked !== 'boolean') item.checked = only.checked
+      first.children = kept
+      continue
+    }
+    const rows = text.split('\n')
+    const tail: LooseTask[] = []
+    for (let row = rows.length - 1; row >= 1; row -= 1) {
+      const task = looseTaskText(rows[row]) ?? looseTaskText(`-${rows[row]}`)
+      if (task === null) break
+      tail.unshift(task)
+    }
+    if (tail.length === 0) continue
+    const headText = rows.slice(0, rows.length - tail.length).join('\n')
+    const alreadyTask = typeof item.checked === 'boolean'
+    const headNodes = dropSuffix(children, text.length - headText.length) ?? taskContentNodes(headText)
+    if (alreadyTask) {
+      first.children = headNodes
+    } else if (!headText.includes('\n')) {
+      const head = looseTaskText(headText) ?? looseTaskText(`-${headText}`)
+      if (head !== null) {
+        const kept = dropTaskMark(headNodes, headText.length - head.contentText.length)
+        item.checked = head.checked
+        first.children = kept ?? head.content
+      } else {
+        const cut = headText.lastIndexOf('[')
+        const glued = cut > 0 ? looseTaskText(`-${headText.slice(cut)}`) : null
+        if (glued === null) {
+          first.children = headNodes
+        } else {
+          first.children = taskContentNodes(headText.slice(0, cut))
+          tail.unshift(glued)
+        }
+      }
+    } else {
+      first.children = headNodes
+    }
+    const spread = typeof list.spread === 'boolean' ? list.spread : undefined
+    const siblings = tail.map((task) => taskItem(task, spread))
+    items.splice(index + 1, 0, ...siblings)
+    index += siblings.length
+  }
+}
+
+interface LooseTask {
+  ordered: boolean
+  checked: boolean
+  content: MdNode[]
+  /** 正文的纯文字长度，用来从原节点上切掉任务括号。 */
+  contentText: string
+}
+
+/**
+ * 一段正文是不是宽松任务。
+ * 第一段的列表标记已被 GFM 吃掉，正文以 `[]` / `[x]` 开头。给它补一个
+ * 不带空格的 `-`，解析结果才是宽松而不是标准写法。
+ */
+function looseTaskText(text: string): LooseTask | null {
+  const syntax = parseListLine(text)
+  if (syntax === null || !syntax.task || syntax.canonical) return null
+  return {
+    ordered: syntax.ordered,
+    checked: syntax.checked,
+    content: taskContentNodes(syntax.content),
+    contentText: syntax.content
+  }
+}
+
+/**
+ * 从段落的子节点里去掉开头 `mark` 个字符（任务括号和它后面的空白）。
+ * 切点落在某个节点中间时只对纯文字节点切，切到行内标记上就放弃。
+ */
+function dropTaskMark(children: MdNode[], mark: number): MdNode[] | null {
+  if (mark <= 0) return children
+  let rest = mark
+  const out: MdNode[] = []
+  let started = false
+  for (const child of children) {
+    if (started) {
+      out.push(child)
+      continue
+    }
+    const text = nodeText(child)
+    if (text === null) return null
+    if (text.length <= rest) {
+      rest -= text.length
+      if (rest === 0) started = true
+      continue
+    }
+    if (child.type !== 'text' || child.value === undefined) return null
+    out.push({ ...child, value: child.value.slice(rest) })
+    started = true
+  }
+  return started || mark === 0 ? out : null
+}
+
+/** 去掉节点文字末尾 count 个字符。切到非文字节点中间就放弃。 */
+function dropSuffix(children: MdNode[], count: number): MdNode[] | null {
+  if (count <= 0) return children
+  const out = children.slice()
+  let rest = count
+  while (out.length > 0 && rest > 0) {
+    const last = out[out.length - 1]
+    const text = nodeText(last)
+    if (text === null) return null
+    if (text.length <= rest) {
+      rest -= text.length
+      out.pop()
+      continue
+    }
+    if (last.type === 'text' && last.value !== undefined) {
+      const value = last.value.slice(0, last.value.length - rest)
+      if (value === '') out.pop()
+      else out[out.length - 1] = { ...last, value }
+      return out
+    }
+    if (last.children !== undefined) {
+      const trimmed = dropSuffix(last.children, rest)
+      if (trimmed === null) return null
+      if (trimmed.length === 0) out.pop()
+      else out[out.length - 1] = { ...last, children: trimmed }
+      return out
+    }
+    return null
+  }
+  return out
+}
+
+function taskItem(task: LooseTask, spread: boolean | undefined): MdNode {
+  return {
+    type: 'listItem',
+    checked: task.checked,
+    ...(typeof spread === 'boolean' ? { spread } : {}),
+    children: [{ type: 'paragraph', children: task.content }]
+  }
+}
+
+interface SourceLine {
+  text: string
+  quote: string
+}
+
+/**
+ * 节点覆盖的源码按换行切开。
+ *
+ * 编辑器里的 mdast 不带 position，不能按偏移切。段落的文字值和源码行一对一
+ * （引用前缀 remark 已经剥掉），所以按文字值找回每一行。对不上就不拆。
+ */
+function sourceLinesOf(node: MdNode, source: string): SourceLine[] | null {
+  const text = nodeText(node)
+  if (text === null) return null
+  const wanted = text.split('\n')
+  const rows = source.split('\n')
+  const found: number[] = []
+  let from = 0
+  for (const value of wanted) {
+    let at = rows.indexOf(value, from)
+    if (at < 0) {
+      // GFM 不认贴着括号的标记，`-[] 甲` 整行落进段落文字。剥掉引用前缀再对一次。
+      // 有空格的 `- [] 甲` 则把标记吃掉，段落里只剩 `[] 甲`，补回标记再对。
+      at = rows.findIndex((row, index) => {
+        if (index < from) return false
+        const body = row.replace(QUOTE_PREFIX_RE, '')
+        return body === value || body.replace(/^([-*+]|\d{1,9}[.)])\s+/, '') === value
+      })
+    }
+    if (at < 0) return null
+    found.push(at)
+    from = at + 1
+  }
+  return found.map((at) => {
+    const row = rows[at]
+    const quote = QUOTE_PREFIX_RE.exec(row)?.[1] ?? ''
+    return { text: row.slice(quote.length), quote }
+  })
+}
+
+/** 段落的纯文字。夹着行内标记时按子节点拼，拼不出文字就放弃。 */
+function nodeText(node: MdNode): string | null {
+  if (node.type === 'text') return node.value ?? ''
+  if (node.type === 'break') return '\n'
+  const children = node.children
+  if (children === undefined) return null
+  let out = ''
+  for (const child of children) {
+    const text = nodeText(child)
+    if (text === null) return null
+    out += text
+  }
+  return out
+}
+
+/** 这些行全是同一层、同一种宽松任务时收成列表；夹着别的行就放弃。 */
+function looseTaskLists(lines: readonly SourceLine[]): MdNode[] | null {
+  const groups: { ordered: boolean; items: MdNode[] }[] = []
+  let current: { ordered: boolean; items: MdNode[] } | null = null
+  for (const line of lines) {
+    const task = looseTaskOf(line.text, line.quote)
+    if (task === null) return null
+    if (current === null || current.ordered !== task.ordered) {
+      current = { ordered: task.ordered, items: [] }
+      groups.push(current)
+    }
+    current.items.push({
+      type: 'listItem',
+      spread: false,
+      checked: task.checked,
+      children: [{ type: 'paragraph', children: task.content }]
+    })
+  }
+  if (groups.length === 0) return null
+  return groups.map((group) => ({
+    type: 'list',
+    ordered: group.ordered,
+    spread: false,
+    children: group.items
+  }))
+}
+
+/** 一行是不是预览认的宽松任务。链接、分隔线和普通列表行都不是。 */
+function looseTaskOf(
+  text: string,
+  quote: string
+): { ordered: boolean; checked: boolean; content: MdNode[] } | null {
+  if (THEMATIC_BREAK_RE.test(text)) return null
+  const syntax = parseListLine(`${quote}${text}`)
+  if (syntax === null || !syntax.task || syntax.canonical) return null
+  if (syntax.quote !== quote) return null
+  if (syntax.indent !== '') return null
+  return {
+    ordered: syntax.ordered,
+    checked: syntax.checked,
+    content: taskContentNodes(syntax.content)
+  }
+}
+
+/** 括号后面的正文。行内标记要重新解析，不能整段当文字。 */
+function taskContentNodes(content: string): MdNode[] {
+  if (content === '') return []
+  const tree = unified().use(remarkParse).use(remarkGfm, { singleTilde: false }).parse(content) as unknown as MdNode
+  const only = tree.children ?? []
+  if (only.length === 1 && only[0].type === 'paragraph') return only[0].children ?? []
+  return [{ type: 'text', value: content }]
 }
 
 /** 提示块第一段里的软换行拆成独立段落，标题行才只包住第一行。 */

@@ -23,6 +23,7 @@ import {
   OUTLINE_EDGE_SPEED,
   OUTLINE_FOLLOW_MS,
   outlineEdgeEnds,
+  outlineJumpDuration,
   outlineTickScrollTarget,
   pickActiveHeadingKey,
   pinnedActiveKey,
@@ -120,6 +121,22 @@ export function PreviewOutlineRail({
   const followRafRef = useRef<number | null>(null)
   /** 这一段跟随从哪、朝哪走。目标变了就从当前位置改跟,不重播上一段。 */
   const followRef = useRef<{ from: number; to: number; started: number } | null>(null)
+  const jumpRafRef = useRef<number | null>(null)
+  /** 这一帧自己写下的 scrollTop。滚动事件里对不上它,就是用户或外部把位置改了。 */
+  const jumpWrittenRef = useRef<number | null>(null)
+  /**
+   * 正文正在滑向目录点的那一节。位置按起点、终点和经过的毫秒算,
+   * 不读滚动条的当前值:分栏联动会在每一帧回写,读回来会越走越歪。
+   */
+  const jumpRef = useRef<{
+    from: number
+    to: number
+    started: number
+    duration: number
+    key: string
+    el: HTMLElement
+    desired: number
+  } | null>(null)
   /** 上一帧拇指对准的刻度。换了一篇笔记(旧键不在)时直接落上,不从旧位置滑过来。 */
   const thumbKeyRef = useRef<string | null>(null)
   const [edge, setEdge] = useState({ above: false, below: false })
@@ -144,6 +161,12 @@ export function PreviewOutlineRail({
     while (key !== null && !visible.has(key)) key = byKey.get(key)?.parentKey ?? null
     return key ?? rows[0]?.key ?? null
   }, [activeKey, headings, rows, visible])
+
+  const stopJump = useCallback((): void => {
+    if (jumpRafRef.current !== null) cancelAnimationFrame(jumpRafRef.current)
+    jumpRafRef.current = null
+    jumpRef.current = null
+  }, [])
 
   // ── 滚动跟随 ──
   // 布局没变时复用上次量到的位置;滚动事件只做一次区间比较,不反复读 rect。
@@ -174,6 +197,15 @@ export function PreviewOutlineRail({
     }
 
     const update = (): void => {
+      // 滑的过程中位置被别人改了(滚轮、拖滚动条、直接写 scrollTop)就停在那里。
+      // 自己逐帧写下的值已经记在 jumpWrittenRef,对得上就不算。
+      if (
+        jumpRef.current !== null &&
+        jumpWrittenRef.current !== null &&
+        Math.abs(pv.scrollTop - jumpWrittenRef.current) > 1
+      ) {
+        stopJump()
+      }
       if (raf !== 0) return
       raf = requestAnimationFrame(() => {
         raf = 0
@@ -204,7 +236,7 @@ export function PreviewOutlineRail({
       observer.disconnect()
       if (raf !== 0) cancelAnimationFrame(raf)
     }
-  }, [previewRef, headings, foldedKeys])
+  }, [previewRef, headings, foldedKeys, stopJump])
 
   // 展开时(以及展开期间当前节变化时)把当前项滚到列表中间,
   // 目录很长、当前节很靠下时也能一眼看到。
@@ -369,8 +401,26 @@ export function PreviewOutlineRail({
       if (edgeRafRef.current !== null) cancelAnimationFrame(edgeRafRef.current)
       if (scrollIdleRef.current !== null) window.clearTimeout(scrollIdleRef.current)
       stopFollow()
+      stopJump()
     }
-  }, [stopFollow])
+  }, [stopFollow, stopJump])
+
+  // 滑的过程中用户自己滚,就停在他滚到的地方。听滚轮和触摸,不听 scroll:
+  // 每一帧写入都会派发 scroll,拿它来取消会把自己停掉。
+  useEffect(() => {
+    const pv = previewRef.current
+    if (pv === null) return
+    const cancelOnUser = (): void => {
+      if (jumpRef.current === null) return
+      stopJump()
+    }
+    pv.addEventListener('wheel', cancelOnUser, { passive: true })
+    pv.addEventListener('touchmove', cancelOnUser, { passive: true })
+    return () => {
+      pv.removeEventListener('wheel', cancelOnUser)
+      pv.removeEventListener('touchmove', cancelOnUser)
+    }
+  }, [previewRef, stopJump])
 
   const onListScroll = useCallback((): void => {
     setScrolling(true)
@@ -403,20 +453,70 @@ export function PreviewOutlineRail({
       const body = previewFoldRoot(pv)
       const el = body === null ? null : findDirectHeading(body, heading.line)
       if (el === null) return
+      // 标题贴到滚动容器顶部以下 12px,并夹在能滚到的范围里。
       const desired = el.getBoundingClientRect().top - pv.getBoundingClientRect().top + pv.scrollTop - 12
       const max = Math.max(0, pv.scrollHeight - pv.clientHeight)
-      // Electron 里程序化平滑滚动不可靠;目录导航要的是准,不是动画。
-      pv.scrollTo({ top: Math.min(max, Math.max(0, desired)), behavior: 'instant' as ScrollBehavior })
-      const landed = pv.scrollTop
-      // 夹住了:标题到不了视口顶部。先钉住,再派发 scroll,下一帧才不会被侦察盖掉。
-      pinRef.current = desired - landed > 1 ? { key: heading.key, scrollTop: landed } : null
-      // 本环境的程序化滚动不一定派发 scroll(分栏联动与滚动跟随都靠它),手动补一次。
-      pv.dispatchEvent(new Event('scroll'))
-      // 高亮直接落位,不等下一帧测量。
-      setActiveKey(heading.key)
-      flashLocated(el)
+      const target = Math.min(max, Math.max(0, desired))
+      // 几乎没动,或用户关掉了动效:保持原来的瞬间落定。
+      // 不走浏览器的程序化平滑滚动:Electron 里不可靠,而且分栏是在滚动事件里
+      // 直接改另一边的 scrollTop,平滑会把每一次联动也做成动画。
+      if (Math.abs(target - pv.scrollTop) <= 1 || reducedMotion()) {
+        stopJump()
+        if (pv.scrollTop !== target) pv.scrollTop = target
+        const landed = pv.scrollTop
+        pinRef.current = desired - landed > 1 ? { key: heading.key, scrollTop: landed } : null
+        pv.dispatchEvent(new Event('scroll'))
+        setActiveKey(heading.key)
+        flashLocated(el)
+        return
+      }
+      jumpRef.current = {
+        from: pv.scrollTop,
+        to: target,
+        started: performance.now(),
+        duration: outlineJumpDuration(target - pv.scrollTop),
+        key: heading.key,
+        el,
+        desired
+      }
+      jumpWrittenRef.current = pv.scrollTop
+      // 上一段还在走:改跟新目标即可,不另开一帧循环。
+      if (jumpRafRef.current !== null) return
+      const step = (): void => {
+        const motion = jumpRef.current
+        const node = previewRef.current
+        if (motion === null || node === null) {
+          jumpRafRef.current = null
+          return
+        }
+        const next = stepOutlineFollow(
+          motion.from,
+          motion.to,
+          performance.now() - motion.started,
+          motion.duration
+        )
+        const done = next === motion.to
+        const whole = done ? motion.to : Math.round(next)
+        // 先记下要写的值,scrollTop 的赋值会同步派发 scroll。
+        jumpWrittenRef.current = whole
+        if (whole !== node.scrollTop) node.scrollTop = whole
+        if (done) {
+          // 先钉住再派发 scroll,滚动侦察才不会把当前项盖回它自己测到的那一节。
+          const landed = node.scrollTop
+          pinRef.current = motion.desired - landed > 1 ? { key: motion.key, scrollTop: landed } : null
+          node.dispatchEvent(new Event('scroll'))
+          setActiveKey(motion.key)
+          flashLocated(motion.el)
+          jumpRafRef.current = null
+          jumpRef.current = null
+          return
+        }
+        node.dispatchEvent(new Event('scroll'))
+        jumpRafRef.current = requestAnimationFrame(step)
+      }
+      jumpRafRef.current = requestAnimationFrame(step)
     },
-    [previewRef]
+    [previewRef, reducedMotion, stopJump]
   )
 
   const onBlur = (event: React.FocusEvent<HTMLDivElement>): void => {

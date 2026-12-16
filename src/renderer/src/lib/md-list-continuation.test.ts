@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { planMarkdownContinuation } from './md-list-continuation'
+import { planMarkdownContinuation, taskLineNormalize } from './md-list-continuation'
 
 describe('planMarkdownContinuation:宽松任务', () => {
   it('`-[]` → 当前行补成 `- [ ] `,下一行继续任务', () => {
@@ -36,6 +36,19 @@ describe('planMarkdownContinuation:宽松任务', () => {
       insert: '\n- [ ] ',
       caret: 13
     })
+  })
+
+  it('标准前缀不再改，空记号标成还没写完', () => {
+    expect(taskLineNormalize('- [ ] 甲')).toBeNull()
+    expect(taskLineNormalize('1. [ ] 甲')).toBeNull()
+    expect(taskLineNormalize('- [x](https://x)')).toBeNull()
+    expect(taskLineNormalize('-[] 甲')).toEqual({
+      from: 0,
+      to: 4,
+      insert: '- [ ] ',
+      empty: false
+    })
+    expect(taskLineNormalize('-[]')?.empty).toBe(true)
   })
 })
 

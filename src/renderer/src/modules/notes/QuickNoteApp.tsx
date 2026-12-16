@@ -11,7 +11,8 @@ import {
   type QuickNoteMoveInput,
   type QuickNotePinPayload,
   type QuickNoteResizeInput,
-  type QuickNoteSaveInput
+  type QuickNoteSaveInput,
+  type ServicesListPayload
 } from '@shared/ipc'
 import {
   QUICK_NOTE_SHADES,
@@ -24,6 +25,10 @@ import {
 } from '@shared/quick-note-appearance'
 import { QUICK_NOTE_MOTION_MS } from '@shared/quick-note-motion'
 import { useT } from '../../hooks/useT'
+import { hasServiceFence } from '../../lib/service-card'
+import { useAgentsStore } from '../../state/agents-store'
+import { useCronStore } from '../../state/cron-store'
+import { useServicesStore } from '../../state/services-store'
 import { useSettingsStore } from '../../state/settings-store'
 import { quickNoteDisplayTitle } from '../../lib/quick-note-live'
 import { QuickNoteEditor } from './QuickNoteEditor'
@@ -55,6 +60,24 @@ export function QuickNoteApp(): React.JSX.Element {
   const t = useT()
   const settings = useSettingsStore((s) => s.settings)
   const [text, setText] = useState('')
+  // 便签里也能贴服务卡片:有 ```service 围栏时自己订服务推送、并保持主进程的端口扫描。
+  // 这个小窗不走 bootstrap(那边常驻订阅是为整个主窗口),不自己订的话卡片永远停在初始空数据。
+  const hasServiceCard = hasServiceFence(text)
+  useEffect(() => {
+    if (!hasServiceCard) return
+    const off = window.launcher.onEvent(IPC_EVENTS.servicesUpdated, (payload) => {
+      if (payload) useServicesStore.getState().applyPayload(payload as ServicesListPayload)
+    })
+    void useServicesStore.getState().load().catch(() => {})
+    // 便签不走 bootstrap:启动项 / 定时任务也要自己拉一次,否则 agent / cron 卡片会误报「未找到」
+    void useAgentsStore.getState().load().catch(() => {})
+    void useCronStore.getState().load().catch(() => {})
+    void useServicesStore.getState().setActive(true).catch(() => {})
+    return () => {
+      off()
+      void useServicesStore.getState().setActive(false).catch(() => {})
+    }
+  }, [hasServiceCard])
   const [error, setError] = useState<string | null>(null)
   /** 收起成一条。只活在这张窗里,不写进文件;销毁后再钉上来仍是展开的 */
   const [collapsed, setCollapsed] = useState(false)
@@ -903,13 +926,20 @@ function DragDotsIcon(): React.JSX.Element {
 /** 图钉。点它仍是收起这张窗,不是另一套置顶开关。便签入口没有 Font Awesome */
 function PinIcon(): React.JSX.Element {
   return (
-    <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+    <svg
+      viewBox="0 0 24 24"
+      width="14"
+      height="14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
       <path
-        d="M14.5 3.5 20.5 9.5 16 14l1 5-4-4-6 6-1-1 6-6-4-4 5 1z"
+        d="M13.7336 3.293C13.9211 3.1054 14.1754 3.0001 14.4407 3.0001C14.7059 3.0001 14.9602 3.1054 15.1478 3.293L20.707 8.8522C20.8946 9.0398 20.9999 9.2941 20.9999 9.5593C20.9999 9.8246 20.8946 10.0789 20.707 10.2664L19.3319 11.6416C19.1443 11.8292 18.89 11.9345 18.6248 11.9345C18.3595 11.9345 18.1052 11.8292 17.9176 11.6416L16.8814 10.6054L14.5233 12.9635C14.3358 13.151 14.2304 13.4053 14.2304 13.6706C14.2304 13.7692 14.245 13.8672 14.2737 13.9616C14.8295 15.7886 15.1207 17.6858 15.1385 19.5954C15.1386 19.5985 15.1386 19.6017 15.1386 19.6048C15.1386 19.87 15.0332 20.1243 14.8457 20.3119L14.4504 20.7072C14.2629 20.8947 14.0085 21.0001 13.7433 21.0001C13.4781 21.0001 13.2237 20.8947 13.0362 20.7072L3.2928 10.9638C3.1053 10.7763 2.9999 10.5219 2.9999 10.2567C2.9999 9.9915 3.1053 9.7371 3.2928 9.5496L3.6881 9.1543C3.8757 8.9668 4.13 8.8614 4.3952 8.8614C4.3983 8.8614 4.4015 8.8614 4.4046 8.8615C6.3142 8.8793 8.2114 9.1705 10.0384 9.7263C10.1328 9.755 10.2308 9.7696 10.3294 9.7696C10.5947 9.7696 10.849 9.6642 11.0365 9.4767L13.3946 7.1186L12.3584 6.0824C12.1708 5.8948 12.0655 5.6405 12.0655 5.3752C12.0655 5.11 12.1708 4.8557 12.3584 4.6681L13.7336 3.293ZM8.1645 15.8355L3.9804 20.0196"
         fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinejoin="round"
       />
     </svg>
   )

@@ -10,10 +10,12 @@ import { create } from 'zustand'
 import {
   baseNameOf,
   joinNoteId,
+  MAX_NOTE_PROPERTIES,
   type Note,
   type NoteFileMeta,
   type NoteFileStat,
   type NoteMeta,
+  type NoteMetaPatch,
   type NoteRef
 } from '@shared/notes'
 import { slugifyNoteTitle } from '@shared/note-slug'
@@ -35,9 +37,11 @@ import {
   type PinnedKind
 } from '../lib/pinned-files'
 import { toggleTaskLine } from '../lib/note-task'
+import { datePatchOf, propertyPatchOf, validateNoteDate, validatePropertyKey, validatePropertyValue } from '../lib/note-properties'
 import { CHOICE } from '../lib/choice'
 import { showToast } from '../lib/utils'
 import { useFilesStore } from './files-store'
+import { useNotesViewsStore } from './notes-views-store'
 import { useSettingsStore } from './settings-store'
 
 const t = (): ((k: string) => string) => makeT(getCurrentLang())
@@ -160,6 +164,15 @@ export interface NoteDraft {
   tags: string[]
   refs: NoteRef[]
   pinned: boolean
+  /**
+   * frontmatter 顶层单行标量属性(不含 owned 键与 date)。
+   * 面板编辑后随自动保存以**最小差异**写回;`propertyBase` 是上次成功读写的快照。
+   */
+  properties: Record<string, string>
+  propertyBase: Record<string, string>
+  /** frontmatter 顶层 `date:`(合法 YYYY-MM-DD);'' = 没有 */
+  date: string
+  dateBase: string
   /** 展示用(「更新于 X」);保存成功后跟着服务端回写的值走 */
   updated: string
   revision: string
@@ -263,6 +276,8 @@ interface NotesState {
   selectedFolder: string
   /** 日历视图开着(主区整块月历,左栏目录树仍在) */
   calendarOpen: boolean
+  /** 今日仪表盘开着(主区整块聚合页) */
+  todayOpen: boolean
   /** 日历正在看的月份 `YYYY-MM`;'' = 还没打开过 */
   calendarMonth: string
   /** 日历选中的日期 `YYYY-MM-DD`;'' = 没有选中(切月后清空) */
@@ -321,6 +336,12 @@ interface NotesState {
   setBody(v: string): void
   setTitle(v: string): void
   setTags(tags: string[]): void
+  /** 写一条顶层标量属性(键已由 UI 校验;这里再做一次兜底) */
+  setProperty(key: string, value: string): void
+  /** 删除一条属性;保存时以 null 补丁写回 */
+  deleteProperty(key: string): void
+  /** 写 `date:`;'' = 清除。日历 / 今日仍按文件名日期优先 */
+  setDate(value: string): void
   togglePin(): void
   /** 文件行的置顶(不写文件字节,按目录记在 localStorage) */
   setFilePinned(path: string, pinned: boolean): void
@@ -352,6 +373,12 @@ interface NotesState {
    */
   openCalendar(): void
   closeCalendar(): void
+  /**
+   * 打开「今日」聚合页。与日历 / 聚合视图 / 待定日互斥;
+   * 开着的笔记交给后台保存,首帧就能显示这一页。
+   */
+  openToday(): void
+  closeToday(): void
   /** 切月清空选中,避免详情停在看不见的日期上 */
   setCalendarMonth(month: string): void
   selectCalendarDay(date: string): void
@@ -420,6 +447,10 @@ function draftOf(note: Note, unclosed = false): NoteDraft {
     tags: note.tags,
     refs: note.refs,
     pinned: note.pinned,
+    properties: { ...(note.properties ?? {}) },
+    propertyBase: { ...(note.properties ?? {}) },
+    date: note.date ?? '',
+    dateBase: note.date ?? '',
     updated: note.updated,
     revision: note.revision,
     frontmatterIssues: note.frontmatterIssues,
@@ -450,7 +481,25 @@ function persistExpanded(set: Set<string>): void {
 
 /** 保存请求里带走的字段快照 —— 用它判断「保存期间用户又改了没有」 */
 function snapshot(d: NoteDraft): string {
-  return JSON.stringify([d.body, d.title, d.tags, d.pinned, d.refs])
+  // 属性按 key 排序:对象插入顺序不该让「没改」看起来像「改了」
+  const props = Object.keys(d.properties)
+    .sort()
+    .map((k) => [k, d.properties[k]])
+  return JSON.stringify([d.body, d.title, d.tags, d.pinned, d.refs, props, d.date])
+}
+
+/** 保存请求的 meta:owned 键照旧;属性 / date 只带与基线不同的部分 */
+function metaOf(d: NoteDraft): NoteMetaPatch {
+  const properties = propertyPatchOf(d.properties, d.propertyBase)
+  const date = datePatchOf(d.date, d.dateBase)
+  return {
+    title: d.title,
+    tags: d.tags,
+    pinned: d.pinned,
+    refs: d.refs,
+    ...(properties === undefined ? {} : { properties }),
+    ...(date === undefined ? {} : { date })
+  }
 }
 
 export const useNotesStore = create<NotesState>((set, get) => {
@@ -525,6 +574,7 @@ export const useNotesStore = create<NotesState>((set, get) => {
     expanded: readExpanded(),
     selectedFolder: '',
     calendarOpen: false,
+    todayOpen: false,
     calendarMonth: '',
     calendarSelected: '',
     pendingDay: null,
@@ -564,10 +614,12 @@ export const useNotesStore = create<NotesState>((set, get) => {
     },
 
     async open(id) {
-      // 任何路径打开笔记都先退出日历/待定日:两个分支都在视图最前面,否则会盖住编辑器
+      // 任何路径打开笔记都先退出日历 / 待定日 / 聚合视图:几个分支都在视图最前面
+      useNotesViewsStore.getState().close()
+      // 任何路径打开笔记都先退出日历/待定日/今日:这些分支都在视图最前面,否则会盖住编辑器
       // (反向链接、新建等直接调 store.open 的路径也要有这一层兜底)
-      if (get().calendarOpen || get().pendingDay !== null) {
-        set({ calendarOpen: false, pendingDay: null })
+      if (get().calendarOpen || get().pendingDay !== null || get().todayOpen) {
+        set({ calendarOpen: false, pendingDay: null, todayOpen: false })
       }
       if (get().currentId === id) {
         // 正在打开别的笔记时点回当前这篇 = 取消挂起的打开
@@ -687,6 +739,38 @@ export const useNotesStore = create<NotesState>((set, get) => {
       const d = get().draft
       if (!d) return
       set({ draft: { ...d, tags }, dirty: true })
+      get().scheduleSave()
+    },
+
+    setProperty(key, value) {
+      const d = get().draft
+      if (!d || d.opaque || d.unclosed) return
+      const k = key.trim()
+      const v = value.trim()
+      // 形状 / 系统键 / 长度兜底;已存在的键不受「最多 12 条」限制
+      if (!validatePropertyKey(k, {}).ok || !validatePropertyValue(v).ok) return
+      const exists = Object.prototype.hasOwnProperty.call(d.properties, k)
+      if (!exists && Object.keys(d.properties).length >= MAX_NOTE_PROPERTIES) return
+      if (d.properties[k] === v) return
+      set({ draft: { ...d, properties: { ...d.properties, [k]: v } }, dirty: true })
+      get().scheduleSave()
+    },
+
+    deleteProperty(key) {
+      const d = get().draft
+      if (!d || !Object.prototype.hasOwnProperty.call(d.properties, key)) return
+      const properties = { ...d.properties }
+      delete properties[key]
+      set({ draft: { ...d, properties }, dirty: true })
+      get().scheduleSave()
+    },
+
+    setDate(value) {
+      const d = get().draft
+      if (!d || d.opaque || d.unclosed) return
+      const v = value.trim()
+      if (!validateNoteDate(v).ok || d.date === v) return
+      set({ draft: { ...d, date: v }, dirty: true })
       get().scheduleSave()
     },
 
@@ -811,7 +895,7 @@ export const useNotesStore = create<NotesState>((set, get) => {
         for (const a of ancestorsOf(id)) next.add(a)
         next.add(id)
         persistExpanded(next)
-        set({ expanded: next, selectedFolder: id, calendarOpen: false })
+        set({ expanded: next, selectedFolder: id, calendarOpen: false, todayOpen: false })
         await reload()
         showToast(t()('toast.folderCreated'), '#4ade80', 'fa-folder-plus')
       } catch (err) {
@@ -837,7 +921,7 @@ export const useNotesStore = create<NotesState>((set, get) => {
           next.add(target)
         }
         persistExpanded(next)
-        set({ expanded: next, selectedFolder: target, calendarOpen: false })
+        set({ expanded: next, selectedFolder: target, calendarOpen: false, todayOpen: false })
         await reload()
 
         if (out.files === 0 && out.folders === 0) {
@@ -897,7 +981,7 @@ export const useNotesStore = create<NotesState>((set, get) => {
           set({ currentId: null, draft: null, dirty: false, conflict: null, externalChanged: false })
         }
         if (get().selectedFolder === id || get().selectedFolder.startsWith(`${id}/`)) {
-          set({ selectedFolder: '', calendarOpen: false })
+          set({ selectedFolder: '', calendarOpen: false, todayOpen: false })
         }
         applyPinnedOrder(dropPinnedTokenFolder(get().pinnedOrder, id))
         await reload()
@@ -926,7 +1010,7 @@ export const useNotesStore = create<NotesState>((set, get) => {
           const stat = await dataSource().notes.statFile(nextPath)
           if (stat !== null) useFilesStore.getState().repath(fileNow.path, stat)
         }
-        if (get().selectedFolder === id) set({ selectedFolder: next, calendarOpen: false })
+        if (get().selectedFolder === id) set({ selectedFolder: next, calendarOpen: false, todayOpen: false })
         await reload()
         await reloadRetargeted(retargeted)
         showToast(t()('toast.folderRenamed'), '#4ade80', 'fa-check')
@@ -952,8 +1036,9 @@ export const useNotesStore = create<NotesState>((set, get) => {
     },
 
     setSelectedFolder(path) {
-      // 点任何目录都离开日历/待定日 —— 两者和目录选中不会同时存在
-      set({ selectedFolder: path, calendarOpen: false, pendingDay: null })
+      // 点任何目录都离开日历/待定日/聚合视图 —— 它们和目录选中不会同时存在
+      useNotesViewsStore.getState().close()
+      set({ selectedFolder: path, calendarOpen: false, pendingDay: null, todayOpen: false })
       // 便签目录是卡片墙，不是某一篇。点它时把开着的编辑器让出来
       const sticky = (useSettingsStore.getState().settings?.quickNoteDir ?? '便签').trim()
       if (path !== '' && path === sticky && (get().draft !== null || get().currentId !== null)) {
@@ -962,6 +1047,7 @@ export const useNotesStore = create<NotesState>((set, get) => {
     },
 
     openCalendar() {
+      useNotesViewsStore.getState().close()
       const today = todayDate(new Date())
       const todayMonth = today.slice(0, 7)
       const month = get().calendarMonth === '' ? todayMonth : get().calendarMonth
@@ -970,6 +1056,7 @@ export const useNotesStore = create<NotesState>((set, get) => {
       const selected = kept !== '' && kept.slice(0, 7) === month ? kept : month === todayMonth ? today : ''
       set({
         calendarOpen: true,
+        todayOpen: false,
         calendarMonth: month,
         calendarSelected: selected,
         selectedFolder: '',
@@ -983,6 +1070,22 @@ export const useNotesStore = create<NotesState>((set, get) => {
       set({ calendarOpen: false })
     },
 
+    openToday() {
+      useNotesViewsStore.getState().close()
+      set({
+        todayOpen: true,
+        calendarOpen: false,
+        pendingDay: null,
+        selectedFolder: ''
+      })
+      // 与日历同序:先让开着的笔记在后台保存,今日页立刻渲染
+      if (get().draft !== null || get().currentId !== null) void get().leave()
+    },
+
+    closeToday() {
+      set({ todayOpen: false })
+    },
+
     setCalendarMonth(month) {
       set({ calendarMonth: month, calendarSelected: '' })
     },
@@ -992,7 +1095,8 @@ export const useNotesStore = create<NotesState>((set, get) => {
     },
 
     openPendingDay(date) {
-      set({ pendingDay: date, calendarOpen: false, selectedFolder: '' })
+      useNotesViewsStore.getState().close()
+      set({ pendingDay: date, calendarOpen: false, todayOpen: false, selectedFolder: '' })
       // 无条件 leave:除了保存旧草稿,它还会 ++openSeq 作废挂起的 open ——
       // 否则上一篇读盘晚到会把待定视图盖掉。leave() 本身不清 pendingDay。
       void get().leave()
@@ -1358,7 +1462,7 @@ export const useNotesStore = create<NotesState>((set, get) => {
             id: draft.id,
             body: draft.body,
             expectedRevision: draft.revision,
-            meta: { title: draft.title, tags: draft.tags, pinned: draft.pinned, refs: draft.refs }
+            meta: metaOf(draft)
           })
 
           if (out.ok && 'note' in out) {
@@ -1369,7 +1473,14 @@ export const useNotesStore = create<NotesState>((set, get) => {
             const stillDirty = current && snapshot(cur) !== sent
             if (current) {
               set({
-                draft: { ...cur, revision: out.note.revision, updated: out.note.updated },
+                draft: {
+                  ...cur,
+                  revision: out.note.revision,
+                  updated: out.note.updated,
+                  // 以磁盘回读的结果作新基线:日期可能被规范化,属性可能被截断
+                  propertyBase: { ...(out.note.properties ?? {}) },
+                  dateBase: out.note.date ?? ''
+                },
                 dirty: stillDirty,
                 savedAt: Date.now(),
                 externalChanged: false
@@ -1433,11 +1544,17 @@ export const useNotesStore = create<NotesState>((set, get) => {
           body: draft.body,
           expectedRevision: conflict.revision,
           force: true,
-          meta: { title: draft.title, tags: draft.tags, pinned: draft.pinned, refs: draft.refs }
+          meta: metaOf(draft)
         })
         if (out.ok && 'note' in out) {
           set({
-            draft: { ...draft, revision: out.note.revision, updated: out.note.updated },
+            draft: {
+              ...draft,
+              revision: out.note.revision,
+              updated: out.note.updated,
+              propertyBase: { ...(out.note.properties ?? {}) },
+              dateBase: out.note.date ?? ''
+            },
             dirty: false,
             saving: false
           })

@@ -282,7 +282,9 @@ export function quoteBlocks(lines: readonly string[]): LiveRange[] {
 
 /** 会被整块替换成预览的围栏语言;其余围栏仍用源码高亮块 */
 export function isRichFence(lang: string): boolean {
-  return lang === 'mermaid' || lang === 'math' || lang === 'embed' || lang === 'table'
+  return (
+    lang === 'mermaid' || lang === 'math' || lang === 'embed' || lang === 'table' || lang === 'service'
+  )
 }
 
 /** 代码围栏、整行 $$ 、以 | 开头的表格行。这些行整行留源码 */

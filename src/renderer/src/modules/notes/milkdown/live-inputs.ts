@@ -11,6 +11,8 @@
 //     `［！note］`）时，把记号收成 callout 占位；粘贴走 live-callout.ts 的兜底；
 //   · 行内代码「先打两个反引号、再往中间填字」—— 自带规则只认后打的收尾反引号，
 //     这条路上光标停在两个反引号中间时规则永远不会触发，见 liveInlineCode()。
+//   · 宽松任务 `-[]` / `- []` / `-[x]文字` —— 自带规则只认列表项里的 `[ ] ` / `[x] `，
+//     见 liveLooseTask()。不整篇重解析，只改光标所在的那一块。
 //
 // 占位里的编号是 0：序列化器写回时不带占位表（见 wrapSourceCodec），
 // 只按占位里跟着的那段原文还原，所以编号不参与还原。
@@ -25,7 +27,9 @@ import {
   type EditorState,
   type Transaction
 } from '@milkdown/prose/state'
-import type { MarkType } from '@milkdown/prose/model'
+import type { MarkType, Node as ProseNode, ResolvedPos } from '@milkdown/prose/model'
+import { parseListLine } from '../../../lib/md-list-syntax'
+import { taskLineNormalize } from '../../../lib/md-list-continuation'
 import { linkSchema } from '@milkdown/kit/preset/commonmark'
 import { strikethroughSchema } from '@milkdown/kit/preset/gfm'
 import { CALLOUT_LITERAL_RE, calloutSlotText, parseCalloutLiteral } from './live-callout'
@@ -215,4 +219,236 @@ function convertPairedBackticks(state: EditorState, code: MarkType): Transaction
   tr.addMark(from, to, code.create())
   tr.setMeta(inlineCodeExtend, { start: from, end: to })
   return tr
+}
+
+interface LooseHit {
+  checked: boolean
+  ordered: boolean
+  marker: string
+  number: number | null
+  /** 从文字块开头删掉这么多个字符，剩下的才是正文。 */
+  drop: number
+  empty: boolean
+}
+
+/** 整段就是一行宽松任务。标准 `- [ ] ` / `- [x] ` 返回 null，不再改。 */
+function looseHitOf(text: string): LooseHit | null {
+  const norm = taskLineNormalize(text)
+  if (norm === null) return null
+  const syntax = parseListLine(text)
+  if (syntax === null || !syntax.task) return null
+  return {
+    checked: syntax.checked,
+    ordered: syntax.ordered,
+    marker: syntax.marker,
+    number: syntax.number,
+    drop: norm.to,
+    empty: norm.empty
+  }
+}
+
+/**
+ * 列表规则已经把 `- ` 吃掉，段落从括号开始（`[] xxx` / `[x]文字`）。
+ * 补一个不带空格的 `-` 再认，删的时候不要把这个补上的标记算进去。
+ */
+function loosePrefixedHit(text: string): LooseHit | null {
+  if (!text.startsWith('[')) return null
+  const hit = looseHitOf(`-${text}`)
+  if (hit === null || hit.drop < 1) return null
+  return { ...hit, drop: hit.drop - 1 }
+}
+
+/** 只有纯文字才当一行任务。硬换行、图片会把两段粘成一行，不在这里改。 */
+function plainBlockText(node: ProseNode): string | null {
+  let text = ''
+  for (let i = 0; i < node.childCount; i += 1) {
+    const child = node.child(i)
+    if (!child.isText) return null
+    text += child.text ?? ''
+  }
+  return text
+}
+
+function sameTextblock($a: ResolvedPos, $b: ResolvedPos): boolean {
+  return (
+    $a.parent.isTextblock &&
+    $b.parent.isTextblock &&
+    $a.depth === $b.depth &&
+    $a.start() === $b.start()
+  )
+}
+
+/**
+ * 把光标所在的文字块收成任务项。
+ *
+ * 已经在列表项里：删掉宽松括号，给这一项补上 checked。不要再套一层列表。
+ * 还是普通段落：整段换成列表。父节点放不下列表（比如某些格子）就不动。
+ *
+ * `caret === null` 表示光标已经不在这块里（离开空的 `-[]`）。
+ * 光标还停在记号内部，或空记号还没写完，先不改，好让 `- [x](url)` 仍是链接。
+ */
+function convertLooseTextblock(
+  state: EditorState,
+  $from: ResolvedPos,
+  opts: { allowEmpty: boolean; caret: number | null }
+): Transaction | null {
+  const block = $from.parent
+  if (!block.isTextblock || block.type.spec.code === true) return null
+  const text = plainBlockText(block)
+  if (text === null) return null
+
+  const depth = $from.depth
+  if (depth < 1) return null
+  const parent = $from.node(depth - 1)
+  const index = $from.index(depth - 1)
+  const inItem = parent.type.name === 'list_item'
+  const firstInItem = inItem && index === 0
+  const direct = looseHitOf(text)
+  const hit =
+    direct ??
+    (firstInItem && parent.attrs.checked == null ? loosePrefixedHit(text) : null)
+  if (hit === null || hit.drop <= 0 || hit.drop > block.content.size) return null
+  if (hit.empty && !(opts.allowEmpty && opts.caret === null)) return null
+  if (opts.caret !== null && opts.caret < hit.drop) return null
+
+  if (firstInItem) return stripLooseInItem(state, $from, hit, opts.caret)
+  return wrapLooseParagraph(state, $from, parent, index, hit, opts.caret)
+}
+
+function stripLooseInItem(
+  state: EditorState,
+  $from: ResolvedPos,
+  hit: LooseHit,
+  caret: number | null
+): Transaction | null {
+  const start = $from.start()
+  const itemPos = $from.before($from.depth - 1)
+  const item = $from.node($from.depth - 1)
+  const tr = state.tr
+  tr.setNodeMarkup(itemPos, undefined, { ...item.attrs, checked: hit.checked })
+  tr.delete(start, start + hit.drop)
+  if (caret !== null) {
+    const next = start + Math.max(0, caret - hit.drop)
+    tr.setSelection(TextSelection.create(tr.doc, next))
+  }
+  return tr.steps.length === 0 ? null : tr
+}
+
+function wrapLooseParagraph(
+  state: EditorState,
+  $from: ResolvedPos,
+  parent: ProseNode,
+  index: number,
+  hit: LooseHit,
+  caret: number | null
+): Transaction | null {
+  const schema = state.schema
+  const bullet = schema.nodes.bullet_list
+  const ordered = schema.nodes.ordered_list
+  const itemType = schema.nodes.list_item
+  const paragraphType = schema.nodes.paragraph
+  if (bullet === undefined || ordered === undefined || itemType === undefined || paragraphType === undefined) {
+    return null
+  }
+  const listType = hit.ordered ? ordered : bullet
+  if (!parent.canReplaceWith(index, index + 1, listType)) return null
+
+  const rest = $from.parent.content.cut(hit.drop)
+  const paragraph = paragraphType.create(null, rest)
+  const item = itemType.create(
+    {
+      label: hit.ordered ? hit.marker : '•',
+      listType: hit.ordered ? 'ordered' : 'bullet',
+      spread: false,
+      checked: hit.checked
+    },
+    paragraph
+  )
+  const list = hit.ordered
+    ? ordered.create({ order: hit.number ?? 1, spread: false }, item)
+    : bullet.create({ spread: false }, item)
+
+  const before = $from.before($from.depth)
+  const after = $from.after($from.depth)
+  const tr = state.tr.replaceWith(before, after, list)
+  if (caret !== null) {
+    const offset = Math.max(0, Math.min(caret - hit.drop, rest.size))
+    tr.setSelection(TextSelection.create(tr.doc, before + 3 + offset))
+  }
+  return tr.steps.length === 0 ? null : tr
+}
+
+/**
+ * 文档变了、光标却不在原来那一块：回车把 `-[]` 留在上一行时，把留下的那块收掉。
+ * 映射落到隔壁空段上（整段被删）就放弃，避免改到没碰过的行。
+ */
+function leftBehindBlock(
+  transactions: readonly Transaction[],
+  oldState: EditorState,
+  state: EditorState
+): ResolvedPos | null {
+  if (!(oldState.selection instanceof TextSelection) || !oldState.selection.empty) return null
+  if (!(state.selection instanceof TextSelection) || !state.selection.empty) return null
+  const $old = oldState.selection.$head
+  if (!$old.parent.isTextblock || $old.parent.type.spec.code === true) return null
+  const oldText = plainBlockText($old.parent)
+  if (oldText === null) return null
+  if (looseHitOf(oldText) === null && loosePrefixedHit(oldText) === null) return null
+
+  let pos = $old.start()
+  for (const tr of transactions) pos = tr.mapping.map(pos, -1)
+  if (pos < 0 || pos > state.doc.content.size) return null
+  const $at = state.doc.resolve(pos)
+  if (!$at.parent.isTextblock || $at.parent.type.spec.code === true) return null
+  const now = plainBlockText($at.parent)
+  if (now === null || now === '') return null
+  if (now !== oldText && !oldText.startsWith(now)) return null
+  if (sameTextblock($at, state.selection.$head)) return null
+  return $at
+}
+
+/**
+ * 实时档里随手把宽松任务收成复选框。
+ *
+ * 键入不重走 remark，所以 `-[] SSS` 会停在普通段落，`- [] xxx` 会被 `- ` 收成
+ * 圆点、括号留在正文里。这里在文档变动之后看光标那一块：正文已经写出就换成
+ * 任务项；空的 `-[]` 还停着光标时不动，离开再收。撤销和外部整篇替换不改。
+ * 没有可改的就返回 null，避免 appendTransaction 自己打转。
+ */
+export function liveLooseTask(): Plugin {
+  return new Plugin({
+    appendTransaction(transactions, oldState, state) {
+      if (
+        transactions.some(
+          (tr) => tr.getMeta('history') != null || tr.getMeta('addToHistory') === false
+        )
+      ) {
+        return null
+      }
+      if (!(state.selection instanceof TextSelection) || !state.selection.empty) return null
+      if (!(oldState.selection instanceof TextSelection) || !oldState.selection.empty) return null
+
+      const docChanged = transactions.some((tr) => tr.docChanged)
+      const $caret = state.selection.$head
+      let tr: Transaction | null = null
+      if (!docChanged) {
+        const $left = state.doc.resolve(oldState.selection.$head.pos)
+        if (sameTextblock($left, $caret)) return null
+        tr = convertLooseTextblock(state, $caret, { allowEmpty: false, caret: $caret.parentOffset })
+        if (tr === null) {
+          tr = convertLooseTextblock(state, $left, { allowEmpty: true, caret: null })
+        }
+      } else {
+        tr = convertLooseTextblock(state, $caret, { allowEmpty: false, caret: $caret.parentOffset })
+        if (tr === null) {
+          const $left = leftBehindBlock(transactions, oldState, state)
+          if ($left !== null) tr = convertLooseTextblock(state, $left, { allowEmpty: true, caret: null })
+        }
+      }
+      if (tr === null) return null
+      // 纯选区触发的收拢不要并进上一笔输入，否则撤销会把更早的字一起撤掉。
+      if (!docChanged) tr.setMeta('closeHistory', true)
+      return tr
+    }
+  })
 }

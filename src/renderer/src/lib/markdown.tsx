@@ -223,6 +223,11 @@ export interface MarkdownOptions {
    */
   renderDiagram?: (block: DiagramBlock) => ReactNode
   /**
+   * 实时服务卡片(```` ```service ````)的渲染入口。返回 null = 围栏写得不对,
+   * 退回普通代码块(与 embed 解析失败同一条兜底)。不传 = 永远按代码块渲染。
+   */
+  renderService?: (block: ServiceBlock) => ReactNode
+  /**
    * 给块级元素标上它在源文里的起始行(`data-line`)。
    * 滚动同步靠它把「预览里的第几块」映射回「编辑器里的第几行」。
    * 只影响扩展模式 —— 基础模式的 DOM 仍与改动前逐字节相同。
@@ -394,6 +399,16 @@ export interface DiagramBlock {
    * 里面的围栏没有自己的行号,按 from/to 回写会把整条表格行写坏。
    */
   editable: boolean
+}
+
+/** 一个 ```` ```service ```` 围栏在源文里的位置与内容 */
+export interface ServiceBlock {
+  code: string
+  /** 起始围栏行在 src 里的下标(0 起) */
+  from: number
+  /** 结束围栏行的下标;未闭合时为最后一行 */
+  to: number
+  key: string
 }
 
 /**
@@ -611,6 +626,7 @@ interface ExtCtx {
   resolveImage?: (src: string) => string | null
   onToggleTask?: (line: number, next: boolean) => void
   renderDiagram?: (block: DiagramBlock) => ReactNode
+  renderService?: (block: ServiceBlock) => ReactNode
   highlight?: (code: string, lang: string, key: string) => ReactNode
   calloutLabel?: (kind: CalloutKind) => string
   resolveEmbed?: (url: string) => string | null
@@ -3871,6 +3887,20 @@ function renderBlocks(
         continue
       }
 
+      // 实时服务卡片。解析失败返回 null → 继续往下走,退回普通代码块。
+      if (lang === 'service' && ctx.renderService !== undefined) {
+        const node = ctx.renderService({
+          code,
+          from: abs,
+          to: baseLine + endLine,
+          key: k0
+        })
+        if (node !== null && node !== undefined) {
+          out.push(node)
+          continue
+        }
+      }
+
       // 网页嵌入。解析不出地址、或调用方不放行(比如 http 未获准)→ 退回代码块,
       // 用户至少能看到自己写了什么,而不是一片空白。
       if (lang === 'embed') {
@@ -4240,6 +4270,7 @@ function renderMarkdownExtended(src: string, keyPrefix: string, opts: MarkdownOp
     resolveImage: opts.resolveImage,
     onToggleTask: opts.onToggleTask,
     renderDiagram: opts.renderDiagram,
+    renderService: opts.renderService,
     highlight: opts.highlight,
     calloutLabel: opts.calloutLabel,
     resolveEmbed: opts.resolveEmbed,

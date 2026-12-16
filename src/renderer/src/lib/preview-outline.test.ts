@@ -7,6 +7,7 @@ import {
   pinnedActiveKey,
   plainHeadingTitle,
   stepOutlineEdgeScroll,
+  outlineJumpDuration,
   stepOutlineFollow,
   visibleHeadingKeys
 } from './preview-outline'
@@ -269,5 +270,16 @@ describe('stepOutlineFollow', () => {
     expect(back).toBeGreaterThan(0)
     expect(back).toBeLessThan(100)
     expect(stepOutlineFollow(40, 100, 0, 0)).toBe(100)
+  })
+})
+
+describe('outlineJumpDuration', () => {
+  it('近处不短于 240ms,远处按距离拉长,整篇停在 520ms', () => {
+    expect(outlineJumpDuration(0)).toBe(240)
+    expect(outlineJumpDuration(100)).toBe(240)
+    expect(outlineJumpDuration(-100)).toBe(240)
+    expect(outlineJumpDuration(1000)).toBe(400)
+    expect(outlineJumpDuration(5000)).toBe(520)
+    expect(outlineJumpDuration(Number.NaN)).toBe(240)
   })
 })

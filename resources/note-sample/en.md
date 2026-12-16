@@ -59,11 +59,11 @@ This one is right-aligned
 > | 8080 | node |
 
 (A table **inside a quote or callout behaves exactly like one in the body** — resizing columns and
-rows, double-clicking a cell, adding rows and columns all work. The style comment and every
+rows, single- or double-clicking a cell, adding rows and columns all work. The style comment and every
 re-laid-out line carry the `> ` prefix, so nothing escapes the quote. Diagrams, images and embeds are the same.)
 
-All six heading levels work. This note only uses `#` and `##`; the four lines below are
-what `###` down to `######` look like:
+Headings go up to level 10. This note only uses `#` and `##`; the four lines below are
+still what `###` down to `######` look like:
 
 ### Heading 3
 
@@ -162,13 +162,12 @@ Check them straight from the preview; ⌘Z undoes it.
 Alignment uses `:--` (left), `:-:` (centre), `--:` (right). The toolbar's table button inserts one by
 dragging out rows and columns.
 
-**Double-click any cell in the preview to edit it** — the whole block is re-laid out and the source
-follows. Under the table there are **add row / add column**, and each row and column has a delete
-button on its right.
+**Click any cell in Live to edit it** (double-click works too); Preview and Split still need a double-click. The whole block is re-laid out and the source
+follows. Row handles sit in the left margin and column handles sit above the header — open that menu to delete the row or column. The plus under the table and the plus on the right are **Add row / Add column**.
 
-The default border style lives under **Settings › Notes › Table style**; a single table overrides it
-with one line of HTML comment right above the table (other editors hide the comment and still show a
-normal table):
+The default border style lives under **Settings › Notebook › Table style**; a single table overrides it
+with one line of HTML comment right above the table (a blank line between the comment and the header
+is fine; other editors hide the comment and still show a normal table):
 
 <!-- table: border=none -->
 | Borderless | Still readable via alignment |
@@ -197,6 +196,13 @@ still a standard HTML comment, so other editors hide it just the same:
   width=420
 -->
 | Multi-line comment | One option per line |
+|---|---|
+| A | B |
+
+Header and cell backgrounds go in the same comment. `head=` tints the header (also `header=`), and `fill=` tints the cells (also `bg=` or `background=`). The value follows the border colour: `#rgb`, `#rrggbb`, or a colour name of 3–20 letters. The tint mixes into the theme colour instead of painting a solid block:
+
+<!-- table: head=#8b5cf6 fill=#f5f3ff -->
+| Header tint | Cell tint |
 |---|---|
 | A | B |
 
@@ -232,7 +238,7 @@ change it, resize the **outer** table's columns and it follows.
 **Column widths and row heights** go in the style comment as well: `cols=200,100,auto` (`auto` = size to
 content) and `rows=80,40` (**minimum** heights, row 1 is the header). Omit them and nothing changes.
 
-In the preview you can also **drag a column or row boundary**; the number is written back on release,
+In live and in the preview you can also **drag a column or row boundary**; the number is written back on release,
 and a click that does not move anything writes nothing. A column boundary can be grabbed **anywhere
 along its height** (no need to go back up to the header) and a row boundary **anywhere along its
 width**.
@@ -314,7 +320,7 @@ These are **live examples** (the sample files ship with this note in `assets/`).
 
 **Click any media block above** and a round handle appears in its bottom-right corner.
 **Drag that handle**: the size follows live, and **on release the number is written back into the
-source** (watch `![](assets/sample.png)` turn into `![|380](assets/sample.png)` in the editor on the left).
+source** (switch to Source and watch `![](assets/sample.png)` turn into `![|380](assets/sample.png)`).
 
 - Images / video / audio drag **width**; height follows the aspect ratio;
 - A PDF or a page embed drags **height** (their width is always the full column);
@@ -394,8 +400,8 @@ source, so you can fix it in place.
 
 ## 10. Scenario matrix: the same thing in every kind of box
 
-**Every cell below is meant to be tried right here** — resize columns and rows, double-click a
-cell, tick a task, drag a diagram's or an image's handle — then look at the source on the left:
+**Every cell below is meant to be tried right here** — resize columns and rows, single- or double-click a
+cell, tick a task, drag a diagram's or an image's handle — then switch to Source:
 **you can see at a glance whether the write-back landed in the right place.**
 
 All eight kinds of box are here: body, quote, nested quote, callout, collapsible block (three
@@ -546,18 +552,13 @@ flowchart LR
 
 </div>
 
-## 11. The editor is a source editor
+## 11. Live, source, and split
 
-The left pane is the **source**, the right pane is the **output**. The editor does exactly two
-things: **colour** (markers dimmed, syntax coloured) and **glyph shape** (bold looks bold, italic
-slants). Headings do not grow, code blocks get no background panel — so every line is exactly the
-same height and it reads like source you can edit.
+A note opens in **Live**: you edit the typeset text, the source pane is hidden, and every change and undo still lands on the same Markdown. The one button at the top switches between Live and Source.
 
-In split view the two panes **scroll together**, driven by "which source line is this block". The 🔗
-button on the metadata row turns that off.
+**Source** is a monospace pane that does exactly two things: **colour** (markers dimmed, syntax coloured) and **glyph shape** (bold looks bold, italic slants). Headings do not grow, code blocks get no background panel — so every line is exactly the same height and it reads like source you can edit.
 
-The three buttons at the top are **split / edit only / preview only**; in preview-only the bottom
-toolbar is hidden.
+To put the typeset result beside it, use **Split** on the bottom bar: editable source on the left, a read-only typeset pane on the right. It appears only in Source, and clicking it again returns to source alone. In split the two panes **scroll together**, driven by "which source line is this block". The 🔗 button on the metadata row turns that off.
 
 ## 12. The note itself
 

@@ -113,6 +113,35 @@ export default [
         message: '来源笔记文末没有反链区块'
       })
 
+      // 从来源打开会记下「上一篇」:返回后应回到中心,反链区块重新出现
+      await ctx.cdp.waitFor(
+        `document.querySelector('[data-doc-back][data-doc-back-kind="note"]') !== null`,
+        { timeout: 5000, message: '来源页出现返回上一篇的 chip' }
+      )
+      const back = await ctx.cdp.json(`(() => {
+        const el = document.querySelector('[data-doc-back]')
+        return el === null
+          ? null
+          : {
+              name: el.querySelector('.notes-doc-back-name')?.textContent?.trim() ?? '',
+              title: el.getAttribute('title') ?? ''
+            }
+      })()`)
+      eq(back?.name ?? '', '反向链接 中心', 'chip 写的是来源页标题')
+      includes(back?.title ?? '', '反向链接 中心', 'chip 提示里带来源页标题')
+      includes(back?.title ?? '', 'Esc', 'chip 提示里写了 Esc')
+      await ctx.cdp.eval(`document.querySelector('[data-doc-back]')?.click()`)
+      await ctx.cdp.waitFor(`document.querySelector('.notes-title')?.value === '反向链接 中心'`, {
+        timeout: 10_000,
+        message: '返回中心笔记'
+      })
+      await ctx.cdp.waitFor(`document.querySelector('[data-note-backlinks]') !== null`, {
+        message: '回到中心后反链区块重新出现'
+      })
+      await ctx.cdp.waitFor(`document.querySelector('[data-doc-back]') === null`, {
+        message: '返回后不再显示 chip'
+      })
+
       await ctx.ensureMainNote()
       clearSeeded(ctx)
     }

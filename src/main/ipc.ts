@@ -336,8 +336,28 @@ export function registerIpc(deps: IpcDeps): void {
     const r = await deps.discovery.scanOnce()
     return toServicesPayload(r)
   })
-  ipcMain.handle(IPC.svcSetActive, (_e, active: boolean) => {
-    deps.discovery.setActive(active)
+  // 端口扫描是进程级的:主窗口的笔记页 / 服务页,以及独立的便签小窗都可能同时要它。
+  // 按 webContents 记账 —— 关掉一个窗口只撤自己那一份,全部离开才真的停;
+  // 直接传 boolean 的话,关掉便签小窗会把主窗口里还在看的服务卡片一起冻住。
+  const serviceWatchers = new Set<number>()
+  const serviceWatcherCleanup = new Set<number>()
+  const syncServiceActive = (): void => deps.discovery.setActive(serviceWatchers.size > 0)
+  ipcMain.handle(IPC.svcSetActive, (event, active: boolean) => {
+    const wc = event.sender
+    if (active) {
+      serviceWatchers.add(wc.id)
+      if (!serviceWatcherCleanup.has(wc.id)) {
+        serviceWatcherCleanup.add(wc.id)
+        wc.once('destroyed', () => {
+          serviceWatcherCleanup.delete(wc.id)
+          serviceWatchers.delete(wc.id)
+          syncServiceActive()
+        })
+      }
+    } else {
+      serviceWatchers.delete(wc.id)
+    }
+    syncServiceActive()
   })
 
   // 设置任意写入(main 自身 applier 或 renderer patch)后广播
@@ -644,6 +664,13 @@ export function registerIpc(deps: IpcDeps): void {
     return error === '' ? { ok: true } : { ok: false, message: error }
   })
   ipcMain.handle(IPC.notesReveal, async (_e, id?: string) => {
+    // E2E 不真的在访达里打开目录(会抢焦点);只验证解析到的路径
+    if (process.env['LAUNCHER_E2E_STUB_OPEN'] === '1') {
+      console.log(
+        `[note-reveal] ${typeof id === 'string' && id !== '' ? id : deps.notes.dir()}`
+      )
+      return
+    }
     if (typeof id === 'string' && id !== '') {
       const note = await deps.notes.read(id)
       if (note) {

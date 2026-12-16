@@ -70,11 +70,51 @@ const BUBBLE_ACTIONS: { id: string; icon: IconName; labelKey: string; action?: M
 
 const PILL_HEIGHT = 26
 /**
- * 浮层左侧那一条留白正好是预览的 60px 内边距：胶囊（42px）+ 折叠按钮槽（16px）
- * 与源码档同一个手柄尺寸，右边还余 2px，正文一个像素都不压。宽度见 notes.css
- * 的 `.notes-preview .cm-block-*`（两档共用）。
+ * 手柄左缘到正文的距离，读 `--notes-handle-gutter`（14px 左缘 + 78px 槽 = 正文仍在 92px）。
+ * 胶囊加宽、和折叠三角拉开之后，字不右移。宽度见 notes.css 的 `.cm-block-*`。
  */
-const PILL_LEFT = -60
+function pillLeft(root: HTMLElement): number {
+  const value = Number.parseFloat(getComputedStyle(root).getPropertyValue('--notes-handle-gutter'))
+  return Number.isFinite(value) ? -value : -78
+}
+/**
+ * 悬停底和字之间的留白。正文节点没有内边距，联合矩形会贴着字。
+ *
+ * 右侧没有控件，各块都留 12px。上下不能照标题那么多：列表项之间只有 3px，
+ * 段落之间、段落到引用卡片都是 6px，再扩 8px 会涂到下一行字上。行高已经在字的
+ * 上下留了半行距，贴边的是左右，所以非标题上下只留 2px。
+ *
+ * 标题左侧只留 4px。折叠三角在正文左缘外，再往左铺就会把三角泡进底色。
+ * 列表项左侧不写死：勾选框、圆点、序号和文字的空隙不一样，左缘放在标记右缘和
+ * 文字左缘的正中间。量不到标记时才退回 6px。
+ * 段落左侧没有标记，胶囊右缘在正文外 18px，留 8px。
+ */
+const WASH_PAD_RIGHT = 12
+const HEADING_WASH_PAD_LEFT = 4
+const HEADING_WASH_PAD_Y = 8
+const LIST_WASH_PAD_LEFT = 6
+const BLOCK_WASH_PAD_LEFT = 8
+const BLOCK_WASH_PAD_Y = 2
+
+/** 自己已经是一张卡片的块。悬停底再铺一层，会落到卡片外面那条空行上。 */
+const NO_WASH_KIND = new Set<MarkdownBlock['kind']>([
+  'quote',
+  'callout',
+  'fence',
+  'diagram',
+  'embed',
+  'math',
+  'table',
+  'media',
+  'details',
+  'align'
+])
+
+function washOutset(kind: MarkdownBlock['kind']): { left: number; right: number; y: number } {
+  if (kind === 'heading') return { left: HEADING_WASH_PAD_LEFT, right: WASH_PAD_RIGHT, y: HEADING_WASH_PAD_Y }
+  if (kind === 'listItem') return { left: LIST_WASH_PAD_LEFT, right: WASH_PAD_RIGHT, y: BLOCK_WASH_PAD_Y }
+  return { left: BLOCK_WASH_PAD_LEFT, right: WASH_PAD_RIGHT, y: BLOCK_WASH_PAD_Y }
+}
 
 interface ChromeData {
   doc: ProseNode
@@ -367,9 +407,13 @@ class LiveChrome {
 
   /** 指针下是哪一块就把手柄挪过去；不在任何块上就保持原样。 */
   private hoverAt(x: number, y: number): void {
+    // 图片段落没有文字，行映射会把它算到前面那条空行上。空行只属于外层标题，
+    // 手柄和底色就跟着整节走。指针其实在组件盒上时，底色只能盖住这个盒。
+    const frame = mediaFrameAt(this.view.dom, x, y)
     const hit = this.view.posAtCoords({ left: x, top: y })
     if (hit === null) {
       this.hideLinkTip()
+      if (frame !== null) this.paintFrameWash(frame)
       return
     }
     const data = this.data()
@@ -377,9 +421,10 @@ class LiveChrome {
     const block = narrowestBlockAtLine(data.blocks, line)
     if (block === null || block.kind === 'frontmatter') {
       this.hideLinkTip()
+      if (frame !== null) this.paintFrameWash(frame)
       return
     }
-    this.showHandle(block, line)
+    this.showHandle(block, line, frame)
   }
 
   /**
@@ -443,7 +488,7 @@ class LiveChrome {
     return null
   }
 
-  private showHandle(block: MarkdownBlock, line: number): void {
+  private showHandle(block: MarkdownBlock, line: number, frame: HTMLElement | null = null): void {
     const shown = this.boxOf(block.from)
     if (shown === null) return
     this.hover = { block, line }
@@ -458,9 +503,12 @@ class LiveChrome {
     const top = shown.widget
       ? shown.rect.top - this.rootRect().top + 2
       : shown.rect.top - this.rootRect().top + (row - PILL_HEIGHT) / 2
-    this.handle.style.transform = `translate(${PILL_LEFT}px, ${top.toFixed(1)}px)`
+    this.handle.style.transform = `translate(${pillLeft(this.options.root)}px, ${top.toFixed(1)}px)`
     this.handle.classList.remove('cm-block-handle-hidden')
-    this.paintWash(block)
+    // 媒体自己的块不铺底（卡片已经有描边）。指针在图片 / 视频 / PDF 上、
+    // 行号却落到外层标题或列表项时，不能把整节涂掉，只留组件盒这一圈。
+    if (frame !== null && block.kind !== 'media') this.paintFrameWash(frame)
+    else this.paintWash(block)
   }
 
   /**
@@ -509,7 +557,16 @@ class LiveChrome {
    * `.cm-line` 铺底色，行与行首尾相接，看着是**一整片**；这里如果按每个映射行
    * 画一个圆角小方块，就会变成一叠分开的胶囊。所以只画一个矩形：横向取这些
    * 行节点的最左 / 最右（普通段落 / 标题就是正文宽度），纵向取最上 / 最下，
-   * 中间的段间距也被这一片盖住，与源码档的观感一致。
+   * 中间的段间距也被这一片盖住，与源码档的观感一致。再按块种类向外留一圈
+   * （`washOutset`）：标题左窄，给折叠三角让位；列表项左缘放在标记和文字的正中间
+   * （`listMarkerPadLeft`）；上下只留落在段间距里的那一点，再多会涂到下一块。圆角写在
+   * `.md-block-wash` 上。
+   *
+   * 引用、提示块、代码块、表格、图表、公式、嵌入、媒体、折叠、对齐这些自己已经是
+   * 一张卡片，按块种类直接不画。不能只看「第一个有高度的映射节点」：公式、图表、
+   * 嵌入、被替换的表格会把源码行藏起来（高度 0），行映射于是把卡片后面那条空行算进
+   * 这块的范围，灰条就画到卡片下面。引用里的段落在块模型里仍是 paragraph，DOM 落在
+   * 卡片里时同样不画。空行本身也不参与铺底，免得藏起来的源码只剩一条空行可画。
    *
    * ⚠ 不要给 ProseMirror 的节点加 class —— 属性变化会被它的 DOMObserver
    * 当成一次文档改动，派发事务；`update()` 又去重画这层底色，于是
@@ -518,7 +575,7 @@ class LiveChrome {
   private paintWash(block: MarkdownBlock | null): void {
     for (const el of this.wash) el.remove()
     this.wash.length = 0
-    if (block === null) return
+    if (block === null || NO_WASH_KIND.has(block.kind)) return
     const data = this.data()
     const rootRect = this.rootRect()
     const prefix = this.options.prefixLines()
@@ -528,24 +585,50 @@ class LiveChrome {
     let right = Number.NEGATIVE_INFINITY
     let top = Number.POSITIVE_INFINITY
     let bottom = Number.NEGATIVE_INFINITY
+    let first: HTMLElement | null = null
     for (const entry of data.map) {
       if (entry.line < from || entry.line >= to) continue
       const node = this.view.nodeDOM(entry.from)
       if (!(node instanceof HTMLElement)) continue
       const rect = node.getBoundingClientRect()
-      if (rect.height === 0) continue
+      if (rect.height === 0 || isBlankWashNode(node)) continue
+      first ??= node
       left = Math.min(left, rect.left)
       right = Math.max(right, rect.right)
       top = Math.min(top, rect.top)
       bottom = Math.max(bottom, rect.bottom)
     }
+    if (first !== null && sitsOnOwnCard(first, this.view.dom)) return
     if (!(right > left) || !(bottom > top)) return
+    const pad = washOutset(block.kind)
+    const padLeft =
+      block.kind === 'listItem' && first !== null ? listMarkerPadLeft(first, left, pad.left) : pad.left
+    const padRight = pad.right
+    const padY = pad.y
     const wash = document.createElement('div')
     wash.className = 'md-block-wash'
-    wash.style.left = `${left - rootRect.left}px`
-    wash.style.top = `${top - rootRect.top}px`
-    wash.style.width = `${right - left}px`
-    wash.style.height = `${bottom - top}px`
+    wash.style.left = `${left - rootRect.left - padLeft}px`
+    wash.style.top = `${top - rootRect.top - padY}px`
+    wash.style.width = `${right - left + padLeft + padRight}px`
+    wash.style.height = `${bottom - top + padY * 2}px`
+    this.chrome.append(wash)
+    this.wash.push(wash)
+  }
+
+  /** 图片 / 视频 / 音频 / PDF 的悬停底：只盖组件盒，不跟着外层标题或列表项铺开。 */
+  private paintFrameWash(frame: HTMLElement): void {
+    for (const el of this.wash) el.remove()
+    this.wash.length = 0
+    const rect = frame.getBoundingClientRect()
+    if (!(rect.width > 0) || !(rect.height > 0)) return
+    const rootRect = this.rootRect()
+    const pad = 4
+    const wash = document.createElement('div')
+    wash.className = 'md-block-wash'
+    wash.style.left = `${rect.left - rootRect.left - pad}px`
+    wash.style.top = `${rect.top - rootRect.top - pad}px`
+    wash.style.width = `${rect.width + pad * 2}px`
+    wash.style.height = `${rect.height + pad * 2}px`
     this.chrome.append(wash)
     this.wash.push(wash)
   }
@@ -1123,4 +1206,45 @@ function isLiveWidget(element: HTMLElement): boolean {
     element.classList.contains('md-live-html') ||
     element.classList.contains('md-live-media')
   )
+}
+
+/** 自己已经有底色或外框的卡片。悬停底色再铺一层，会把卡片下面的空行也涂上。 */
+const OWN_CARD =
+  '.md-quote, .md-callout, .md-live-details, .md-live-table, .md-live-fence, .md-live-html, .md-live-media, .md-code-block, .milkdown-code-block, .md-table, .md-diagram, .md-math-block, .md-media-box'
+
+/** 列表项悬停底的左留白：标记右缘到文字左缘的一半。标记因此停在底色外面。 */
+function listMarkerPadLeft(node: HTMLElement, textLeft: number, fallback: number): number {
+  const item = node.closest('li.list-item')
+  if (!(item instanceof HTMLElement)) return fallback
+  const marker = item.querySelector(
+    ':scope > .label-wrapper .md-task-box, :scope > .label-wrapper .md-list-bullet, :scope > .label-wrapper .md-list-num'
+  )
+  if (!(marker instanceof HTMLElement)) return fallback
+  const rect = marker.getBoundingClientRect()
+  if (rect.width === 0 || rect.height === 0 || !(rect.right < textLeft)) return fallback
+  return (textLeft - rect.right) / 2
+}
+
+/** 没有可见内容的映射行。藏起来的源码行高度是 0，跟在卡片后面的空段落不是。 */
+function isBlankWashNode(node: HTMLElement): boolean {
+  if (node.querySelector('img, video, audio, canvas, svg, table, pre, hr, .katex') !== null) return false
+  return (node.textContent ?? '').trim() === ''
+}
+
+/** 指针下的图片 / 视频 / 音频 / PDF 组件盒。行号映射不到它时，底色也只认这个盒。 */
+function mediaFrameAt(root: HTMLElement, x: number, y: number): HTMLElement | null {
+  const hit = document.elementFromPoint(x, y)
+  if (!(hit instanceof Element)) return null
+  const frame = hit.closest('.md-media-box, .md-img-chip')
+  if (!(frame instanceof HTMLElement) || !root.contains(frame)) return null
+  return frame
+}
+
+function sitsOnOwnCard(node: HTMLElement, root: HTMLElement): boolean {
+  let current: HTMLElement | null = node
+  while (current !== null && current !== root) {
+    if (current.matches(OWN_CARD)) return true
+    current = current.parentElement
+  }
+  return false
 }

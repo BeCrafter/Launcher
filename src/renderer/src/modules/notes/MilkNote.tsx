@@ -2,6 +2,7 @@
 // 大纲和反向链接仍由外面的预览区挂着，这里只换正文。
 
 import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react'
+import { canonicalizeLooseTasks } from '../../lib/note-task'
 import { minimalTextChange } from '../../lib/text-change'
 import type { MarkdownBlock } from '../../lib/markdown-blocks'
 import type { NoteEditorHandle } from './NoteEditor'
@@ -60,6 +61,19 @@ export function MilkNote({ body, noteId, handleRef, onHost, preview, readFold, s
     if (root === null) return
     const parts = splitNote(bodyRef.current)
     prefixRef.current = parts.prefix
+    // 切进实时档时，能画成复选框的宽松任务一起收成标准写法。
+    // 不经过 Milkdown 的整篇序列化，列表标记和其余字节留着。
+    const canonical = canonicalizeLooseTasks(parts.body)
+    if (canonical !== parts.body) {
+      const full = joinNote(parts.prefix, canonical)
+      const current = handleRef.current?.currentBody() ?? bodyRef.current
+      const change = minimalTextChange(current, full)
+      bodyRef.current = full
+      if (change !== null) {
+        writingRef.current = true
+        handleRef.current?.replaceRange(change.from, change.to, change.insert, 'echo')
+      }
+    }
     let stopped = false
     let host: MilkdownHost | null = null
     const ready = teardownRef.current
@@ -67,7 +81,7 @@ export function MilkNote({ body, noteId, handleRef, onHost, preview, readFold, s
         if (stopped) return
         host = await mountMilkdown({
           root,
-          markdown: parts.body,
+          markdown: canonical,
           preview,
           readFold: () => readFoldRef.current?.() ?? null,
           // 块手柄 / 选中浮条 / 链接浮层。没有块菜单的宿主（单测）就不画这些。
@@ -100,20 +114,23 @@ export function MilkNote({ body, noteId, handleRef, onHost, preview, readFold, s
                 },
           onChange: (markdown) => {
             if (stopped) return
-            const next = joinNote(prefixRef.current, markdown)
             const current = handleRef.current?.currentBody() ?? bodyRef.current
+            const currentBody = splitNote(current).body
             // 编辑器挂上时，Crepe 会自己补尾段、同步标记，触发一轮「文档变了」。
             // 把当前源码按编辑器的解析 / 写回规则走一遍，结果和这一轮一样，
             // 说明只是排版规范化（列表记号、松紧、转义），源码本身没动，不写回。
             // 否则切一次视图模式就会改源码，预览的形状也跟着变。
+            // 两边走同一套写回；只打开、没改内容时相等，不写回。
+            // 切进来时宽松任务已经收成标准前缀，这里不再把它们换回去。
             const currentHost = hostRef.current
             if (currentHost !== null) {
               try {
-                if (currentHost.normalize(splitNote(current).body) === markdown) return
+                if (currentHost.normalize(currentBody) === markdown) return
               } catch {
                 // 规范化失败就当真有改动，照常写回。
               }
             }
+            const next = joinNote(prefixRef.current, markdown)
             const change = minimalTextChange(current, next)
             if (change === null) return
             writingRef.current = true

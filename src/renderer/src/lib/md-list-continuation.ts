@@ -2,6 +2,7 @@
 //
 // 上游 `insertNewlineContinueMarkup` 已经能处理标准写法;这里只接管它不认的那几种:
 //   `-[]` / `- []` / `- [x]文字` / 行尾不带空格的 `- [ ]`,以及所有有序任务。
+// 标准前缀与源码档的随手修正、实时档渲染后的整篇收拢是同一份(`canonicalTaskPrefix`)。
 // 字母 / 罗马有序项(`a.` / `i.`)上游也不认,行尾回车在这里续出同一档的下一个序号,
 // 并把后面刚好连着的同层兄弟一起 +1。空的 `a.` / `i.` 退一级,接上父列表的下一个编号。
 // 十进制非任务仍返回 null,交给 CodeMirror。
@@ -64,12 +65,40 @@ function taskSyntaxOf(line: string): ListLineSyntax | null {
   return syntax
 }
 
+/** 任务行的标准前缀:`- [ ] ` / `* [x] ` / `1. [ ] `。标记、缩进、引用前缀都留着。 */
+export function canonicalTaskPrefix(syntax: ListLineSyntax): string {
+  const checked = syntax.checked ? '[x]' : '[ ]'
+  return `${syntax.quote}${syntax.indent}${syntax.marker} ${checked} `
+}
+
+export interface TaskLineNormalize {
+  /** 相对行首。替换掉这一段，换上 `insert`。 */
+  from: number
+  to: number
+  insert: string
+  /** 括号后还没有正文。光标还在这一行时先不改，避免把正在敲的 `- [x](url)` 收成任务。 */
+  empty: boolean
+}
+
+/**
+ * 这一行要不要收成标准任务前缀。
+ * 不是任务、已经是上游认的标准写法、或前缀已经一样，返回 null。
+ * 有序任务上游不认，但 `1. [ ] 甲` 这种前缀已经标准，也不会被改。
+ */
+export function taskLineNormalize(line: string): TaskLineNormalize | null {
+  const syntax = parseListLine(line)
+  if (syntax === null || !syntax.task || syntax.canonical) return null
+  if (THEMATIC_BREAK_RE.test(line.slice(syntax.quote.length))) return null
+  const insert = canonicalTaskPrefix(syntax)
+  if (insert === line.slice(0, syntax.contentStart)) return null
+  return { from: 0, to: syntax.contentStart, insert, empty: syntax.content === '' }
+}
+
 function planTaskContinuation(line: string, syntax: ListLineSyntax): ContinuationPlan | null {
   // 上游已经能正确续行的标准任务,原样交给它。
   if (syntax.canonical) return null
 
-  const checked = syntax.checked ? '[x]' : '[ ]'
-  const prefix = `${syntax.quote}${syntax.indent}${syntax.marker} ${checked} `
+  const prefix = canonicalTaskPrefix(syntax)
   const normalize =
     prefix === line.slice(0, syntax.contentStart)
       ? undefined

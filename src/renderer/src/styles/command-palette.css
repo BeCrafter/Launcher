@@ -1,0 +1,196 @@
+/* 全局命令面板。类名前缀 .command-*;颜色全部走主题变量。 */
+
+.command-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: min(16vh, 140px) 16px 16px;
+  background: rgb(0 0 0 / 0.32);
+  backdrop-filter: blur(2px);
+}
+
+.command-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  max-height: min(560px, 70vh);
+  overflow: hidden;
+  border: 1px solid var(--border2);
+  border-radius: 12px;
+  background: var(--menu-bg);
+  box-shadow: 0 18px 48px rgb(0 0 0 / 0.32);
+}
+
+.command-input-wrap {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.command-input-wrap > i {
+  flex: none;
+  color: var(--dim);
+  font-size: 12px;
+}
+
+.command-input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  outline: none;
+}
+
+.command-input::placeholder {
+  color: var(--dim);
+}
+
+.command-kbd {
+  flex: none;
+  padding: 2px 5px;
+  border: 1px solid var(--border2);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--dim);
+  font-size: 9.5px;
+  font-family: inherit;
+}
+
+.command-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.command-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.command-group + .command-group {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.command-group-title {
+  padding: 4px 8px 3px;
+  color: var(--dim);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.command-item {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.command-item[data-active='true'] {
+  background: var(--wash-accent);
+  color: var(--accent2);
+}
+
+.command-item-icon {
+  flex: none;
+  width: 15px;
+  color: var(--dim);
+  font-size: 11px;
+  text-align: center;
+}
+
+.command-item[data-active='true'] .command-item-icon {
+  color: var(--accent2);
+}
+
+.command-item-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.command-item-sub {
+  flex: 0 1 auto;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dim);
+  font-size: 10.5px;
+}
+
+.command-item-dot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #4ade80;
+}
+
+.command-empty {
+  flex: 1;
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.command-empty i {
+  color: var(--dim);
+  font-size: 18px;
+}
+
+.command-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--border);
+  color: var(--dim);
+  font-size: 10px;
+}
+
+.command-foot [data-command-searching] {
+  color: var(--accent2);
+}
+
+@media (max-width: 520px) {
+  .command-mask {
+    padding: 10px;
+    align-items: flex-start;
+  }
+  .command-panel {
+    max-height: calc(100% - 20px);
+  }
+}

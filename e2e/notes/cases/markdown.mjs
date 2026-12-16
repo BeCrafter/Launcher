@@ -37,6 +37,7 @@ const LINK = '# 链接\n\n[[E2E 链接目标]]\n'
 const MISSING = '# 链接\n\n[[E2E 新建的笔记]]\n'
 const MEDIA = ['# 媒体', '', '![[sample.png]]'].join('\n')
 const TASKS = ['# 任务', '', '- [ ] 待办事项'].join('\n')
+const CMD = 4
 const NESTED_TASKS = [
   '# 嵌套任务',
   '',
@@ -323,9 +324,34 @@ export default [
         await ctx.cdp.eval(`document.querySelector('.notes-preview-body a.md-wikilink:not(.unresolved)') !== null`),
         '已解析链接不是 unresolved'
       )
+      const fromTitle = await ctx.currentTitle()
       await ctx.cdp.eval(`document.querySelector('.notes-preview-body a.md-wikilink:not(.unresolved)')?.click()`)
       await ctx.cdp.waitFor(`document.querySelector('.notes-title')?.value === 'E2E 链接目标'`, {
         message: '跳转到链接目标'
+      })
+      await ctx.cdp.waitFor(
+        `document.querySelector('[data-doc-back][data-doc-back-kind="note"]') !== null`,
+        { timeout: 5000, message: '跳转后出现返回上一篇的 chip' }
+      )
+      const back = await ctx.cdp.json(`(() => {
+        const el = document.querySelector('[data-doc-back]')
+        return el === null
+          ? null
+          : {
+              name: el.querySelector('.notes-doc-back-name')?.textContent?.trim() ?? '',
+              title: el.getAttribute('title') ?? ''
+            }
+      })()`)
+      eq(back?.name ?? '', fromTitle, 'chip 写的是跳转前那篇笔记')
+      includes(back?.title ?? '', fromTitle, 'chip 提示里带上一篇标题')
+      includes(back?.title ?? '', 'Esc', 'chip 提示里写了 Esc')
+      await ctx.cdp.eval(`document.querySelector('[data-doc-back]')?.click()`)
+      await ctx.cdp.waitFor(
+        `document.querySelector('.notes-title')?.value === ${JSON.stringify(fromTitle)}`,
+        { timeout: 10_000, message: '点返回回到原笔记' }
+      )
+      await ctx.cdp.waitFor(`document.querySelector('[data-doc-back]') === null`, {
+        message: '返回后 chip 消失'
       })
     }
   },
@@ -399,6 +425,53 @@ export default [
       )
       ok(rows.some((row) => row.includes('E2E 主笔记')), '主笔记仍在列表')
       ok(!rows.some((row) => row.includes('E2E 链接目标')), `不匹配的笔记被筛掉(实际 ${rows.join(' | ')})`)
+
+      // 标签区不铺底色。列表离开顶部时,交界才出现渐变;滚回顶部就收起。
+      // 渐变左右接到栏的两条竖线，颜色在前段就淡下去，不是一条硬边。
+      const panelBg = await ctx.cdp.eval(
+        `getComputedStyle(document.querySelector('.notes-tag-panel')).backgroundColor`
+      )
+      ok(panelBg === 'rgba(0, 0, 0, 0)', `标签区没有底色(实际 ${panelBg})`)
+      await ctx.cdp.eval(`(() => {
+        const list = document.querySelector('.notes-rail-list')
+        list.dataset.e2ePad = list.style.paddingBottom
+        list.style.paddingBottom = '2400px'
+        list.scrollTop = 80
+      })()`)
+      await ctx.cdp.waitFor(
+        `document.querySelector('.notes-rail-listwrap')?.dataset.scrolled === 'true' && getComputedStyle(document.querySelector('.notes-rail-listwrap'), '::before').opacity === '1'`,
+        { message: '列表离开顶部后交界渐变打开' }
+      )
+      const wasLight = await ctx.cdp.eval(`document.body.classList.contains('light-theme')`)
+      const fadeOf = `(() => {
+        const fade = getComputedStyle(document.querySelector('.notes-rail-listwrap'), '::before')
+        return { height: fade.height, left: fade.left, right: fade.right, image: fade.backgroundImage }
+      })()`
+      try {
+        for (const theme of ['dark', 'light']) {
+          await ctx.cdp.eval(`document.body.classList.toggle('light-theme', ${theme === 'light'})`)
+          const fade = await ctx.cdp.json(fadeOf)
+          eq(fade?.height, '18px', `${theme} 交界渐变有一段可看出来的过渡`)
+          eq(fade?.left, '0px', `${theme} 渐变贴上左竖线`)
+          eq(fade?.right, '0px', `${theme} 渐变贴上右竖线`)
+          ok(
+            typeof fade?.image === 'string' && fade.image.includes('linear-gradient'),
+            `${theme} 交界是渐变而不是和栏同色的实底`
+          )
+        }
+      } finally {
+        await ctx.cdp.eval(`document.body.classList.toggle('light-theme', ${wasLight === true})`)
+      }
+      await ctx.cdp.eval(`document.querySelector('.notes-rail-list').scrollTop = 0`)
+      await ctx.cdp.waitFor(
+        `document.querySelector('.notes-rail-listwrap')?.dataset.scrolled !== 'true'`,
+        { message: '滚回顶部后交界渐变收起' }
+      )
+      await ctx.cdp.eval(`(() => {
+        const list = document.querySelector('.notes-rail-list')
+        list.style.paddingBottom = list.dataset.e2ePad || ''
+        delete list.dataset.e2ePad
+      })()`)
 
       // 清理:取消筛选、删掉标签 chip、收起面板,别污染后续用例
       await ctx.cdp.eval(
@@ -1318,7 +1391,7 @@ export default [
   {
     id: 'markdown/preview-task-toggle-preview-only',
     area: 'markdown',
-    title: '分栏右栏勾选任务项:只读排版上的勾选也写回源码',
+    title: '分栏右栏勾选任务项:只读排版上的勾选写回源码,焦点在复选框上时 ⌘Z 仍能撤销',
     tags: ['task', 'preview'],
     fixture: TASKS,
     async run(ctx, t) {
@@ -1326,10 +1399,32 @@ export default [
       await ctx.cdp.waitFor(`document.querySelector('.notes-preview-body input.md-task-box') !== null`, {
         message: '预览渲染任务框'
       })
-      await ctx.cdp.eval(`document.querySelector('.notes-preview-body input.md-task-box')?.click()`)
+      // 真实鼠标点复选框:点完焦点就落在 checkbox 上 —— ⌘Z 不能因为「焦点在 input 里」
+      // 被当成文本输入的原生撤销而吞掉(复选框没有原生撤销)。
+      const box = await ctx.cdp.json(`(() => {
+        const el = document.querySelector('.notes-preview-body input.md-task-box')
+        if (el === null) return null
+        const r = el.getBoundingClientRect()
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+      })()`)
+      ok(box !== null, '找到预览任务框')
+      await ctx.cdp.mouse('mousePressed', box.x, box.y, { buttons: 1 })
+      await ctx.cdp.mouse('mouseReleased', box.x, box.y, { buttons: 0 })
       await ctx.cdp.waitFor(`document.body.textContent.includes('- [x] 待办事项')`, {
         message: '只读排版上勾选也能写回源码'
       })
+      eq(
+        await ctx.cdp.eval(`document.activeElement?.matches('input.md-task-box') === true`),
+        true,
+        '真实点击后焦点在复选框上'
+      )
+      // setMode('preview') 现在打开的是分栏。焦点留在右栏复选框上,源码区不是焦点,
+      // ⌘Z 要转到源码编辑器,否则右栏里改的东西一旦改错就没有键盘退路。
+      await ctx.pressLetter('z', CMD)
+      await ctx.waitForNode(
+        async () => (await ctx.body()) === `${TASKS}\n`,
+        '分栏右栏勾选后 ⌘Z 撤销'
+      )
       await ctx.setMode('split')
     }
   },
