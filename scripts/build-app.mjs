@@ -63,9 +63,28 @@ if (existsSync(npmrc)) {
 process.env.ELECTRON_MIRROR ||= 'https://npmmirror.com/mirrors/electron/'
 process.env.NPM_CONFIG_ELECTRON_MIRROR ||= process.env.ELECTRON_MIRROR
 
+/**
+ * 托管 macOS 的默认堆大约 2GB。渲染层一次转三千多个模块，
+ * 到不了这个上限就会在 CI 里 OOM；机器本身大约 7GB，堆开到 4GB。
+ * 调用方已经指定了更大的堆时不覆盖。
+ */
+function withBuildHeap(env = process.env) {
+  const next = { ...env }
+  const current = next.NODE_OPTIONS ?? ''
+  const specified = /--max-old-space-size(?:=|\s+)(\d+)/.exec(current)
+  if (specified !== null && Number(specified[1]) >= 4096) return next
+  next.NODE_OPTIONS = `${current} --max-old-space-size=4096`.replace(/\s+/g, ' ').trim()
+  return next
+}
+
 const sh = (cmd, args, opts = {}) => {
   console.log(`$ ${cmd} ${args.join(' ')}`)
-  return execFileSync(cmd, args, { stdio: 'inherit', cwd: ROOT, ...opts })
+  return execFileSync(cmd, args, {
+    stdio: 'inherit',
+    cwd: ROOT,
+    ...opts,
+    env: withBuildHeap(opts.env ?? process.env)
+  })
 }
 
 // ── 0. 前置：打包图标（v2 星际火箭为项目唯一图标，浅色版作静态应用图标，
