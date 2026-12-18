@@ -1,7 +1,8 @@
 // 端口服务视图(阶段 3:真实 lsof 数据 + docker 容器组;分类分组 + kill/重启 + 搜索)
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useT, useFmt } from '../../hooks/useT'
 import { useServicesStore } from '../../state/services-store'
+import { useForwardsStore } from '../../state/forwards-store'
 import { useSettingsStore } from '../../state/settings-store'
 import { useSvcConfigStore } from '../../state/svc-config-store'
 import { useUiStore } from '../../state/ui-store'
@@ -27,6 +28,7 @@ import { dataSource } from '../../data'
 import type { SvcFilter } from '../../data/ports'
 import type { PortService } from '@shared/models'
 import type { ServiceOverride } from '@shared/settings'
+import { ForwardsPanel } from './ForwardsPanel'
 
 // 模块级冻结空表:settings 未就绪时保持引用稳定,否则每次渲染都新建 {} 会让下游 memo 失效
 const EMPTY_OVERRIDES: Record<string, ServiceOverride> = Object.freeze({})
@@ -55,6 +57,10 @@ export function ServicesView(): React.JSX.Element {
   const setFocusKey = useServicesStore((s) => s.setFocusKey)
   const searchQuery = useUiStore((s) => s.searchQuery)
   const overrides = useSettingsStore((s) => s.settings?.serviceOverrides ?? EMPTY_OVERRIDES)
+  const pane = useForwardsStore((s) => s.pane)
+  const setPane = useForwardsStore((s) => s.setPane)
+  const rules = useForwardsStore((s) => s.rules)
+  const [guideOpen, setGuideOpen] = useState(false)
   const openSvcConfig = useSvcConfigStore((s) => s.open)
   // 首屏加载中(!loaded 且仓库为空):渲染骨架,避免「加载中」被误呈现为「没有数据」
   const loading = !loaded && services.length === 0 && containers.length === 0
@@ -196,6 +202,33 @@ export function ServicesView(): React.JSX.Element {
 
   return (
     <div id="view-services" style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden', minHeight: 0 }}>
+      <div className="svc-page-tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={pane === 'ports'}
+          className={pane === 'ports' ? 'on' : ''}
+          onClick={() => {
+            setPane('ports')
+            setGuideOpen(false)
+          }}
+        >
+          {t('forwards.tab.services')}
+        </button>
+        <button type="button" role="tab" aria-selected={pane === 'forwards'} className={pane === 'forwards' ? 'on' : ''} onClick={() => setPane('forwards')}>
+          {t('forwards.tab.forwards')}
+        </button>
+        {pane === 'forwards' && rules.length > 0 && (
+          <button type="button" className="pf-guide-toggle" onClick={() => setGuideOpen((v) => !v)}>
+            <i className="fa-solid fa-circle-info" />
+            {guideOpen ? t('forwards.guide.toggleClose') : t('forwards.guide.toggleOpen')}
+          </button>
+        )}
+      </div>
+      {pane === 'forwards' ? (
+        <ForwardsPanel guideOpen={guideOpen} onGuideClose={() => setGuideOpen(false)} />
+      ) : (
+        <>
       <FilterBar
         id="svcFilterBar"
         counts={<FilterCounts running={all.filter((s) => s.status === 'running').length} total={all.length} />}
@@ -264,6 +297,8 @@ export function ServicesView(): React.JSX.Element {
         {!list.length &&
           (scanError ? null : loading ? <Skeleton rows={5} /> : <EmptyState icon="fa-solid fa-network-wired" text={t('svc.empty')} />)}
       </div>
+        </>
+      )}
     </div>
   )
 }

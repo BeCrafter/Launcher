@@ -12,13 +12,14 @@ import { useSettingsStore } from '../state/settings-store'
 import { useSidebarLayout, toggleSidebarCollapse } from '../hooks/useSidebarLayout'
 import { useT, useFmt } from '../hooks/useT'
 import { useAppInfo } from '../hooks/useAppInfo'
-import { agentsStatusBar, crontabStatusBar, servicesStatusBar, aiStatusBar } from '../lib/statusbars'
+import { agentsStatusBar, crontabStatusBar, servicesStatusBar, forwardsStatusBar, aiStatusBar } from '../lib/statusbars'
 import { themeLabelKey, languageLabel } from '../lib/labels'
 import { archLabel } from '../lib/arch'
 import { showToast } from '../lib/utils'
 import { useAgentsStore } from '../state/agents-store'
 import { useCronStore } from '../state/cron-store'
 import { useServicesStore } from '../state/services-store'
+import { useForwardsStore } from '../state/forwards-store'
 import { useAiStore, countToolCalls } from '../state/ai-store'
 import { GITHUB_REPO_URL } from '@shared/constants'
 
@@ -31,6 +32,9 @@ export function AppShell(): React.JSX.Element {
   const crons = useCronStore((s) => s.crons)
   const services = useServicesStore((s) => s.services)
   const servicesError = useServicesStore((s) => s.error)
+  const servicesPane = useForwardsStore((s) => s.pane)
+  const forwardRules = useForwardsStore((s) => s.rules)
+  const forwardStates = useForwardsStore((s) => s.states)
   const theme = useSettingsStore((s) => s.settings?.theme ?? 'system')
   const language = useSettingsStore((s) => s.settings?.language ?? 'zh-CN')
   const info = useAppInfo()
@@ -59,7 +63,19 @@ export function AppShell(): React.JSX.Element {
   let model: StatusBarModel | null = null
   if (module === 'agents') model = agentsStatusBar({ agents }, t, fmt)
   else if (module === 'crontab') model = crontabStatusBar({ crons }, t, fmt)
-  else if (module === 'services') model = servicesStatusBar({ services, error: servicesError }, t, fmt)
+  else if (module === 'services') {
+    if (servicesPane === 'forwards') {
+      const running = forwardStates.filter((f) => f.status === 'running' || f.status === 'starting').length
+      const errors = forwardStates.filter((f) => f.status === 'error').length
+      model = forwardsStatusBar(
+        { rules: forwardRules.length, running, stopped: forwardRules.length - running - errors, errors },
+        t,
+        fmt
+      )
+    } else {
+      model = servicesStatusBar({ services, error: servicesError }, t, fmt)
+    }
+  }
   else if (module === 'ai') {
     // 引擎行跟随 AI 配置(demo MODULES.ai.statusbar);调用数 = 当前会话 toolCall 块计数
     // 订阅的是派生标量(计数/长度),流式 token 增量不会引起外壳重渲染

@@ -30,7 +30,10 @@
     "release:minor": "node scripts/release.mjs minor",
     "release:patch": "node scripts/release.mjs patch",
     "release:dev": "node scripts/release.mjs dev",
-    "release:check": "node scripts/release-check.mjs"
+    "release:check": "node scripts/release-check.mjs",
+    "test:e2e:forwards": "npm run build && node e2e/forwards/run.mjs",
+    "test:e2e:forwards:only": "node e2e/forwards/run.mjs",
+    "test:e2e:forwards:list": "node e2e/forwards/run.mjs --list"
   },
   "devDependencies": {
     "@codemirror/autocomplete": "^6.20.3",

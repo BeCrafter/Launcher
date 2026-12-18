@@ -6,6 +6,7 @@ import type { LauncherSettings, NotesSyncProvider } from './settings'
 import type { AiApprovalDecision, AiAttachment, AiMention, AiUserSegment } from './ai'
 import type { ExportFileFilter } from './note-export'
 import type { NoteFileTextEncoding, NoteMetaPatch } from './notes'
+import type { PortForwardRule } from './forwards'
 
 // ── invoke 通道 ──
 export const IPC = {
@@ -67,6 +68,13 @@ export const IPC = {
   svcContainerAction: 'services:containerAction',
   svcSetPolling: 'services:setPolling',
   svcSetActive: 'services:setActive',
+  // ── 端口转发(SSH 隧道) ──
+  forwardsList: 'forwards:list',
+  forwardsAdd: 'forwards:add',
+  forwardsUpdate: 'forwards:update',
+  forwardsRemove: 'forwards:remove',
+  forwardsStart: 'forwards:start',
+  forwardsStop: 'forwards:stop',
   // ── AI 助手(阶段 4) ──
   aiGetState: 'ai:getState',
   aiSetKey: 'ai:setKey',
@@ -182,6 +190,8 @@ export const IPC_EVENTS = {
   /** 运行态快照(进程启停/崩溃拉起;不含 plist 增删)。负载是 AgentRuntimePayload */
   agentsRuntime: 'agents:runtime',
   servicesUpdated: 'services:updated',
+  /** 端口转发规则或运行态变化 */
+  forwardsChanged: 'forwards:changed',
   /** AI 运行事件流(AiRunEvent;高频,只在会话运行期间推送) */
   aiRunEvent: 'ai:runEvent',
   /** 笔记目录被外部改动(去抖命中;ids = 内容真的变了的那些) */
@@ -429,6 +439,25 @@ export interface RestartOutcome {
 }
 
 export type ContainerAction = 'start' | 'stop' | 'restart'
+
+// ── 端口转发负载 ──
+
+export type ForwardStatus = 'stopped' | 'starting' | 'running' | 'error'
+
+export interface ForwardRuntimeState {
+  ruleId: string
+  status: ForwardStatus
+  pid: number | null
+  startedAt: number | null
+  /** 最近一次失败原因(stderr 尾部;非失败为空) */
+  error: string | null
+  exitCode: number | null
+}
+
+export interface ForwardsPayload {
+  rules: PortForwardRule[]
+  states: ForwardRuntimeState[]
+}
 
 // 提权失败/取消的稳定错误码:经 IPC 错误消息透传,renderer 以 includes 判定
 // (Electron invoke 的错误跨进程只剩 message,故用固定前缀而非 Error 子类)

@@ -1,6 +1,6 @@
 // 一次性应用引导:StrictMode 双跑安全(幂等守卫)
 import { IPC_EVENTS } from '@shared/ipc'
-import type { ServicesListPayload } from '@shared/ipc'
+import type { ForwardsPayload, ServicesListPayload } from '@shared/ipc'
 import type { Agent, AgentRuntimePayload, DrawerStatusModel } from '@shared/models'
 import type { NotesChangedPayload } from '@shared/notes'
 import { initSettingsFromMain } from './settings-store'
@@ -9,6 +9,7 @@ import { useDrawerStore } from './drawer-store'
 import { useUiStore } from './ui-store'
 import { useCronStore } from './cron-store'
 import { useServicesStore } from './services-store'
+import { useForwardsStore } from './forwards-store'
 import { useNotesStore } from './notes-store'
 import { useSettingsStore } from './settings-store'
 import { useUpdateStore } from './update-store'
@@ -113,6 +114,16 @@ export function bootstrap(): void {
   // 端口服务:main 轮询命中集合变化时推送(阶段 3;页面激活时 3s 一轮)
   window.launcher.onEvent(IPC_EVENTS.servicesUpdated, (payload) => {
     if (payload) useServicesStore.getState().applyPayload(payload as ServicesListPayload)
+  })
+
+  // 端口转发:规则或运行态变化时 main 推送整份快照(事件驱动,不轮询)
+  window.launcher.onEvent(IPC_EVENTS.forwardsChanged, (payload) => {
+    if (payload) useForwardsStore.getState().applyPayload(payload as ForwardsPayload)
+  })
+  // 设置被重置/外部改动时,规则列表也可能变短;已打开过转发面板就重新拉一次快照
+  window.launcher.onEvent(IPC_EVENTS.settingsChanged, () => {
+    const st = useForwardsStore.getState()
+    if (st.loaded) void st.load().catch((e) => console.error('[bootstrap] forwards reload', e))
   })
 
   // 笔记:目录被外部改动(Obsidian / iCloud / git)时刷新列表,并让当前打开的那篇走冲突流程

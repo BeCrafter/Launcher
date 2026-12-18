@@ -101,3 +101,23 @@ export function aiStatusBar(
     monitor: t('ai.sb.monitor')
   }
 }
+
+// 端口转发页的状态栏：规则数 + 运行态；扫描那套（lsof / 每 3 秒）只属于端口服务页
+export function forwardsStatusBar(
+  d: { rules: number; running: number; stopped: number; errors: number },
+  t: T,
+  fmtFn: FmtFn
+): StatusBarModel {
+  return {
+    summaryIcon: 'fa-arrows-left-right-to-line',
+    summaryHtml: fmtFn(t('statusbar.fwdSummary'), { N: d.rules }),
+    items: [
+      { dot: 'running', textHtml: fmtFn(t('statusbar.fwdRunning'), { N: d.running }) },
+      { dot: 'loaded', textHtml: fmtFn(t('statusbar.fwdStopped'), { N: d.stopped }) },
+      { dot: 'unloaded', textHtml: fmtFn(t('statusbar.fwdError'), { N: d.errors }) }
+    ],
+    pathIcon: 'fa-solid fa-terminal',
+    path: 'ssh -N -L / -D / -R',
+    monitor: t('statusbar.fwdMonitor')
+  }
+}

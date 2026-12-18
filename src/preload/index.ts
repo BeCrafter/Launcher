@@ -23,6 +23,7 @@ const EVENT_CHANNELS: readonly IpcEventChannel[] = [
   IPC_EVENTS.agentsChanged,
   IPC_EVENTS.agentsRuntime,
   IPC_EVENTS.servicesUpdated,
+  IPC_EVENTS.forwardsChanged,
   IPC_EVENTS.aiRunEvent,
   IPC_EVENTS.notesChanged,
   IPC_EVENTS.appUpdateChanged,
@@ -101,6 +102,14 @@ const api: LauncherApi = {
     containerAction: (id, action) => ipcRenderer.invoke(IPC.svcContainerAction, id, action),
     setPolling: (enabled) => ipcRenderer.invoke(IPC.svcSetPolling, enabled),
     setActive: (active) => ipcRenderer.invoke(IPC.svcSetActive, active)
+  },
+  forwards: {
+    list: () => ipcRenderer.invoke(IPC.forwardsList),
+    add: (rule) => ipcRenderer.invoke(IPC.forwardsAdd, rule),
+    update: (rule) => ipcRenderer.invoke(IPC.forwardsUpdate, rule),
+    remove: (id) => ipcRenderer.invoke(IPC.forwardsRemove, id),
+    start: (id) => ipcRenderer.invoke(IPC.forwardsStart, id),
+    stop: (id) => ipcRenderer.invoke(IPC.forwardsStop, id)
   },
   onEvent: (channel, cb) => {
     if (!EVENT_CHANNELS.includes(channel)) {

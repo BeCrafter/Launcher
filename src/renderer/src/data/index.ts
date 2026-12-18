@@ -5,6 +5,7 @@ import type { DataSource } from './ports'
 import { createIpcAgentRepo } from './ipc/agents-source'
 import { createIpcCronRepo } from './ipc/cron-source'
 import { createIpcServicesRepo } from './ipc/services-source'
+import { createIpcForwardsRepo } from './ipc/forwards-source'
 import { createIpcNotesRepo } from './ipc/notes-source'
 import { createIpcAiRepo } from './ipc/ai-source'
 import { createIpcNotesSyncRepo } from './ipc/notes-sync-source'
@@ -17,6 +18,7 @@ export function dataSource(): DataSource {
       agents: createIpcAgentRepo(),
       crons: createIpcCronRepo(),
       services: createIpcServicesRepo(),
+      forwards: createIpcForwardsRepo(),
       notes: createIpcNotesRepo(),
       ai: createIpcAiRepo(),
       notesSync: createIpcNotesSyncRepo()

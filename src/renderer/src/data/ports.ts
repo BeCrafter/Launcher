@@ -23,6 +23,7 @@ import type {
   ContainerAction,
   CronUpdateResult,
   KillOutcome,
+  ForwardsPayload,
   RestartOutcome,
   ServicesListPayload,
   AiApprovalInput,
@@ -41,6 +42,7 @@ import type {
 } from '@shared/ipc'
 import type { AiEngineState, AiMessage, AiRunEvent, AiSession, AiSkillInfo } from '@shared/ai'
 import type { AiProviderId, NotesSyncProvider } from '@shared/settings'
+import type { PortForwardRule } from '@shared/forwards'
 import type {
   Note,
   NoteCreateInput,
@@ -134,10 +136,20 @@ export interface ServiceRepository {
   setActive(active: boolean): Promise<void>
 }
 
+export interface ForwardsRepository {
+  list(): Promise<ForwardsPayload>
+  add(rule: Omit<PortForwardRule, 'id'>): Promise<ForwardsPayload>
+  update(rule: PortForwardRule): Promise<ForwardsPayload>
+  remove(id: string): Promise<ForwardsPayload>
+  start(id: string): Promise<ForwardsPayload>
+  stop(id: string): Promise<ForwardsPayload>
+}
+
 export interface DataSource {
   agents: AgentRepository
   crons: CronRepository
   services: ServiceRepository
+  forwards: ForwardsRepository
   notes: NotesRepository
   ai: AiRepository
   notesSync: NotesSyncRepository

@@ -25,6 +25,7 @@ import { createUpdateBootReady, type UpdateBootReadyGate } from './services/upda
 import { appBundleFromExecutable } from './services/update-target'
 import { createBootGate, type BootGate } from './services/boot-gate'
 import { createCoreServices } from './core-services'
+import { createPortForwardService, resolveSshPath } from './services/port-forward-service'
 import { handleNotesProtocol } from './services/notes-protocol'
 import { handleDrawioProtocol } from './services/drawio-protocol'
 import { registerPrivilegedSchemes } from './services/schemes'
@@ -647,6 +648,20 @@ async function startApp(): Promise<void> {
   //   · 其余副作用(Dock/Tray/登录项/fs.watch = registry.apply 的剩余部分、服务发现、安装来源
   //     探测、MCP 起服)一律放到建窗**之后**:它们要 spawn 子进程(brew 冷启动可达数秒),
   //     与渲染层冷解析抢 I/O,而窗口早出现一秒、过渡页就能多覆盖一秒。
+  // 端口转发(SSH 隧道):只加载规则与回收上次崩溃残留,绝不自动启动隧道。
+  // 建窗前创建是为了 registerIpc 能拿到;真正的子进程只在用户点启动时才 spawn。
+  const forwards = createPortForwardService({
+    userDataDir: app.getPath('userData'),
+    getRules: () => store.get().portForwards,
+    saveRules: (rules) => {
+      store.save({ portForwards: rules })
+    },
+    onUpdate: () => broadcast(IPC_EVENTS.forwardsChanged, forwards.snapshot()),
+    // E2E 用可控的假 ssh 验证转发链路；只在隔离 profile 下生效，生产仍走系统 ssh
+    resolveSsh: () => (e2eUserData && process.env['LAUNCHER_E2E_FORWARD_SSH']) || resolveSshPath()
+  })
+  app.once('before-quit', () => forwards.dispose())
+
   registerIpc({
     store,
     tray: trayCtl,
@@ -656,6 +671,7 @@ async function startApp(): Promise<void> {
     discovery,
     termination,
     docker,
+    forwards,
     // 懒发起 + 记忆化:第一个消费者来问时才 spawn(它在建窗之后,不再和渲染层抢启动期的 I/O)
     getInstallChannel,
     ai,
@@ -676,6 +692,8 @@ async function startApp(): Promise<void> {
   // 建窗后才跑:全量 applier(各 applier 幂等;此前只落位过主题)+ 设置变更订阅
   registry.apply(store.get())
   store.onChange((s) => registry.apply(s))
+  // 设置被外部改动/重置后,停掉规则已不存在或已变化的隧道(规则只由 setter 改时这里无操作)
+  store.onChange(() => forwards.reconcile())
 
   // 笔记目录换了 → 监听要跟着换。watcher 的目录在 start() 时绑定,不重建就会一直盯着旧目录
   // (界面照常工作,只是外部改动不再上报 —— 属于「静默失效」,所以要显式处理)。

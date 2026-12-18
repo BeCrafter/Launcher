@@ -358,3 +358,26 @@ describe('快速便签 / 日记设置', () => {
     expect(normalizeSettings({ quickNoteOpacity: 'full' }).quickNoteOpacity).toBe(1)
   })
 })
+
+describe('端口转发规则设置', () => {
+  it('默认空数组;合法规则保留,非法条目丢弃', () => {
+    expect(normalizeSettings({}).portForwards).toEqual([])
+    const good = {
+      id: 'a',
+      label: '库',
+      kind: 'local',
+      sshHost: 'prod-db',
+      localPort: 15432,
+      bindAddress: '127.0.0.1',
+      remoteHost: '127.0.0.1',
+      remotePort: 5432,
+      remoteBindAddress: '127.0.0.1'
+    }
+    const out = normalizeSettings({
+      portForwards: [good, { ...good, id: 'b', localPort: 0 }, { ...good, id: 'b', sshHost: '-x' }, 'nope']
+    })
+    expect(out.portForwards).toHaveLength(1)
+    expect(out.portForwards[0].id).toBe('a')
+    expect(normalizeSettings({ portForwards: 'nope' }).portForwards).toEqual([])
+  })
+})

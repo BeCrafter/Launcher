@@ -25,6 +25,7 @@ import { useLightboxStore } from '../state/lightbox-store'
 import { useNoteRefPickerStore } from '../state/note-ref-picker-store'
 import { useNotesStore } from '../state/notes-store'
 import { useServicesStore } from '../state/services-store'
+import { useForwardsStore } from '../state/forwards-store'
 import { useSettingsNav } from '../state/settings-nav-store'
 import { useSettingsStore } from '../state/settings-store'
 import { useSvcConfigStore } from '../state/svc-config-store'
@@ -49,6 +50,7 @@ export function resetRendererStores(): void {
   resetStore(useAgentsStore)
   resetStore(useCronStore)
   resetStore(useServicesStore)
+  resetStore(useForwardsStore)
   resetStore(useNotesStore)
   resetStore(useUpdateStore)
   resetStore(useUnsavedStore)

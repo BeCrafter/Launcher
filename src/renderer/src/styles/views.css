@@ -921,3 +921,638 @@
     scroll-padding-bottom: 76px;
   }
 }
+
+/* ── 端口转发：和端口服务同一套列表，不再另起一行胶囊 ── */
+
+.svc-page-tabs {
+  display: flex;
+  gap: 20px;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.svc-page-tabs button {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: none;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 10px 0 8px;
+  cursor: pointer;
+}
+
+.svc-page-tabs button:hover {
+  color: var(--text);
+}
+
+.svc-page-tabs button.on {
+  color: var(--accent2);
+  border-bottom-color: var(--accent);
+}
+
+.svc-page-tabs .pf-guide-toggle {
+  margin-left: auto;
+  align-self: center;
+  margin-bottom: 0;
+  padding: 4px 2px;
+  border-bottom: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent2);
+}
+
+.svc-page-tabs .pf-guide-toggle:hover {
+  color: var(--text);
+}
+
+.pf-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.pf-card .svc-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.pf-card .svc-r1 .row-actions {
+  margin-left: auto;
+}
+
+.pf-card.pf-status-error {
+  border-color: rgba(239, 128, 128, 0.45);
+}
+
+.pf-kind-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.pf-kind-local {
+  background: var(--wash-blue);
+  color: var(--blue);
+}
+
+.pf-kind-socks {
+  background: var(--wash-accent);
+  color: var(--accent2);
+}
+
+.pf-kind-remote {
+  background: var(--wash-green);
+  color: var(--green);
+}
+
+.pf-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dim);
+  flex-shrink: 0;
+}
+
+.pf-dot-running {
+  background: var(--green);
+  box-shadow: 0 0 0 3px var(--wash-green);
+}
+
+.pf-dot-starting {
+  background: var(--yellow);
+}
+
+.pf-dot-error {
+  background: var(--red);
+}
+
+.pf-card-error {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--wash-red);
+  border: 1px solid rgba(239, 128, 128, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pf-error-text {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--red);
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: 'SF Mono', Menlo, monospace;
+  max-height: 130px;
+  overflow-y: auto;
+}
+
+.pf-error-hint {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.pf-field .f-input {
+  width: 100%;
+  flex: none;
+  box-sizing: border-box;
+}
+
+.pf-form-box {
+  width: 520px;
+}
+
+.pf-form-body {
+  gap: 12px;
+}
+
+.pf-row2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+
+.pf-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.pf-field-label {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.pf-field-error {
+  font-size: 11px;
+  color: var(--red);
+}
+
+.pf-form-hint {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+/* 场景说明：三列卡片，窄窗口再折成一列 */
+
+.pf-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+
+.pf-guide-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.pf-guide-popover {
+  position: absolute;
+  top: 10px;
+  /* 底部状态栏是 position: fixed(高 38px)盖在内容上，要避开它再留 16px */
+  bottom: 54px;
+  left: 16px;
+  right: 16px;
+  z-index: 26;
+  overflow-y: auto;
+  padding: 14px 14px 18px;
+  border-radius: 12px;
+  border: 1px solid var(--border2);
+  background: var(--surface);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.28);
+}
+
+.pf-guide-toggle {
+  align-self: flex-start;
+  border: 0;
+  background: none;
+  color: var(--accent2);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pf-guide-toggle:hover {
+  color: var(--text);
+}
+
+.pf-guide-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+
+.pf-guide-card {
+  --pf-c: var(--accent2);
+  --pf-wash: var(--wash-accent);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+  padding: 16px 14px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background:
+    linear-gradient(90deg, var(--pf-c), transparent) 0 0 / 100% 2px no-repeat,
+    radial-gradient(130% 75% at 100% 0%, var(--pf-wash), transparent 58%),
+    var(--panel);
+  z-index: 1;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s,
+    border-bottom-left-radius 0.3s cubic-bezier(0.22, 0.68, 0, 1.08),
+    border-bottom-right-radius 0.3s cubic-bezier(0.22, 0.68, 0, 1.08);
+}
+
+.pf-guide-card:hover,
+.pf-guide-card:focus-within,
+.pf-guide-card.is-open {
+  z-index: 20;
+}
+
+.pf-guide-card:hover {
+  border-color: var(--border2);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+}
+
+/* 展开时卡片底部与详情共用一个外轮廓：圆角随展开动画一起变平，过渡到详情底部圆角 */
+.pf-guide-card.is-open {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  border-bottom-color: transparent;
+  box-shadow: none;
+}
+
+.pf-guide-card[data-kind='local'] {
+  --pf-c: var(--blue);
+  --pf-wash: var(--wash-blue);
+}
+
+.pf-guide-card[data-kind='socks'] {
+  --pf-c: var(--accent2);
+  --pf-wash: var(--wash-accent);
+}
+
+.pf-guide-card[data-kind='remote'] {
+  --pf-c: var(--green);
+  --pf-wash: var(--wash-green);
+}
+
+.pf-guide-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin-bottom: 11px;
+}
+
+.pf-guide-icon {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--pf-wash);
+  color: var(--pf-c);
+  font-size: 14px;
+}
+
+.pf-guide-card-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pf-guide-kind {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--pf-c);
+}
+
+.pf-guide-card-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--text);
+}
+
+/* 大号端口 + 一段真正的命令 */
+
+.pf-flow {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  margin-bottom: 11px;
+}
+
+/* 详情区：从卡片底边向下卷帘展开的浮层，不占布局高度，覆盖下方内容 */
+
+.pf-guide-actions {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.pf-guide-detail {
+  position: absolute;
+  left: -1px;
+  right: -1px;
+  top: calc(100% - 1px);
+  z-index: 30;
+  display: grid;
+  grid-template-rows: 0fr;
+  pointer-events: none;
+  transition: grid-template-rows 0.3s cubic-bezier(0.22, 0.68, 0, 1.08);
+}
+
+.pf-guide-detail.open {
+  grid-template-rows: 1fr;
+  pointer-events: auto;
+}
+
+.pf-guide-detail-clip {
+  overflow: hidden;
+  min-height: 0;
+  border-radius: 0 0 12px 12px;
+  box-shadow: 0 14px 28px rgba(0, 0, 0, 0.2);
+}
+
+.pf-guide-detail-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--border);
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+  background: var(--surface3);
+}
+
+.pf-guide-use {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
+.pf-flow-meta {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--pf-c);
+}
+
+.pf-flow-meta i {
+  font-size: 10px;
+}
+
+.pf-route {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pf-point {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.pf-point-right {
+  align-items: flex-end;
+  text-align: right;
+}
+
+.pf-point-num {
+  font-family: 'SF Mono', Menlo, monospace;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--pf-c);
+}
+
+.pf-point-text {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--pf-c);
+  white-space: nowrap;
+}
+
+.pf-point-sub {
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.pf-track {
+  position: relative;
+  flex: 1 1 60px;
+  min-width: 66px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+}
+
+.pf-track-line {
+  position: relative;
+  width: 100%;
+  height: 2px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--border2), var(--pf-c));
+}
+
+.pf-track-line::after {
+  content: '';
+  position: absolute;
+  right: -5px;
+  top: 50%;
+  transform: translateY(-50%);
+  border: 4px solid transparent;
+  border-left: 5px solid var(--pf-c);
+}
+
+.pf-track-tag {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 99px;
+  border: 1px solid var(--pf-c);
+  background: var(--panel);
+  color: var(--pf-c);
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.pf-track-tag i {
+  font-size: 9px;
+}
+
+.pf-diagram-packet {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  border-radius: 50%;
+  background: var(--pf-c);
+  box-shadow: 0 0 7px var(--pf-c);
+}
+
+.pf-diagram-run .pf-diagram-packet {
+  animation: pf-dot 1.8s ease-in-out infinite;
+}
+
+.pf-cmd {
+  display: block;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-family: 'SF Mono', Menlo, monospace;
+  font-size: 10.5px;
+  line-height: 1.65;
+  color: var(--muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.pf-cmd-prompt {
+  color: var(--dim);
+}
+
+.pf-cmd-flag {
+  color: var(--pf-c);
+  font-weight: 700;
+}
+
+.pf-cmd-port {
+  color: var(--cyan);
+  font-weight: 600;
+}
+
+.pf-cmd-host {
+  color: var(--text);
+}
+
+.pf-guide-problem {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text);
+}
+
+.pf-guide-example {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.pf-guide-hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--dim);
+}
+
+.pf-notes {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 18px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--dim);
+}
+
+@keyframes pf-dot {
+  0% { left: 0; opacity: 0; }
+  15% { opacity: 1; }
+  85% { opacity: 1; }
+  100% { left: calc(100% - 6px); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pf-diagram-run .pf-diagram-packet {
+    animation: none;
+  }
+
+  .pf-guide-detail {
+    transition: none;
+  }
+
+  .pf-guide-card {
+    transition: none;
+  }
+}
+
+@media (max-width: 980px) {
+  .pf-guide-cards {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .pf-row2 {
+    grid-template-columns: 1fr;
+  }
+}

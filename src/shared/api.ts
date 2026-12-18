@@ -14,6 +14,7 @@ import type {
   NotesSyncTestResult,
   RestartOutcome,
   ServicesListPayload,
+  ForwardsPayload,
   SettingsPatch,
   UpdateResultInfo,
   UpdateState,
@@ -43,6 +44,7 @@ import type {
   SaveTextFileInput
 } from './ipc'
 import type { DrawioStatus, DrawioStatusEvent } from './drawio'
+import type { PortForwardRule } from './forwards'
 import type {
   Agent,
   AgentDocument,
@@ -189,6 +191,17 @@ export interface LauncherApi {
     containerAction: (id: string, action: ContainerAction) => Promise<void>
     setPolling: (enabled: boolean) => Promise<ServicesListPayload>
     setActive: (active: boolean) => Promise<void>
+  }
+  // 端口转发(SSH 隧道:规则持久化在设置里,运行态只在 main)
+  forwards: {
+    list: () => Promise<ForwardsPayload>
+    /** 新增规则;返回最新快照 */
+    add: (rule: Omit<PortForwardRule, 'id'>) => Promise<ForwardsPayload>
+    update: (rule: PortForwardRule) => Promise<ForwardsPayload>
+    remove: (id: string) => Promise<ForwardsPayload>
+    /** 显式启动;不会由应用启动自动触发 */
+    start: (id: string) => Promise<ForwardsPayload>
+    stop: (id: string) => Promise<ForwardsPayload>
   }
   // main → renderer 推送订阅(白名单通道),返回退订函数
   onEvent: (channel: IpcEventChannel, cb: (payload: unknown) => void) => () => void

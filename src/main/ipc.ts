@@ -39,6 +39,8 @@ import type { CrontabService } from './services/crontab-service'
 import type { DockerService } from './services/docker-service'
 import { toServicesPayload as buildServicesPayload } from './services/process-discovery'
 import type { ProcessDiscovery, ScanResult } from './services/process-discovery'
+import type { PortForwardService } from './services/port-forward-service'
+import type { PortForwardRule } from '../shared/forwards'
 import type { TerminationService } from './services/termination'
 import type { SettingsStore } from './settings/store'
 import type { TrayController } from './settings/types'
@@ -83,6 +85,8 @@ export interface IpcDeps {
   discovery: ProcessDiscovery
   termination: TerminationService
   docker: DockerService
+  /** 端口转发(SSH 隧道)运行态 */
+  forwards: PortForwardService
   /**
    * 安装来源(brew/npm/manual),决定「检查更新」给哪条升级命令。
    * 传的是**一个 promise** 而不是结果:探测里要跑 `brew list --cask`(冷启动可达数秒),
@@ -336,6 +340,13 @@ export function registerIpc(deps: IpcDeps): void {
     const r = await deps.discovery.scanOnce()
     return toServicesPayload(r)
   })
+  // ── 端口转发(SSH 隧道) ──
+  ipcMain.handle(IPC.forwardsList, () => deps.forwards.list())
+  ipcMain.handle(IPC.forwardsAdd, (_e, rule: Omit<PortForwardRule, 'id'>) => deps.forwards.add(rule))
+  ipcMain.handle(IPC.forwardsUpdate, (_e, rule: PortForwardRule) => deps.forwards.update(rule))
+  ipcMain.handle(IPC.forwardsRemove, (_e, id: string) => deps.forwards.remove(id))
+  ipcMain.handle(IPC.forwardsStart, (_e, id: string) => deps.forwards.start(id))
+  ipcMain.handle(IPC.forwardsStop, (_e, id: string) => deps.forwards.stop(id))
   // 端口扫描是进程级的:主窗口的笔记页 / 服务页,以及独立的便签小窗都可能同时要它。
   // 按 webContents 记账 —— 关掉一个窗口只撤自己那一份,全部离开才真的停;
   // 直接传 boolean 的话,关掉便签小窗会把主窗口里还在看的服务卡片一起冻住。

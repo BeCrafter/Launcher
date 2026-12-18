@@ -8,6 +8,7 @@ import { useAgentsStore } from '../state/agents-store'
 import { useDrawerStore } from '../state/drawer-store'
 import { useCronStore } from '../state/cron-store'
 import { useServicesStore } from '../state/services-store'
+import { useForwardsStore } from '../state/forwards-store'
 import { useAiStore } from '../state/ai-store'
 import { cronErrorToast } from '../lib/cron'
 import { showToast } from '../lib/utils'
@@ -21,6 +22,7 @@ export function Topbar(): React.JSX.Element {
   const label = rec.breadcrumbKey ? t(rec.breadcrumbKey) : module
   const placeholder = rec.searchPlaceholderKey ? t(rec.searchPlaceholderKey) : t('topbar.search')
   const resetSettings = useSettingsStore((s) => s.reset)
+  const servicesPane = useForwardsStore((s) => s.pane)
 
   return (
     <div className="topbar">
@@ -36,7 +38,7 @@ export function Topbar(): React.JSX.Element {
         {/* 有搜索行为的模块才渲染搜索框:由 MODULES 的 searchPlaceholderKey 驱动。
             设置页与 AI 对话页在 demo 里就没有搜索框(注册表里也没有 searchPlaceholderKey)——
             此前按 module !== 'ai' 硬判,给设置页多渲染了一个点了没反应的搜索框。 */}
-        {rec.searchPlaceholderKey && (
+        {rec.searchPlaceholderKey && !(module === 'services' && servicesPane === 'forwards') && (
           <SearchBox placeholder={placeholder} value={searchQuery} onChange={setSearch} />
         )}
         {module === 'agents' && <AgentsActions />}
@@ -165,6 +167,21 @@ function CrontabActions(): React.JSX.Element {
 function ServicesActions(): React.JSX.Element {
   const t = useT()
   const polling = useServicesStore((s) => s.polling)
+  const pane = useForwardsStore((s) => s.pane)
+  // 转发页用不到端口扫描的两个按钮；新建规则跟顶栏其它「主操作」放一起
+  if (pane === 'forwards') {
+    return (
+      <button
+        className="topbar-btn accent"
+        type="button"
+        id="pfNewBtn"
+        onClick={() => useForwardsStore.getState().requestCompose('local')}
+      >
+        <i className="fa-solid fa-plus" />
+        <span>{t('forwards.new')}</span>
+      </button>
+    )
+  }
   return (
     <>
       <button

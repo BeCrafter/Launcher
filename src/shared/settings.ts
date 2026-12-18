@@ -3,6 +3,7 @@
 // 键名承接原型 localStorage(launcherTheme → theme 等)
 
 import { TABLE_BORDERS, type TableBorder } from './note-table-style'
+import { normalizePortForwards, type PortForwardRule } from './forwards'
 import { DEFAULT_SYNC_IGNORE, SYNC_IGNORE_MAX, isSafeNoteId } from './notes'
 import {
   QUICK_NOTE_OPACITY_DEFAULT,
@@ -156,6 +157,12 @@ export interface LauncherSettings {
   // ── 端口服务覆写 ──
   /** identityKey → ServiceOverride(键规则见 renderer lib/svc-override.ts) */
   serviceOverrides: Record<string, ServiceOverride>
+  // ── 端口转发(SSH 隧道) ──
+  /**
+   * 转发规则。只存规则,不存运行态;应用启动后不会自动拉起任何隧道,
+   * 必须由用户在「端口转发」里逐条点启动。秘密(密码/密钥)永不落这里,只走 ssh-agent。
+   */
+  portForwards: PortForwardRule[]
   // ── AI 引擎 ──
   /** 当前接入协议 */
   aiProviderId: AiProviderId
@@ -268,6 +275,8 @@ export const DEFAULT_SETTINGS: LauncherSettings = {
   // ⚠ schema 里唯一的引用型默认值:normalizeServiceOverrides 始终返回新对象,
   //   切勿写成 `r.serviceOverrides ?? d.serviceOverrides`(会把同一对象发给所有调用方)
   serviceOverrides: {},
+  // 空数组:规则由用户自己建,不预置任何隧道
+  portForwards: [],
   // AI 引擎(默认端点取 pi 目录里的官方地址;Key 未配置 → 进入未配置引导态)
   aiProviderId: 'anthropic',
   aiProviders: {
@@ -517,6 +526,8 @@ export function normalizeSettings(raw: unknown): LauncherSettings {
     confirmDangerous: boolOr(r.confirmDangerous, d.confirmDangerous),
     // 端口服务覆写
     serviceOverrides: normalizeServiceOverrides(r.serviceOverrides),
+    // 端口转发规则(逐条校验;非数组/损坏回空表)
+    portForwards: normalizePortForwards(r.portForwards),
     // AI 引擎(模型按协议各存各的;老配置的全局 aiModelId 迁移给当时生效的协议)
     aiProviderId: activeAiProviderId,
     aiProviders: normalizeAiProviders(r.aiProviders, activeAiProviderId, modelIdOr(r.aiModelId)),
