@@ -109,7 +109,10 @@ const api: LauncherApi = {
     update: (rule) => ipcRenderer.invoke(IPC.forwardsUpdate, rule),
     remove: (id) => ipcRenderer.invoke(IPC.forwardsRemove, id),
     start: (id) => ipcRenderer.invoke(IPC.forwardsStart, id),
-    stop: (id) => ipcRenderer.invoke(IPC.forwardsStop, id)
+    stop: (id) => ipcRenderer.invoke(IPC.forwardsStop, id),
+    sshHosts: () => ipcRenderer.invoke(IPC.forwardsSshHosts),
+    resolveSshHost: (host) => ipcRenderer.invoke(IPC.forwardsResolveSshHost, host),
+    checkSshHost: (host) => ipcRenderer.invoke(IPC.forwardsCheckSshHost, host)
   },
   onEvent: (channel, cb) => {
     if (!EVENT_CHANNELS.includes(channel)) {

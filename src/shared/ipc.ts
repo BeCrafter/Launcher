@@ -75,6 +75,9 @@ export const IPC = {
   forwardsRemove: 'forwards:remove',
   forwardsStart: 'forwards:start',
   forwardsStop: 'forwards:stop',
+  forwardsSshHosts: 'forwards:sshHosts',
+  forwardsResolveSshHost: 'forwards:resolveSshHost',
+  forwardsCheckSshHost: 'forwards:checkSshHost',
   // ── AI 助手(阶段 4) ──
   aiGetState: 'ai:getState',
   aiSetKey: 'ai:setKey',
@@ -442,7 +445,7 @@ export type ContainerAction = 'start' | 'stop' | 'restart'
 
 // ── 端口转发负载 ──
 
-export type ForwardStatus = 'stopped' | 'starting' | 'running' | 'error'
+export type ForwardStatus = 'stopped' | 'starting' | 'running' | 'reconnecting' | 'error'
 
 export interface ForwardRuntimeState {
   ruleId: string

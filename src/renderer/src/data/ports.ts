@@ -43,6 +43,7 @@ import type {
 import type { AiEngineState, AiMessage, AiRunEvent, AiSession, AiSkillInfo } from '@shared/ai'
 import type { AiProviderId, NotesSyncProvider } from '@shared/settings'
 import type { PortForwardRule } from '@shared/forwards'
+import type { ParsedSshG, SshHostCheckResult } from '@shared/ssh-hosts'
 import type {
   Note,
   NoteCreateInput,
@@ -143,6 +144,9 @@ export interface ForwardsRepository {
   remove(id: string): Promise<ForwardsPayload>
   start(id: string): Promise<ForwardsPayload>
   stop(id: string): Promise<ForwardsPayload>
+  sshHosts(): Promise<string[]>
+  resolveSshHost(host: string): Promise<ParsedSshG | null>
+  checkSshHost(host: string): Promise<SshHostCheckResult>
 }
 
 export interface DataSource {

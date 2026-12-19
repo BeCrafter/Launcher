@@ -173,6 +173,7 @@ function socksHttpGet(proxyPort, targetHost, targetPort) {
 class Ctx {
   constructor({ profileDir, sshLog, env }) {
     this.profileDir = profileDir
+    this.sshConfig = join(profileDir, '.ssh', 'config')
     this.sshLog = sshLog
     this.env = env
     this.app = null
@@ -262,24 +263,36 @@ class Ctx {
     })
     const kind = fields.kind ?? 'local'
     if (kind !== 'local') {
-      await this.setField('#pfEditModal select.f-input', 0, kind)
+      const switched = await this.cdp.eval(`(() => {
+        const btn = document.querySelector('#pfEditModal .pf-kind-seg button[data-kind=${JSON.stringify(kind)}]');
+        if (!btn) return false;
+        btn.click();
+        return true;
+      })()`)
+      ok(switched, `切换转发类型 ${kind}`)
       await sleep(80)
     }
-    await this.setField('#pfEditModal input[type="text"]', 0, fields.sshHost)
-    if (fields.label) await this.setField('#pfEditModal input[type="text"]', 1, fields.label)
+    if (fields.label) await this.setField('#pfFieldLabel', 0, fields.label)
+    await this.setField('#pfFieldHost', 0, fields.sshHost)
     if (kind === 'local') {
-      await this.setField('#pfEditModal input[type="number"]', 0, fields.localPort)
-      if (fields.bindAddress) await this.setField('#pfEditModal select.f-input', 1, fields.bindAddress)
-      if (fields.remoteHost) await this.setField('#pfEditModal input[type="text"]', 2, fields.remoteHost)
-      if (fields.remotePort !== undefined) await this.setField('#pfEditModal input[type="number"]', 1, fields.remotePort)
+      if (fields.bindAddress) await this.setField('#pfFieldBind', 0, fields.bindAddress)
+      await this.setField('#pfFieldLocalPort', 0, fields.localPort)
+      if (fields.remoteHost) await this.setField('#pfFieldRemoteHost', 0, fields.remoteHost)
+      if (fields.remotePort !== undefined) await this.setField('#pfFieldRemotePort', 0, fields.remotePort)
     } else if (kind === 'socks') {
-      await this.setField('#pfEditModal input[type="number"]', 0, fields.localPort)
-      if (fields.bindAddress) await this.setField('#pfEditModal select.f-input', 1, fields.bindAddress)
+      if (fields.bindAddress) await this.setField('#pfFieldBind', 0, fields.bindAddress)
+      await this.setField('#pfFieldLocalPort', 0, fields.localPort)
     } else {
-      if (fields.remoteBindAddress) await this.setField('#pfEditModal select.f-input', 1, fields.remoteBindAddress)
-      await this.setField('#pfEditModal input[type="number"]', 0, fields.remotePort)
-      if (fields.remoteHost) await this.setField('#pfEditModal input[type="text"]', 2, fields.remoteHost)
-      await this.setField('#pfEditModal input[type="number"]', 1, fields.localPort)
+      if (fields.remoteBindAddress) await this.setField('#pfFieldBind', 0, fields.remoteBindAddress)
+      await this.setField('#pfFieldRemotePort', 0, fields.remotePort)
+      if (fields.remoteHost) await this.setField('#pfFieldRemoteHost', 0, fields.remoteHost)
+      await this.setField('#pfFieldLocalPort', 0, fields.localPort)
+    }
+    if (fields.autoStart) {
+      await this.cdp.eval(`document.querySelector('#pfAutoStart').click()`)
+    }
+    if (fields.reconnect) {
+      await this.cdp.eval(`document.querySelector('#pfReconnect').click()`)
     }
     await this.cdp.eval(`document.querySelector('#pfSaveBtn').click()`)
     await this.cdp.waitFor(`document.querySelector('#pfEditModal .pf-form-box') === null`, {
@@ -313,6 +326,21 @@ class Ctx {
     ok(clicked, `卡片 ${id} 找不到操作按钮 .${iconClass}`)
   }
 
+  async hover(selector) {
+    const point = await this.cdp.eval(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`)
+    ok(point, `找不到可悬停的元素 ${selector}`)
+    await this.cdp.mouse('mouseMoved', point.x, point.y)
+  }
+
+  async moveAway() {
+    await this.cdp.mouse('mouseMoved', 2, 2)
+  }
+
   async startRule(id) {
     await this.clickCardAction(id, 'fa-play')
   }
@@ -325,7 +353,7 @@ class Ctx {
     if (!this.app) return
     const list = await this.forwards()
     for (const state of list.states) {
-      if (state.status === 'running' || state.status === 'starting') {
+      if (state.status === 'running' || state.status === 'starting' || state.status === 'reconnecting') {
         await this.cdp.eval(`window.launcher.forwards.stop(${JSON.stringify(state.ruleId)})`)
       }
     }
@@ -345,7 +373,7 @@ class Ctx {
 const CASES = [
   {
     id: 'forwards/ui-create-rule-persist-and-guide',
-    title: '界面新建规则并写入配置；使用说明浮层；重启后规则保留且不会自动启动',
+    title: '界面新建规则并写入配置；使用说明浮层；未勾选自动启动时重启后保持停止',
     async run(ctx) {
       const localPort = await freePort()
       const rule = await ctx.createRule({
@@ -425,20 +453,54 @@ const CASES = [
           async () => (await httpGet(localPort)).body.includes('target-ok'),
           '经本地转发访问目标服务'
         )
-        ok(
-          await ctx.cdp.eval(
-            `document.querySelector('.pf-card[data-forward-id=${JSON.stringify(rule.id)}]')?.textContent.includes('运行中') === true`
-          ),
-          '卡片显示运行中'
+        await ctx.cdp.waitFor(
+          `document.querySelector('.pf-card[data-forward-id=${JSON.stringify(rule.id)}]')?.classList.contains('pf-status-running') === true`,
+          { message: '卡片进入运行中样式' }
         )
-        ok(
-          await ctx.cdp.eval(`document.querySelector('.launch-statusbar')?.textContent.includes('运行中') === true`),
-          '状态栏显示运行中'
+        await ctx.cdp.waitFor(
+          `document.querySelector('.pf-card[data-forward-id=${JSON.stringify(rule.id)}]')?.textContent.includes('运行中') === true`,
+          { message: '卡片显示运行中' }
         )
+        await ctx.cdp.waitFor(
+          `document.querySelector('.launch-statusbar')?.textContent.includes('运行中') === true`,
+          { message: '状态栏显示运行中' }
+        )
+        await ctx.cdp.waitFor(
+          `document.querySelector('.pf-card[data-forward-id=${JSON.stringify(rule.id)}] .pf-usage-trigger') !== null`,
+          { message: '运行中出现如何使用入口' }
+        )
+        await ctx.cdp.eval(
+          `document.querySelector('.pf-card[data-forward-id=${JSON.stringify(rule.id)}] .pf-usage-trigger').click()`
+        )
+        await ctx.cdp.waitFor(`document.querySelector('.pf-usage-panel') !== null`, {
+          message: '如何使用面板打开'
+        })
+        const usageText = await ctx.cdp.eval(`document.querySelector('.pf-usage-panel')?.textContent ?? ''`)
+        includes(usageText, `curl http://127.0.0.1:${localPort}/`, '提供 curl 示例')
+        includes(usageText, `psql -h 127.0.0.1 -p ${localPort}`, '提供 PostgreSQL 示例')
+        includes(usageText, `mysql -h 127.0.0.1 -P ${localPort}`, '提供 MySQL 示例')
+        includes(usageText, `redis-cli -h 127.0.0.1 -p ${localPort}`, '提供 Redis 示例')
+        await ctx.cdp.eval(`document.querySelector('.pf-usage-panel .pf-usage-copy').click()`)
+        await ctx.cdp.waitFor(
+          `document.querySelector('.pf-usage-cmd.copied')?.textContent.includes('已复制') === true`,
+          { timeout: 3000, message: '复制命令后出现已复制反馈' }
+        )
+        await ctx.cdp.eval(
+          `document.querySelector('.pf-card[data-forward-id=${JSON.stringify(rule.id)}] .pf-usage-trigger').click()`
+        )
+        await ctx.cdp.waitFor(`document.querySelector('.pf-usage-panel') === null`, {
+          message: '再次点击关闭使用面板'
+        })
 
         const pid = spawnEvent.pid
         await ctx.stopRule(rule.id)
         await ctx.waitState(rule.id, ['stopped'])
+        ok(
+          await ctx.cdp.eval(
+            `document.querySelector('.pf-card[data-forward-id=${JSON.stringify(rule.id)}] .pf-usage-trigger') === null`
+          ),
+          '停止后如何使用入口消失'
+        )
         await waitUntil(async () => !(await canConnect(localPort)), '停止后本地端口关闭')
         await waitUntil(() => !isAlive(pid), '停止后 ssh 进程退出')
       } finally {
@@ -462,6 +524,16 @@ const CASES = [
           async () => (await socksHttpGet(localPort, '127.0.0.1', target.port)).includes('target-ok'),
           '经 SOCKS5 访问目标服务'
         )
+        await ctx.cdp.eval(
+          `document.querySelector('.pf-card[data-forward-id=${JSON.stringify(rule.id)}] .pf-usage-trigger').click()`
+        )
+        await ctx.cdp.waitFor(`document.querySelector('.pf-usage-panel') !== null`, { message: 'SOCKS 使用面板打开' })
+        const socksUsage = await ctx.cdp.eval(`document.querySelector('.pf-usage-panel')?.textContent ?? ''`)
+        includes(socksUsage, `--socks5-hostname 127.0.0.1:${localPort}`, '提供 socks5 代理示例')
+        includes(socksUsage, `ALL_PROXY=socks5h://127.0.0.1:${localPort}`, '提供环境变量示例')
+        includes(socksUsage, 'ProxyCommand=', '提供经代理 SSH 示例')
+        includes(socksUsage, 'ifconfig.me', '提供出口测试示例')
+        await ctx.cdp.eval(`document.querySelector('.pf-usage-panel .modal-close').click()`)
         await ctx.stopRule(rule.id)
         await ctx.waitState(rule.id, ['stopped'])
       } finally {
@@ -496,6 +568,15 @@ const CASES = [
           async () => (await httpGet(remotePort)).body.includes('target-ok'),
           '访问远端监听端口能到达本机服务'
         )
+        await ctx.cdp.eval(
+          `document.querySelector('.pf-card[data-forward-id=${JSON.stringify(rule.id)}] .pf-usage-trigger').click()`
+        )
+        await ctx.cdp.waitFor(`document.querySelector('.pf-usage-panel') !== null`, { message: '远程转发使用面板打开' })
+        const remoteUsage = await ctx.cdp.eval(`document.querySelector('.pf-usage-panel')?.textContent ?? ''`)
+        includes(remoteUsage, `curl http://127.0.0.1:${remotePort}/`, '提供服务器侧 curl 示例')
+        includes(remoteUsage, `ssh ok-host 'curl http://127.0.0.1:${remotePort}/'`, '提供经 SSH 执行示例')
+        includes(remoteUsage, `http://<server-ip>:${remotePort}`, '提供远端网络访问说明')
+        await ctx.cdp.eval(`document.querySelector('.pf-usage-panel .modal-close').click()`)
         await ctx.stopRule(rule.id)
         await ctx.waitState(rule.id, ['stopped'])
       } finally {
@@ -518,10 +599,26 @@ const CASES = [
       await ctx.startRule(bad.id)
       await ctx.waitState(bad.id, ['error'])
       await ctx.waitSsh((e) => e.event === 'rejected', '假 ssh 返回认证失败')
-      const errorText = await ctx.cdp.eval(
-        `document.querySelector('.pf-card[data-forward-id=${JSON.stringify(bad.id)}] .pf-error-text')?.textContent ?? ''`
+      ok(
+        await ctx.cdp.eval(
+          `document.querySelector('.pf-card[data-forward-id=${JSON.stringify(bad.id)}]')?.classList.contains('pf-status-error') === true`
+        ),
+        '失败卡片带错误态样式'
       )
+      ok(await ctx.cdp.eval(`document.querySelector('.pf-error-pop') === null`), '默认不展开错误详情')
+      await ctx.hover(`.pf-card[data-forward-id=${JSON.stringify(bad.id)}] .pf-error-trigger`)
+      await ctx.cdp.waitFor(`document.querySelector('.pf-error-pop') !== null`, {
+        timeout: 3000,
+        message: '悬停提示图标浮出错误详情'
+      })
+      const errorText = await ctx.cdp.eval(`document.querySelector('.pf-error-pop')?.textContent ?? ''`)
+      includes(errorText, '认证失败', '展示分类标题')
       includes(errorText, 'Permission denied', '展示 stderr 失败原因')
+      await ctx.moveAway()
+      await ctx.cdp.waitFor(`document.querySelector('.pf-error-pop') === null`, {
+        timeout: 3000,
+        message: '移开鼠标后错误浮层消失'
+      })
 
       const sharedPort = await freePort()
       const first = await ctx.createRule({
@@ -546,10 +643,14 @@ const CASES = [
       )
       await ctx.startRule(second.id)
       await ctx.waitState(second.id, ['error'])
-      const conflictText = await ctx.cdp.eval(
-        `document.querySelector('.pf-card[data-forward-id=${JSON.stringify(second.id)}] .pf-error-text')?.textContent ?? ''`
-      )
+      await ctx.hover(`.pf-card[data-forward-id=${JSON.stringify(second.id)}] .pf-error-trigger`)
+      await ctx.cdp.waitFor(`document.querySelector('.pf-error-pop') !== null`, {
+        timeout: 3000,
+        message: '端口冲突时悬停显示错误详情'
+      })
+      const conflictText = await ctx.cdp.eval(`document.querySelector('.pf-error-pop')?.textContent ?? ''`)
       includes(conflictText, '占用', '展示端口占用错误')
+      await ctx.moveAway()
       eq(
         ctx.sshEvents().filter((e) => e.event === 'spawn' && e.argv.join(' ').includes(`:${sharedPort}:`)).length,
         1,
@@ -644,6 +745,177 @@ const CASES = [
       await ctx.launch()
       await waitUntil(() => !isAlive(orphan.pid), '启动时回收带 marker 的残留进程')
     }
+  },
+  {
+    id: 'forwards/ssh-host-helper',
+    title: 'SSH 主机候选来自隔离 ssh_config；解析摘要；测试连接成功/失败分类',
+    async run(ctx) {
+      await ctx.cdp.eval(`document.querySelector('#pfNewBtn').click()`)
+      await ctx.cdp.waitFor(`document.querySelector('#pfEditModal .pf-form-box') !== null`, {
+        message: '新建规则弹窗出现'
+      })
+      await ctx.cdp.waitFor(`document.querySelectorAll('#pfSshHostOptions option').length >= 3`, {
+        message: 'Host 候选来自隔离的 ~/.ssh/config'
+      })
+      const options = await ctx.cdp.eval(
+        `[...document.querySelectorAll('#pfSshHostOptions option')].map((o) => o.value)`
+      )
+      ok(options.includes('ok-host') && options.includes('fail-host') && options.includes('hostkey-fail'), '候选列表完整')
+      ok(
+        await ctx.cdp.eval(`(() => {
+          const input = document.querySelector('#pfFieldHost').getBoundingClientRect();
+          const btn = document.querySelector('#pfEditModal .pf-host-tools .d-btn').getBoundingClientRect();
+          const row = document.querySelector('.pf-host-row').getBoundingClientRect();
+          return Math.abs(input.top - btn.top) < 8 && btn.left > input.right && Math.abs(btn.right - row.right) < 2;
+        })()`),
+        '主机输入和测试连接在同一行，按钮在最右侧'
+      )
+      ok(
+        await ctx.cdp.eval(`document.querySelector('.pf-host-label #pfHostHint') !== null && document.querySelector('.pf-host-row #pfHostHint') === null && !document.querySelector('.pf-host-label').textContent.includes('~/.ssh/config')`),
+        '说明图标在标题后面，标题不再带括号'
+      )
+      ok(
+        await ctx.cdp.eval(`document.querySelector('#pfHostHint-tip') === null && !document.querySelector('#pfEditModal').textContent.includes('~/.ssh/config 的 Host 或 user@host') && !document.querySelector('#pfEditModal').textContent.includes('可直接选择或手输')`),
+        '主机说明默认不展开，旧的候选说明已去掉'
+      )
+      await ctx.hover('#pfHostHint')
+      await ctx.cdp.waitFor(`document.querySelector('#pfHostHint-tip') !== null`, { message: '悬停后出现主机说明' })
+      eq(await ctx.cdp.eval(`document.querySelector('#pfHostHint-tip').textContent`), '~/.ssh/config 的 Host 或 user@host', '主机说明只保留原来括号里的内容')
+      await ctx.moveAway()
+      await ctx.cdp.waitFor(`document.querySelector('#pfHostHint-tip') === null`, { message: '移开后主机说明收起' })
+
+      // 认证失败路径
+      await ctx.setField('#pfFieldHost', 0, 'fail-host')
+      await ctx.cdp.waitFor(`document.querySelector('.pf-host-summary')?.textContent?.includes('nobody@fail.example:22') === true`, {
+        message: '解析摘要展示 user@host:port'
+      })
+      await ctx.cdp.eval(`document.querySelector('#pfEditModal .pf-host-tools .d-btn').click()`)
+      await ctx.cdp.waitFor(`document.querySelector('.pf-ssh-check.fail') !== null`, {
+        timeout: 10_000,
+        message: '测试连接显示失败'
+      })
+      const failText = await ctx.cdp.eval(`document.querySelector('.pf-ssh-check.fail').textContent`)
+      includes(failText, '认证失败', '失败分类为认证失败')
+      includes(failText, 'Permission denied', '展示 stderr')
+      const getEvents = ctx.sshEvents().filter((e) => e.event === 'get')
+      ok(getEvents.some((e) => e.argv.includes('-F') && e.argv.includes(ctx.sshConfig)), '解析使用隔离配置 -F')
+      ok(
+        ctx.sshEvents().some((e) => e.event === 'check' && e.host === 'fail-host' && e.argv.includes(ctx.sshConfig)),
+        '连接检测使用隔离配置并命中 fail-host'
+      )
+
+      // 成功路径
+      await ctx.setField('#pfFieldHost', 0, 'ok-host')
+      await ctx.cdp.waitFor(`document.querySelector('.pf-host-summary')?.textContent?.includes('deploy@192.0.2.10:2222') === true`, {
+        message: '切换 Host 后解析摘要更新'
+      })
+      await ctx.cdp.eval(`document.querySelector('#pfEditModal .pf-host-tools .d-btn').click()`)
+      await ctx.cdp.waitFor(`document.querySelector('.pf-ssh-check.ok') !== null`, {
+        timeout: 10_000,
+        message: '测试连接显示成功'
+      })
+      includes(await ctx.cdp.eval(`document.querySelector('.pf-ssh-check.ok').textContent`), '连接正常', '成功文案')
+      ok(ctx.sshEvents().some((e) => e.event === 'check-ok' && e.host === 'ok-host'), '记录成功检测')
+    }
+  },
+  {
+    id: 'forwards/form-options-autostart-reconnect',
+    title: '表单可勾选自动启动与断线恢复；回环规则重启后自动拉起；断线后重连，手动停止后不再拉起',
+    async run(ctx) {
+      await ctx.cdp.eval(`document.querySelector('#pfNewBtn').click()`)
+      await ctx.cdp.waitFor(`document.querySelector('#pfEditModal .pf-form-box') !== null`)
+      eq(await ctx.cdp.eval(`document.querySelectorAll('#pfEditModal .pf-kind-seg button').length`), 3, '类型是三段选择')
+      ok(await ctx.cdp.eval(`document.querySelector('#pfAutoStart') !== null && document.querySelector('#pfReconnect') !== null`), '表单有两个勾选')
+      ok(
+        await ctx.cdp.eval(`(() => {
+          const a = document.querySelector('#pfAutoStart').getBoundingClientRect();
+          const b = document.querySelector('#pfReconnect').getBoundingClientRect();
+          return Math.abs(a.top - b.top) < 4 && b.left > a.right;
+        })()`),
+        '两个勾选在同一行'
+      )
+      ok(
+        await ctx.cdp.eval(`(() => {
+          const box = document.querySelector('.pf-check-options').getBoundingClientRect();
+          const rows = [...document.querySelectorAll('.pf-check-options .pf-check-row')].map((el) => el.getBoundingClientRect());
+          const half = box.width / 2;
+          return rows.length === 2 && rows.every((r) => Math.abs(r.width - half) < 16) && rows[1].left >= rows[0].right - 1;
+        })()`),
+        '两个勾选各占一半宽度'
+      )
+      ok(
+        await ctx.cdp.eval(`document.querySelector('#pfAutoStartHint-tip') === null && document.querySelector('#pfReconnectHint-tip') === null && !document.querySelector('#pfEditModal').textContent.includes('只在打开应用时生效')`),
+        '勾选说明默认不展开'
+      )
+      await ctx.cdp.eval(`document.querySelector('#pfAutoStartHint').scrollIntoView({ block: 'nearest' })`)
+      await ctx.hover('#pfAutoStartHint')
+      await ctx.cdp.waitFor(`document.querySelector('#pfAutoStartHint-tip') !== null`, { message: '悬停后出现自动启动说明' })
+      includes(await ctx.cdp.eval(`document.querySelector('#pfAutoStartHint-tip').textContent`), '只在打开应用时生效', '自动启动说明内容')
+      await ctx.moveAway()
+      await ctx.cdp.waitFor(`document.querySelector('#pfAutoStartHint-tip') === null`, { message: '移开后说明收起' })
+      await ctx.hover('#pfReconnectHint')
+      await ctx.cdp.waitFor(`document.querySelector('#pfReconnectHint-tip') !== null`, { message: '悬停后出现断线恢复说明' })
+      ok(
+        await ctx.cdp.eval(`(() => {
+          const tip = document.querySelector('#pfReconnectHint-tip').getBoundingClientRect();
+          const box = document.querySelector('#pfEditModal .pf-form-box').getBoundingClientRect();
+          return tip.left >= box.left && tip.right <= box.right && tip.top >= box.top;
+        })()`),
+        '断线恢复说明没有伸出弹窗'
+      )
+      await ctx.moveAway()
+      await ctx.cdp.waitFor(`document.querySelector('#pfReconnectHint-tip') === null`, { message: '移开后断线恢复说明收起' })
+      const hintPoint = await ctx.cdp.eval(`(() => {
+        const r = document.querySelector('#pfAutoStartHint').getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      })()`)
+      await ctx.cdp.click(hintPoint.x, hintPoint.y)
+      eq(await ctx.cdp.eval(`document.querySelector('#pfAutoStart').checked`), false, '点说明图标不会勾选')
+      await ctx.cdp.waitFor(`document.querySelector('#pfAutoStartHint-tip') !== null`, { message: '点击图标后说明仍可见' })
+      await ctx.moveAway()
+      await ctx.cdp.eval(`document.querySelector('#pfEditModal .modal-close').click()`)
+      await ctx.cdp.waitFor(`document.querySelector('#pfEditModal .pf-form-box') === null`)
+
+      const target = await startTarget()
+      try {
+        const localPort = await freePort()
+        const rule = await ctx.createRule({
+          kind: 'local',
+          sshHost: 'ok-host',
+          label: '自动',
+          localPort,
+          remoteHost: '127.0.0.1',
+          remotePort: target.port,
+          autoStart: true,
+          reconnect: true
+        })
+        const saved = JSON.parse(readFileSync(join(ctx.profileDir, 'config.json'), 'utf8')).portForwards.find(
+          (r) => r.id === rule.id
+        )
+        eq(saved.autoStart, true, '保存了自动启动')
+        eq(saved.reconnect, true, '保存了断线恢复')
+        eq((await ctx.forwards()).states.find((s) => s.ruleId === rule.id)?.status, 'stopped', '保存当下不启动')
+
+        await ctx.restart()
+        await ctx.waitState(rule.id, ['running'], 12_000)
+        await waitUntil(async () => (await httpGet(localPort)).body.includes('target-ok'), '自动启动后端口可访问')
+
+        const pid = ctx.sshEvents().filter((e) => e.event === 'spawn').at(-1)?.pid
+        ok(pid, '自动启动产生了 ssh 进程')
+        process.kill(pid, 'SIGKILL')
+        await ctx.waitState(rule.id, ['reconnecting', 'starting', 'running'], 4000)
+        await ctx.waitState(rule.id, ['running'], 12_000)
+        await waitUntil(async () => (await httpGet(localPort)).body.includes('target-ok'), '断线重连后端口再次可访问')
+
+        const spawnsBeforeStop = ctx.sshEvents().filter((e) => e.event === 'spawn').length
+        await ctx.stopRule(rule.id)
+        await ctx.waitState(rule.id, ['stopped'])
+        await sleep(1600)
+        eq(ctx.sshEvents().filter((e) => e.event === 'spawn').length, spawnsBeforeStop, '手动停止后不再重连')
+      } finally {
+        target.close()
+      }
+    }
   }
 ]
 
@@ -687,6 +959,13 @@ async function main() {
   mkdirSync(profileDir, { recursive: true })
   mkdirSync(failuresDir, { recursive: true })
   writeFileSync(sshLog, '')
+  // 隔离的 ssh_config：主机助手只应读它（E2E 下 main 用 -F 指向这里）
+  mkdirSync(join(profileDir, '.ssh'), { recursive: true })
+  const isolatedConfig = join(profileDir, '.ssh', 'config')
+  writeFileSync(
+    isolatedConfig,
+    'Host ok-host\n  HostName 192.0.2.10\n  User deploy\n  Port 2222\nHost fail-host\n  HostName fail.example\n  User nobody\nHost hostkey-fail\n  HostName key.example\n  User nobody\n'
+  )
 
   const ctx = new Ctx({
     profileDir,

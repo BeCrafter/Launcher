@@ -20,14 +20,49 @@ function log(event, extra = {}) {
 
 let flag = ''
 let spec = ''
+let host = ''
 for (let i = 0; i < argv.length; i += 1) {
-  if (argv[i] === '-L' || argv[i] === '-D' || argv[i] === '-R') {
-    flag = argv[i]
+  const arg = argv[i]
+  if (arg === '-L' || arg === '-D' || arg === '-R') {
+    flag = arg
     spec = argv[i + 1] ?? ''
     i += 1
+    continue
   }
+  if (arg === '-o' || arg === '-F') {
+    i += 1
+    continue
+  }
+  if (arg.startsWith('-')) continue
+  host = arg
+  break
 }
-const host = argv[argv.length - 1] ?? ''
+
+if (!flag) {
+  if (argv.includes('-G')) {
+    log('get', { host })
+    const info =
+      host === 'ok-host'
+        ? 'hostname 192.0.2.10\nuser deploy\nport 2222\n'
+        : host === 'fail-host'
+          ? 'hostname fail.example\nuser nobody\nport 22\n'
+          : host === 'hostkey-fail'
+            ? 'hostname key.example\nuser nobody\nport 22\n'
+            : `hostname ${host}\nuser user\nport 22\n`
+    process.stdout.write(`${info}proxyjump none\nproxycommand none\nidentityfile ~/.ssh/id_test\n`)
+    process.exit(0)
+  }
+  log('check', { host })
+  if (host.includes('fail')) {
+    const msg = host.includes('hostkey') ? 'Host key verification failed.' : 'Permission denied (publickey).'
+    process.stderr.write(`${msg}\n`)
+    log('rejected', { msg })
+    process.exit(255)
+  }
+  log('check-ok', { host })
+  process.exit(0)
+}
+
 log('spawn', { flag, spec, host })
 
 if (host.includes('fail')) {

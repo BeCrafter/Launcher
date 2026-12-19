@@ -45,6 +45,7 @@ import type {
 } from './ipc'
 import type { DrawioStatus, DrawioStatusEvent } from './drawio'
 import type { PortForwardRule } from './forwards'
+import type { ParsedSshG, SshHostCheckResult } from './ssh-hosts'
 import type {
   Agent,
   AgentDocument,
@@ -200,8 +201,14 @@ export interface LauncherApi {
     update: (rule: PortForwardRule) => Promise<ForwardsPayload>
     remove: (id: string) => Promise<ForwardsPayload>
     /** 显式启动;不会由应用启动自动触发 */
-    start: (id: string) => Promise<ForwardsPayload>
+   start: (id: string) => Promise<ForwardsPayload>
     stop: (id: string) => Promise<ForwardsPayload>
+    /** ~/.ssh/config 里的 Host 别名（只读） */
+    sshHosts: () => Promise<string[]>
+    /** ssh -G 解析结果（只读） */
+    resolveSshHost: (host: string) => Promise<ParsedSshG | null>
+    /** 一次性非交互连接检测 */
+    checkSshHost: (host: string) => Promise<SshHostCheckResult>
   }
   // main → renderer 推送订阅(白名单通道),返回退订函数
   onEvent: (channel: IpcEventChannel, cb: (payload: unknown) => void) => () => void

@@ -8,6 +8,9 @@ export function createIpcForwardsRepo(): ForwardsRepository {
     update: (rule) => window.launcher.forwards.update(rule),
     remove: (id) => window.launcher.forwards.remove(id),
     start: (id) => window.launcher.forwards.start(id),
-    stop: (id) => window.launcher.forwards.stop(id)
+    stop: (id) => window.launcher.forwards.stop(id),
+    sshHosts: () => window.launcher.forwards.sshHosts(),
+    resolveSshHost: (host) => window.launcher.forwards.resolveSshHost(host),
+    checkSshHost: (host) => window.launcher.forwards.checkSshHost(host)
   }
 }

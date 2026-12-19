@@ -986,12 +986,392 @@
   min-width: 0;
 }
 
+.pf-card {
+  position: relative;
+  z-index: 1;
+  overflow: visible;
+  transition: border-color 0.2s, background 0.2s, box-shadow 0.2s;
+}
+
+.pf-card:hover,
+.pf-card:focus-within {
+  z-index: 30;
+}
+
 .pf-card .svc-r1 .row-actions {
   margin-left: auto;
 }
 
-.pf-card.pf-status-error {
-  border-color: rgba(239, 128, 128, 0.45);
+.pf-card::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  border-radius: 11px 0 0 11px;
+  background: transparent;
+  pointer-events: none;
+}
+
+.pf-card.pf-status-running::before {
+  background: var(--green);
+}
+
+.pf-card.pf-status-starting::before,
+.pf-card.pf-status-reconnecting::before {
+  background: var(--yellow);
+}
+
+.pf-card.pf-status-error::before {
+  background: var(--red);
+}
+
+.pf-status-pill {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 99px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  white-space: nowrap;
+  background: var(--surface3);
+  color: var(--muted);
+}
+
+.pf-status-pill-running {
+  background: var(--wash-green);
+  color: var(--green);
+}
+
+.pf-status-pill-starting,
+.pf-status-pill-reconnecting {
+  background: var(--wash-yellow);
+  color: var(--yellow);
+}
+
+.pf-status-pill-error {
+  background: var(--wash-red);
+  color: var(--red);
+}
+
+
+/* 运行中规则的使用指南浮层 */
+.pf-usage-trigger {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent2);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 6px;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+
+.pf-usage-trigger:hover,
+.pf-usage-trigger[aria-expanded='true'] {
+  background: var(--wash-accent);
+}
+
+.pf-usage-panel {
+  --pf-u-c: var(--accent2);
+  --pf-u-wash: var(--wash-accent);
+  position: fixed;
+  z-index: 900;
+  width: min(520px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 12px;
+  border: 1px solid var(--border2);
+  background: var(--menu-bg);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.32);
+}
+
+.pf-usage-panel[data-kind='local'] {
+  --pf-u-c: var(--blue);
+  --pf-u-wash: var(--wash-blue);
+}
+
+.pf-usage-panel[data-kind='socks'] {
+  --pf-u-c: var(--accent2);
+  --pf-u-wash: var(--wash-accent);
+}
+
+.pf-usage-panel[data-kind='remote'] {
+  --pf-u-c: var(--green);
+  --pf-u-wash: var(--wash-green);
+}
+
+.pf-usage-panel::before {
+  content: '';
+  height: 2px;
+  flex-shrink: 0;
+  background: linear-gradient(90deg, var(--pf-u-c), transparent);
+}
+
+.pf-usage-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.pf-usage-head-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: var(--pf-u-wash);
+  color: var(--pf-u-c);
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.pf-usage-head-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pf-usage-head-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.pf-usage-head-summary {
+  font-family: 'SF Mono', Menlo, monospace;
+  font-size: 10.5px;
+  color: var(--muted);
+  word-break: break-all;
+}
+
+.pf-usage-body {
+  overflow-y: auto;
+  padding: 2px 14px 10px;
+}
+
+.pf-usage-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.pf-usage-row:last-child {
+  border-bottom: 0;
+}
+
+.pf-usage-row-icon {
+  width: 26px;
+  height: 26px;
+  margin-top: 1px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  background: var(--surface3);
+  color: var(--muted);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.pf-usage-row-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pf-usage-row-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.pf-usage-row-note {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.pf-usage-cmd {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  padding: 0 4px 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface3);
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.pf-usage-cmd:hover {
+  border-color: var(--border2);
+  background: var(--surface4);
+}
+
+.pf-usage-cmd.copied {
+  border-color: rgba(62, 207, 142, 0.45);
+}
+
+.pf-usage-cmd code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  padding: 6px 0;
+  font-family: 'SF Mono', Menlo, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.pf-usage-copy {
+  flex-shrink: 0;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 10px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.2s, color 0.2s;
+}
+
+.pf-usage-copy:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.pf-usage-cmd.copied .pf-usage-copy {
+  color: var(--green);
+}
+
+.pf-error-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.pf-error-trigger {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--red);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.pf-error-trigger:hover,
+.pf-error-trigger[aria-expanded='true'] {
+  background: var(--wash-red);
+  border-color: rgba(239, 128, 128, 0.35);
+}
+
+.pf-error-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: -4px;
+  z-index: 50;
+  width: min(320px, calc(100vw - 48px));
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border2);
+  background: var(--menu-bg);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+/* 覆盖图标与浮层之间的空隙，让鼠标能平滑移进浮层 */
+.pf-error-pop::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -8px;
+  height: 8px;
+}
+
+.pf-error-pop-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--red);
+}
+
+.pf-error-pop-head i {
+  font-size: 10px;
+}
+
+.pf-error-pop-hint {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.pf-error-more {
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: var(--dim);
+}
+
+.pf-error-more summary {
+  cursor: pointer;
+  user-select: none;
+  width: fit-content;
+}
+
+.pf-error-more summary:hover {
+  color: var(--text);
+}
+
+.pf-error-pop-raw {
+  margin: 5px 0 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--surface3);
+  font-family: 'SF Mono', Menlo, monospace;
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 120px;
+  overflow: auto;
 }
 
 .pf-kind-badge {
@@ -1032,39 +1412,13 @@
   box-shadow: 0 0 0 3px var(--wash-green);
 }
 
-.pf-dot-starting {
+.pf-dot-starting,
+.pf-dot-reconnecting {
   background: var(--yellow);
 }
 
 .pf-dot-error {
   background: var(--red);
-}
-
-.pf-card-error {
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--wash-red);
-  border: 1px solid rgba(239, 128, 128, 0.35);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.pf-error-text {
-  margin: 0;
-  font-size: 11px;
-  line-height: 1.5;
-  color: var(--red);
-  white-space: pre-wrap;
-  word-break: break-word;
-  font-family: 'SF Mono', Menlo, monospace;
-  max-height: 130px;
-  overflow-y: auto;
-}
-
-.pf-error-hint {
-  font-size: 11px;
-  color: var(--muted);
 }
 
 .pf-field .f-input {
@@ -1099,9 +1453,253 @@
   color: var(--muted);
 }
 
+.pf-host-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pf-host-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pf-host-row .f-input {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+}
+
+.pf-host-tools {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.pf-host-tools .d-btn {
+  white-space: nowrap;
+}
+
+.pf-host-summary {
+  font-family: 'SF Mono', Menlo, monospace;
+  font-size: 10.5px;
+  color: var(--muted);
+  word-break: break-all;
+}
+
+.pf-ssh-check {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.pf-ssh-check.ok {
+  border-color: rgba(62, 207, 142, 0.4);
+  background: var(--wash-green);
+}
+
+.pf-ssh-check.fail {
+  border-color: rgba(239, 128, 128, 0.35);
+  background: var(--wash-red);
+}
+
+.pf-ssh-check-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.pf-ssh-check.ok .pf-ssh-check-title {
+  color: var(--green);
+}
+
+.pf-ssh-check.fail .pf-ssh-check-title {
+  color: var(--red);
+}
+
+.pf-ssh-check-hint {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.pf-ssh-agent {
+  font-size: 10.5px;
+  color: var(--dim);
+}
+
+.pf-ssh-cmd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pf-ssh-cmd code {
+  font-family: 'SF Mono', Menlo, monospace;
+  font-size: 10.5px;
+  color: var(--text);
+  background: var(--panel);
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+}
+
+.pf-ssh-raw {
+  margin: 0;
+  font-family: 'SF Mono', Menlo, monospace;
+  font-size: 10px;
+  color: var(--muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 90px;
+  overflow: auto;
+}
+
 .pf-field-error {
   font-size: 11px;
   color: var(--red);
+}
+
+.pf-kind-seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface3);
+}
+
+.pf-kind-seg button {
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 8px;
+  cursor: pointer;
+}
+
+.pf-kind-seg button.on {
+  background: var(--wash-accent);
+  color: var(--accent2);
+}
+
+.pf-check-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px 12px;
+}
+
+.pf-check-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.pf-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.pf-check input {
+  margin: 0;
+}
+
+.pf-check-title {
+  display: block;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.pf-check-hint {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.pf-check-hint-btn {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dim);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.pf-check-hint-btn:hover,
+.pf-check-hint-btn[aria-expanded='true'] {
+  background: var(--hover);
+  color: var(--muted);
+}
+
+/* 勾选在表单底部，说明向上展开，避免被弹窗裁掉 */
+.pf-check-hint-pop {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 50;
+  width: min(280px, calc(100vw - 64px));
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border2);
+  background: var(--menu-bg);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.24);
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+/* 第二项靠右，说明向左展开，避免伸出弹窗 */
+.pf-check-row:last-child .pf-check-hint-pop {
+  left: auto;
+  right: 0;
+}
+
+.pf-check-hint-pop.down {
+  bottom: auto;
+  top: calc(100% + 6px);
+}
+
+.pf-check-hint-pop.end {
+  left: auto;
+  right: 0;
+}
+
+.pf-check-hint-pop.down::before {
+  bottom: auto;
+  top: -8px;
+}
+
+.pf-check-hint-pop::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -8px;
+  height: 8px;
 }
 
 .pf-form-hint {

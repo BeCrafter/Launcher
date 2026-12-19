@@ -378,6 +378,8 @@ describe('端口转发规则设置', () => {
     })
     expect(out.portForwards).toHaveLength(1)
     expect(out.portForwards[0].id).toBe('a')
+    expect(out.portForwards[0].autoStart).toBe(false)
+    expect(out.portForwards[0].reconnect).toBe(false)
     expect(normalizeSettings({ portForwards: 'nope' }).portForwards).toEqual([])
   })
 })

@@ -65,7 +65,9 @@ export function AppShell(): React.JSX.Element {
   else if (module === 'crontab') model = crontabStatusBar({ crons }, t, fmt)
   else if (module === 'services') {
     if (servicesPane === 'forwards') {
-      const running = forwardStates.filter((f) => f.status === 'running' || f.status === 'starting').length
+      const running = forwardStates.filter(
+        (f) => f.status === 'running' || f.status === 'starting' || f.status === 'reconnecting'
+      ).length
       const errors = forwardStates.filter((f) => f.status === 'error').length
       model = forwardsStatusBar(
         { rules: forwardRules.length, running, stopped: forwardRules.length - running - errors, errors },

@@ -9,7 +9,8 @@ import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
+import { tmpdir } from 'node:os'
 import {
   buildSshArgs,
   forwardRuleErrors,
@@ -17,6 +18,7 @@ import {
   PORT_FORWARD_MAX,
   type PortForwardRule
 } from '../../shared/forwards'
+import { classifySshFailure } from '../../shared/ssh-hosts'
 import type { ForwardRuntimeState, ForwardsPayload } from '../../shared/ipc'
 
 const SSH_CANDIDATES = [
@@ -87,6 +89,10 @@ interface Entry {
   argsSignature?: string
   killTimer?: NodeJS.Timeout
   resolveStop?: () => void
+  /** 这条规则曾经成功跑起来过;意外退出后据此决定要不要重连 */
+  wasRunning: boolean
+  reconnectAttempt: number
+  reconnectTimer?: NodeJS.Timeout
 }
 
 export interface PortForwardService {
@@ -96,6 +102,8 @@ export interface PortForwardService {
   update(rule: PortForwardRule): ForwardsPayload
   remove(id: string): ForwardsPayload
   start(id: string): ForwardsPayload
+  /** 应用启动后调用:只拉起勾了自动启动、且监听在回环上的规则 */
+  startAuto(): ForwardsPayload
   stop(id: string): Promise<ForwardsPayload>
   /** 设置被外部改动(例如重置)后,停掉规则已不存在或已改动的隧道 */
   reconcile(): void
@@ -133,8 +141,10 @@ export function createPortForwardService(deps: PortForwardServiceDeps): PortForw
   const log = deps.log ?? (() => {})
   const resolveSsh = deps.resolveSsh ?? (() => resolveSshPath())
 
-  const dir = join(deps.userDataDir, 'port-forwards')
   const ledgerPath = join(deps.userDataDir, LEDGER_FILE)
+  // ControlPath 只是残留识别的命令行标记（ControlMaster=no，不会真的建 socket），
+  // 但 ssh 仍校验长度必须 < 104 字节：用 /tmp 下的短哈希，避免 userData 路径过长/带空格。
+  const markerBase = process.platform === 'win32' ? tmpdir() : '/tmp'
   const entries = new Map<string, Entry>()
   let disposed = false
 
@@ -144,7 +154,8 @@ export function createPortForwardService(deps: PortForwardServiceDeps): PortForw
   writeLedger(new Map())
 
   function markerFor(ruleId: string): string {
-    return join(dir, `${ruleId}.sock`)
+    const digest = createHash('sha256').update(`${deps.userDataDir}\0${ruleId}`).digest('hex').slice(0, 16)
+    return join(markerBase, `launcher-pf-${digest}.sock`)
   }
 
   function readLedger(): LedgerEntry[] {
@@ -203,7 +214,7 @@ export function createPortForwardService(deps: PortForwardServiceDeps): PortForw
     for (const entry of readLedger()) {
       try {
         const cmd = processCommand(entry.pid)
-        if (!cmd || !cmd.includes(`ControlPath=${entry.marker}`)) continue
+        if (!cmd || !cmd.includes('ControlPath=') || !cmd.includes(entry.marker)) continue
         // 确实是我们上次留下的 ssh:终止整组
         signalGroup(entry.pid, 'SIGTERM', killImpl)
         log(`killed orphan ssh pid=${entry.pid} rule=${entry.ruleId}`)
@@ -255,10 +266,24 @@ export function createPortForwardService(deps: PortForwardServiceDeps): PortForw
   function ensureEntry(id: string): Entry {
     let entry = entries.get(id)
     if (!entry) {
-      entry = { state: stoppedState(id), stderr: '', stopping: false, settled: false }
+      entry = {
+        state: stoppedState(id),
+        stderr: '',
+        stopping: false,
+        settled: false,
+        wasRunning: false,
+        reconnectAttempt: 0
+      }
       entries.set(id, entry)
     }
     return entry
+  }
+
+  function clearReconnect(entry: Entry): void {
+    if (entry.reconnectTimer) {
+      clearTimeout(entry.reconnectTimer)
+      entry.reconnectTimer = undefined
+    }
   }
 
   function cleanupEntry(entry: Entry): void {
@@ -270,6 +295,57 @@ export function createPortForwardService(deps: PortForwardServiceDeps): PortForw
     entry.marker = undefined
   }
 
+  const RECONNECT_DELAYS = [1000, 2000, 5000]
+
+  function reconnectDelay(attempt: number): number {
+    return attempt < RECONNECT_DELAYS.length ? RECONNECT_DELAYS[attempt] : 15_000
+  }
+
+  /** 重试也不会成功的失败:认证、主机密钥、找不到 ssh、规则不合法、服务器拒绝转发 */
+  function isFatalForwardError(error: string): boolean {
+    if (error.startsWith('ERR_INVALID')) return true
+    const lower = error.toLowerCase()
+    if (lower.includes('enoent') || lower.includes('spawn ssh')) return true
+    const category = classifySshFailure(error)
+    return (
+      category === 'auth' ||
+      category === 'hostkey-unknown' ||
+      category === 'hostkey-changed' ||
+      category === 'ssh-missing' ||
+      category === 'remote-forward'
+    )
+  }
+
+  function shouldReconnect(rule: PortForwardRule | undefined, entry: Entry, error: string): boolean {
+    if (!rule?.reconnect || disposed || entry.stopping) return false
+    if (isFatalForwardError(error)) return false
+    if (entry.wasRunning) return true
+    if (error.startsWith('ERR_PORT_IN_USE')) return true
+    const category = classifySshFailure(error)
+    return category === 'network' || category === 'timeout' || category === 'port-in-use'
+  }
+
+  function scheduleReconnect(entry: Entry, error: string, exitCode: number | null): void {
+    const id = entry.state.ruleId
+    clearReconnect(entry)
+    const delay = reconnectDelay(entry.reconnectAttempt)
+    entry.reconnectAttempt += 1
+    entry.state = {
+      ruleId: id,
+      status: 'reconnecting',
+      pid: null,
+      startedAt: entry.state.startedAt,
+      error,
+      exitCode
+    }
+    entry.reconnectTimer = setTimeout(() => {
+      entry.reconnectTimer = undefined
+      if (disposed || entry.stopping || entry.state.status !== 'reconnecting') return
+      start(id)
+    }, delay)
+    entry.reconnectTimer.unref?.()
+  }
+
   function finish(entry: Entry, code: number | null, signal: NodeJS.Signals | null, failure: boolean): void {
     if (entry.settled) return
     entry.settled = true
@@ -277,14 +353,24 @@ export function createPortForwardService(deps: PortForwardServiceDeps): PortForw
     cleanupEntry(entry)
     ledgerRemove(id)
     if (entry.stopping || !failure) {
+      clearReconnect(entry)
+      entry.wasRunning = false
+      entry.reconnectAttempt = 0
       entry.state = stoppedState(id)
     } else {
-      entry.state = {
-        ...entry.state,
-        status: 'error',
-        pid: null,
-        error: errorText(entry, code, signal),
-        exitCode: code
+      const error = errorText(entry, code, signal)
+      const rule = rules().find((r) => r.id === id)
+      if (shouldReconnect(rule, entry, error)) {
+        scheduleReconnect(entry, error, code)
+      } else {
+        clearReconnect(entry)
+        entry.state = {
+          ...entry.state,
+          status: 'error',
+          pid: null,
+          error,
+          exitCode: code
+        }
       }
     }
     entry.stopping = false
@@ -324,7 +410,13 @@ export function createPortForwardService(deps: PortForwardServiceDeps): PortForw
   function runningIds(): Set<string> {
     const set = new Set<string>()
     for (const [id, entry] of entries) {
-      if (entry.state.status === 'starting' || entry.state.status === 'running') set.add(id)
+      if (
+        entry.state.status === 'starting' ||
+        entry.state.status === 'running' ||
+        entry.state.status === 'reconnecting'
+      ) {
+        set.add(id)
+      }
     }
     return set
   }
@@ -336,24 +428,29 @@ export function createPortForwardService(deps: PortForwardServiceDeps): PortForw
     if (existing && (existing.state.status === 'starting' || existing.state.status === 'running')) return snapshot()
 
     const entry = ensureEntry(id)
+    clearReconnect(entry)
     entry.stderr = ''
     entry.stopping = false
     entry.settled = false
     entry.marker = markerFor(id)
+    if (entry.state.status !== 'reconnecting') {
+      entry.wasRunning = false
+      entry.reconnectAttempt = 0
+    }
 
     const invalid = forwardRuleErrors(rule)
     if (invalid.length > 0) {
-      entry.state = {
-        ...stoppedState(id),
-        status: 'error',
-        error: `ERR_INVALID:${invalid.join(',')}`
-      }
+      const error = `ERR_INVALID:${invalid.join(',')}`
+      if (shouldReconnect(rule, entry, error)) scheduleReconnect(entry, error, null)
+      else entry.state = { ...stoppedState(id), status: 'error', error }
       emit()
       return snapshot()
     }
     const conflict = findConflict(rule, runningIds())
     if (conflict) {
-      entry.state = { ...stoppedState(id), status: 'error', error: `ERR_PORT_IN_USE:${conflict}` }
+      const error = `ERR_PORT_IN_USE:${conflict}`
+      if (shouldReconnect(rule, entry, error)) scheduleReconnect(entry, error, null)
+      else entry.state = { ...stoppedState(id), status: 'error', error }
       emit()
       return snapshot()
     }
@@ -365,14 +462,15 @@ export function createPortForwardService(deps: PortForwardServiceDeps): PortForw
 
     let child: ForwardChild
     try {
-      mkdirSync(dir, { recursive: true })
       child = spawnImpl(sshPath, args, {
         detached: true,
         stdio: ['ignore', 'ignore', 'pipe'],
         env: buildEnv(sshPath)
       })
     } catch (err) {
-      entry.state = { ...stoppedState(id), status: 'error', error: err instanceof Error ? err.message : String(err) }
+      const error = err instanceof Error ? err.message : String(err)
+      if (shouldReconnect(rule, entry, error)) scheduleReconnect(entry, error, null)
+      else entry.state = { ...stoppedState(id), status: 'error', error }
       emit()
       return snapshot()
     }
@@ -382,6 +480,8 @@ export function createPortForwardService(deps: PortForwardServiceDeps): PortForw
       if (entry.settled || entry.child !== child) return
       const pid = child.pid ?? null
       if (entry.stopping) return
+      entry.wasRunning = true
+      entry.reconnectAttempt = 0
       entry.state = {
         ruleId: id,
         status: 'running',
@@ -416,9 +516,29 @@ export function createPortForwardService(deps: PortForwardServiceDeps): PortForw
     return snapshot()
   }
 
+  function startAuto(): ForwardsPayload {
+    for (const rule of rules()) {
+      if (!rule.autoStart) continue
+      const bind = rule.kind === 'remote' ? rule.remoteBindAddress : rule.bindAddress
+      // 0.0.0.0 会暴露到局域网/远端网络,必须由用户手动确认后启动
+      if (bind === '0.0.0.0') continue
+      start(rule.id)
+    }
+    return snapshot()
+  }
+
   async function stop(id: string): Promise<ForwardsPayload> {
     const entry = entries.get(id)
     if (!entry) return snapshot()
+    if (entry.state.status === 'reconnecting') {
+      clearReconnect(entry)
+      entry.stopping = false
+      entry.wasRunning = false
+      entry.reconnectAttempt = 0
+      entry.state = stoppedState(id)
+      emit()
+      return snapshot()
+    }
     const child = entry.child
     if (!child || entry.settled) {
       if (entry.state.status !== 'stopped') {
@@ -481,7 +601,10 @@ export function createPortForwardService(deps: PortForwardServiceDeps): PortForw
     const prev = rs.find((r) => r.id === rule.id)
     if (!prev) throw new Error('FORWARD_NOT_FOUND')
     const entry = entries.get(rule.id)
-    if (entry && (entry.state.status === 'starting' || entry.state.status === 'running')) {
+    if (
+      entry &&
+      (entry.state.status === 'starting' || entry.state.status === 'running' || entry.state.status === 'reconnecting')
+    ) {
       throw new Error('FORWARD_RUNNING')
     }
     if (!isValidForwardRule(rule)) throw new Error(`FORWARD_INVALID:${forwardRuleErrors(rule).join(',')}`)
@@ -496,9 +619,13 @@ export function createPortForwardService(deps: PortForwardServiceDeps): PortForw
     const rs = rules()
     if (!rs.some((r) => r.id === id)) return snapshot()
     const entry = entries.get(id)
-    if (entry && (entry.state.status === 'starting' || entry.state.status === 'running')) {
+    if (
+      entry &&
+      (entry.state.status === 'starting' || entry.state.status === 'running' || entry.state.status === 'reconnecting')
+    ) {
       throw new Error('FORWARD_RUNNING')
     }
+    if (entry) clearReconnect(entry)
     deps.saveRules(rs.filter((r) => r.id !== id))
     entries.delete(id)
     emit()
@@ -511,7 +638,20 @@ export function createPortForwardService(deps: PortForwardServiceDeps): PortForw
     for (const [id, entry] of entries) {
       const rule = byId.get(id)
       if (!entry.child) {
-        if (!rule) entries.delete(id)
+        if (!rule) {
+          clearReconnect(entry)
+          entries.delete(id)
+        } else if (entry.state.status === 'reconnecting') {
+          const signature = buildSshArgs(rule, { controlPath: markerFor(id) }).join('\u0000')
+          // 重连等待期间规则被改掉:取消重连,回到已停止,避免按旧参数再拉起来
+          if (entry.argsSignature && signature !== entry.argsSignature) {
+            clearReconnect(entry)
+            entry.wasRunning = false
+            entry.reconnectAttempt = 0
+            entry.state = stoppedState(id)
+            emit()
+          }
+        }
         continue
       }
       const argsSignature = rule && entry.marker ? buildSshArgs(rule, { controlPath: entry.marker }).join('\u0000') : null
@@ -523,6 +663,7 @@ export function createPortForwardService(deps: PortForwardServiceDeps): PortForw
   function dispose(): void {
     disposed = true
     for (const entry of entries.values()) {
+      clearReconnect(entry)
       if (entry.killTimer) clearTimeout(entry.killTimer)
       const child = entry.child
       const pid = child?.pid ?? entry.state.pid
@@ -549,13 +690,14 @@ export function createPortForwardService(deps: PortForwardServiceDeps): PortForw
     update,
     remove,
     start,
+    startAuto,
     stop,
     reconcile,
     dispose
   }
 }
 
-function buildEnv(sshPath: string): NodeJS.ProcessEnv {
+export function buildEnv(sshPath: string): NodeJS.ProcessEnv {
   const extra = sshPath.includes('/') ? dirname(sshPath) : ''
   const path = [extra, '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', process.env['PATH'] ?? '']
     .filter(Boolean)

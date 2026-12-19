@@ -41,6 +41,10 @@ export interface PortForwardRule {
   remotePort: number
   /** -R 在服务器上的监听地址(默认 127.0.0.1) */
   remoteBindAddress: ForwardBindAddress
+  /** 打开 Launcher 时启动这条规则。默认关闭；0.0.0.0 监听不会自动启动 */
+  autoStart: boolean
+  /** 已启动的隧道意外断开后自动重连。手动停止和退出应用不会重连 */
+  reconnect: boolean
 }
 
 export const FORWARD_KIND_VALUES: readonly ForwardKind[] = FORWARD_KINDS
@@ -123,7 +127,9 @@ export function normalizeForwardRule(raw: unknown): PortForwardRule | null {
     bindAddress: pickBind(r.bindAddress),
     remoteHost: pickHost(r.remoteHost) || '127.0.0.1',
     remotePort: kind === 'socks' ? 0 : pickPort(r.remotePort),
-    remoteBindAddress: pickBind(r.remoteBindAddress)
+    remoteBindAddress: pickBind(r.remoteBindAddress),
+    autoStart: r.autoStart === true,
+    reconnect: r.reconnect === true
   }
   return isValidForwardRule(rule) ? rule : null
 }
@@ -164,6 +170,12 @@ export interface SshArgsOptions {
   controlPath: string
 }
 
+/** ssh -o 的参数按 ssh 自己的配置语法切词；含空格/引号的路径必须加双引号 */
+export function quoteSshOptionValue(value: string): string {
+  if (!/[\s"'\\]/.test(value)) return value
+  return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+}
+
 /**
  * 组装 ssh 参数(不含可执行文件路径)。
  * - 不改 StrictHostKeyChecking:主机密钥照常校验;BatchMode 让未知密钥/密码认证直接失败而不是卡住
@@ -179,7 +191,7 @@ export function buildSshArgs(rule: PortForwardRule, opts: SshArgsOptions): strin
     '-o', 'ServerAliveInterval=30',
     '-o', 'ServerAliveCountMax=3',
     '-o', 'ControlMaster=no',
-    '-o', `ControlPath=${opts.controlPath}`,
+    '-o', `ControlPath=${quoteSshOptionValue(opts.controlPath)}`,
     forwardKindFlag(rule.kind),
     buildForwardSpec(rule),
     rule.sshHost
@@ -198,6 +210,45 @@ export function describeForwardRule(rule: PortForwardRule): string {
   }
 }
 
+export interface ForwardUsageScenario {
+  /** i18n 键后缀:界面用 forwards.usage.<id>.title / .note 取标题与说明 */
+  id: string
+  commands: string[]
+}
+
+/** 运行中规则的使用指南场景：只按规则字段生成命令，不含秘密；界面自行映射文案 */
+export function forwardUsageScenarios(rule: PortForwardRule): ForwardUsageScenario[] {
+  const port = rule.localPort
+  if (rule.kind === 'local') {
+    return [
+      { id: 'local.client', commands: [`127.0.0.1:${port}`] },
+      { id: 'local.http', commands: [`http://127.0.0.1:${port}`, `curl http://127.0.0.1:${port}/`] },
+      { id: 'local.postgres', commands: [`psql -h 127.0.0.1 -p ${port} -U <user> -d <db>`] },
+      { id: 'local.mysql', commands: [`mysql -h 127.0.0.1 -P ${port} -u <user> -p`] },
+      { id: 'local.redis', commands: [`redis-cli -h 127.0.0.1 -p ${port}`] }
+    ]
+  }
+  if (rule.kind === 'socks') {
+    return [
+      { id: 'socks.curl', commands: [`curl --socks5-hostname 127.0.0.1:${port} https://example.com`] },
+      { id: 'socks.browser', commands: [`127.0.0.1:${port}`] },
+      { id: 'socks.env', commands: [`export ALL_PROXY=socks5h://127.0.0.1:${port}`] },
+      { id: 'socks.test', commands: [`curl --socks5-hostname 127.0.0.1:${port} https://ifconfig.me`] },
+      {
+        id: 'socks.ssh',
+        commands: [`ssh -o ProxyCommand='nc -X 5 -x 127.0.0.1:${port} %h %p' user@host`]
+      }
+    ]
+  }
+  const remotePort = rule.remotePort
+  return [
+    { id: 'remote.server', commands: [`curl http://127.0.0.1:${remotePort}/`] },
+    { id: 'remote.viaSsh', commands: [`ssh ${rule.sshHost} 'curl http://127.0.0.1:${remotePort}/'`] },
+    { id: 'remote.client', commands: [`127.0.0.1:${remotePort}`] },
+    { id: 'remote.lan', commands: [`http://<server-ip>:${remotePort}`] }
+  ]
+}
+
 /** 新规则的默认值(由界面「新建」与场景说明预填共用) */
 export function createForwardRule(kind: ForwardKind, patch: Partial<PortForwardRule> = {}): PortForwardRule {
   const base: PortForwardRule = {
@@ -209,7 +260,9 @@ export function createForwardRule(kind: ForwardKind, patch: Partial<PortForwardR
     bindAddress: '127.0.0.1',
     remoteHost: '127.0.0.1',
     remotePort: kind === 'local' ? 5432 : kind === 'remote' ? 8080 : 0,
-    remoteBindAddress: '127.0.0.1'
+    remoteBindAddress: '127.0.0.1',
+    autoStart: false,
+    reconnect: false
   }
   return { ...base, ...patch }
 }

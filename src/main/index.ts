@@ -26,6 +26,7 @@ import { appBundleFromExecutable } from './services/update-target'
 import { createBootGate, type BootGate } from './services/boot-gate'
 import { createCoreServices } from './core-services'
 import { createPortForwardService, resolveSshPath } from './services/port-forward-service'
+import { createSshHostService } from './services/ssh-host-service'
 import { handleNotesProtocol } from './services/notes-protocol'
 import { handleDrawioProtocol } from './services/drawio-protocol'
 import { registerPrivilegedSchemes } from './services/schemes'
@@ -648,8 +649,8 @@ async function startApp(): Promise<void> {
   //   · 其余副作用(Dock/Tray/登录项/fs.watch = registry.apply 的剩余部分、服务发现、安装来源
   //     探测、MCP 起服)一律放到建窗**之后**:它们要 spawn 子进程(brew 冷启动可达数秒),
   //     与渲染层冷解析抢 I/O,而窗口早出现一秒、过渡页就能多覆盖一秒。
-  // 端口转发(SSH 隧道):只加载规则与回收上次崩溃残留,绝不自动启动隧道。
-  // 建窗前创建是为了 registerIpc 能拿到;真正的子进程只在用户点启动时才 spawn。
+  // 端口转发(SSH 隧道):先加载规则并回收上次崩溃残留。
+  // 建窗前创建是为了 registerIpc 能拿到;自动启动放到建窗之后,且只处理勾选了的回环规则。
   const forwards = createPortForwardService({
     userDataDir: app.getPath('userData'),
     getRules: () => store.get().portForwards,
@@ -661,6 +662,12 @@ async function startApp(): Promise<void> {
     resolveSsh: () => (e2eUserData && process.env['LAUNCHER_E2E_FORWARD_SSH']) || resolveSshPath()
   })
   app.once('before-quit', () => forwards.dispose())
+  const sshHosts = createSshHostService({
+    homeDir: app.getPath('home'),
+    // E2E 使用隔离 profile 里的配置，避免读取/依赖真实 ~/.ssh/config
+    sshConfigPath: e2eUserData ? join(e2eUserData, '.ssh', 'config') : undefined,
+    resolveSsh: () => (e2eUserData && process.env['LAUNCHER_E2E_FORWARD_SSH']) || resolveSshPath()
+  })
 
   registerIpc({
     store,
@@ -672,6 +679,7 @@ async function startApp(): Promise<void> {
     termination,
     docker,
     forwards,
+    sshHosts,
     // 懒发起 + 记忆化:第一个消费者来问时才 spawn(它在建窗之后,不再和渲染层抢启动期的 I/O)
     getInstallChannel,
     ai,
@@ -685,6 +693,8 @@ async function startApp(): Promise<void> {
 
   createWindow()
   startupDone = true
+  // 窗口已经出来再拉自动启动的隧道,避免 ssh 连接拖慢开窗
+  forwards.startAuto()
   // 只清理上一轮安装残留;ready 标记要等启动序完成且渲染层进入正常应用树后再写
   // (见 update-boot-ready.ts:建完窗就写会让升级助手的 30s 回滚看门狗提前失效)。
   updater.cleanupOnBoot()

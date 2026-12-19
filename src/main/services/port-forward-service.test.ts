@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, mkdirSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createForwardRule, type PortForwardRule } from '../../shared/forwards'
 import {
   createPortForwardService,
@@ -123,7 +123,10 @@ describe('端口转发服务', () => {
     const args = h.spawnCalls[0].args
     expect(args).toContain('-L')
     expect(args).toContain('127.0.0.1:15432:127.0.0.1:5432')
-    expect(args.some((a) => a.includes(`ControlPath=${join(dir, 'port-forwards')}`))).toBe(true)
+    const controlPath = args.find((a) => a.startsWith('ControlPath='))?.slice('ControlPath='.length) ?? ''
+    expect(controlPath.startsWith('/tmp/launcher-pf-')).toBe(true)
+    expect(controlPath.length).toBeLessThan(104)
+    expect(controlPath).not.toContain(' ')
 
     const child = h.children[0]
     child.emit('spawn')
@@ -237,5 +240,62 @@ describe('端口转发服务', () => {
     expect(calls).toEqual([{ pid: -111, sig: 'SIGTERM' }])
     // 账本被清空,避免下次重复处理
     expect(JSON.parse(readFileSync(join(dir, 'port-forwards.json'), 'utf8'))).toEqual([])
+  })
+
+  it('startAuto 只启动勾选且监听回环的规则', () => {
+    const h = makeHarness(dir)
+    addRule(h, { sshHost: 'plain', localPort: 15432 })
+    const auto = addRule(h, { sshHost: 'auto', localPort: 15433, autoStart: true })
+    addRule(h, { sshHost: 'lan', localPort: 15434, autoStart: true, bindAddress: '0.0.0.0' })
+    h.service.startAuto()
+    expect(h.spawnCalls).toHaveLength(1)
+    expect(h.spawnCalls[0].args.at(-1)).toBe('auto')
+    expect(h.service.snapshot().states.find((s) => s.ruleId === auto.id)?.status).toBe('starting')
+  })
+
+  it('勾选恢复后意外退出会重连,手动停止后不再拉起', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    try {
+      const h = makeHarness(dir)
+      const r = addRule(h, { sshHost: 'host', reconnect: true })
+      h.service.start(r.id)
+      h.children[0].emit('spawn')
+      h.children[0].stderr.write('Connection timed out\n')
+      await new Promise((res) => setImmediate(res))
+      h.children[0].emit('exit', 255, null)
+      expect(h.service.snapshot().states[0].status).toBe('reconnecting')
+
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(h.spawnCalls).toHaveLength(2)
+      h.children[1].emit('spawn')
+      expect(h.service.snapshot().states[0].status).toBe('running')
+
+      const stopping = h.service.stop(r.id)
+      h.children[1].emit('exit', 0, 'SIGTERM')
+      await stopping
+      expect(h.service.snapshot().states[0].status).toBe('stopped')
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(h.spawnCalls).toHaveLength(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('认证失败不重连', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    try {
+      const h = makeHarness(dir)
+      const r = addRule(h, { sshHost: 'host', reconnect: true })
+      h.service.start(r.id)
+      h.children[0].emit('spawn')
+      h.children[0].stderr.write('Permission denied (publickey).\n')
+      await new Promise((res) => setImmediate(res))
+      h.children[0].emit('exit', 255, null)
+      expect(h.service.snapshot().states[0].status).toBe('error')
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(h.spawnCalls).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
