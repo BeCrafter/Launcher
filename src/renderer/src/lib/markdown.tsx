@@ -39,6 +39,7 @@ import {
 } from './note-media-size'
 import { alignOpenOf, isAlignClose } from './note-align'
 import { textareaCaretOffsetAt } from './live-caret'
+import { copyText } from './utils'
 import {
   cellFragment,
   fragmentSignature,
@@ -300,6 +301,8 @@ export interface MarkdownOptions {
   alignLabels?: { edit: string }
   /** 代码块复制按钮的提示文案。不传用英文兜底 —— 这份文件不引 i18n */
   copyCodeLabel?: string
+  /** 复制成功后按钮上写出来的文案。不传用英文 Copied */
+  copyCodeDoneLabel?: string
   /**
    * 预览里改表格:回调收到**整篇新正文**,调用方负责写回 store。
    * 不传 = 表格只读(帮助页 / AI 消息就是只读的)。
@@ -646,6 +649,8 @@ interface ExtCtx {
   alignLabels?: { edit: string }
   /** 代码块复制按钮的提示文案。不传就用英文兜底(这份文件不引 i18n) */
   copyCodeLabel?: string
+  /** 复制成功后写在按钮上的文案。不传用英文 Copied */
+  copyCodeDoneLabel?: string
   /** 整篇正文 —— 表格编辑要按行号在**完整正文**里定位 */
   body?: string
   onEditTable?: (body: string) => void
@@ -1876,7 +1881,13 @@ function renderFenceExt(
       {(lang !== '' || ctx.copyCodeLabel !== undefined) && (
         <div className="md-code-bar">
           {lang !== '' && <span className="md-code-lang">{lang}</span>}
-          {ctx.copyCodeLabel !== undefined && <CopyCodeButton code={code} label={ctx.copyCodeLabel} />}
+          {ctx.copyCodeLabel !== undefined && (
+            <CopyCodeButton
+              code={code}
+              label={ctx.copyCodeLabel}
+              doneLabel={ctx.copyCodeDoneLabel ?? 'Copied'}
+            />
+          )}
         </div>
       )}
       <pre
@@ -1895,8 +1906,20 @@ function renderFenceExt(
   )
 }
 
-/** 复制按钮:复制**原始代码**,不带任何高亮标记 —— 拿出去要能直接粘进终端 */
-function CopyCodeButton({ code, label }: { code: string; label: string }): ReactNode {
+/**
+ * 复制按钮:复制**原始代码**,不带任何高亮标记 —— 拿出去要能直接粘进终端。
+ *
+ * 成功后只换图标和颜色,不写字。文案留在 title / aria-label 上,屏幕上看不到。
+ */
+function CopyCodeButton({
+  code,
+  label,
+  doneLabel
+}: {
+  code: string
+  label: string
+  doneLabel: string
+}): ReactNode {
   const [done, setDone] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -1906,21 +1929,33 @@ function CopyCodeButton({ code, label }: { code: string; label: string }): React
   }, [])
 
   const copy = (): void => {
-    void navigator.clipboard
-      .writeText(code)
-      .then(() => {
-        setDone(true)
-        if (timer.current !== null) clearTimeout(timer.current)
-        timer.current = setTimeout(() => setDone(false), 1400)
-      })
-      .catch(() => {
-        /* 剪贴板被拒时静默:不值得为一次复制失败弹一个 toast */
-      })
+    void copyText(code).then((ok) => {
+      if (!ok) return
+      setDone(true)
+      if (timer.current !== null) clearTimeout(timer.current)
+      timer.current = setTimeout(() => setDone(false), 1600)
+    })
   }
 
+  const shown = done ? doneLabel : label
   return (
-    <button type="button" className={'md-code-copy' + (done ? ' done' : '')} title={label} onClick={copy}>
-      <i className={done ? 'fa-solid fa-check' : 'fa-regular fa-copy'} />
+    <button
+      type="button"
+      className={'md-code-copy' + (done ? ' done' : '')}
+      title={shown}
+      aria-label={shown}
+      aria-live="polite"
+      onMouseDown={(event) => {
+        // 只拦住编辑器,不要 preventDefault:部分浏览器会因此不再派发 click。
+        event.stopPropagation()
+      }}
+      onClick={(event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        copy()
+      }}
+    >
+      <i className={done ? 'fa-solid fa-check' : 'fa-regular fa-copy'} aria-hidden="true" />
     </button>
   )
 }
@@ -4283,6 +4318,7 @@ function renderMarkdownExtended(src: string, keyPrefix: string, opts: MarkdownOp
     onEditAlign: opts.onEditAlign,
     alignLabels: opts.alignLabels,
     copyCodeLabel: opts.copyCodeLabel,
+    copyCodeDoneLabel: opts.copyCodeDoneLabel,
     // 表格编辑按行在 body 里定位。实时档一段一段重排时必须给整篇，
     // 否则收到的「整篇新正文」其实是这一段，会把整篇覆盖掉。
     body: opts.body ?? src,

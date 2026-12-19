@@ -2,8 +2,8 @@
 //   ① 扩展语法确实生效;
 //   ② **基础模式一点没变** —— 帮助页与 AI 消息不传 extended,走的是 renderMarkdownBasic。
 
-import { describe, expect, it } from 'vitest'
-import { fireEvent, render } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render } from '@testing-library/react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { ReactNode } from 'react'
 import { parseCallout, parseEmbed, renderMarkdown, type DiagramBlock } from './markdown'
@@ -882,6 +882,45 @@ describe('代码块:高亮与语言角标', () => {
   it('语言角标只在有语言时出现', () => {
     expect(html('```bash\nls\n```')).toContain('md-code-lang')
     expect(html('```\n裸围栏\n```')).not.toContain('md-code-lang')
+  })
+
+  it('复制成功后按钮换成勾并标上 done,不写出文字', async () => {
+    vi.useFakeTimers()
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
+    try {
+      const view = render(
+        <>
+          {renderMarkdown('```text\nhello\n```', 't', {
+            extended: true,
+            copyCodeLabel: '复制',
+            copyCodeDoneLabel: '已复制'
+          })}
+        </>
+      )
+      const btn = view.container.querySelector('button.md-code-copy')
+      expect(btn).not.toBeNull()
+      expect(btn?.textContent ?? '').not.toContain('已复制')
+      expect(btn?.getAttribute('aria-label')).toBe('复制')
+      fireEvent.click(btn!)
+      await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      expect(write).toHaveBeenCalledWith('hello')
+      expect(btn?.classList.contains('done')).toBe(true)
+      expect(btn?.querySelector('.fa-check')).not.toBeNull()
+      expect(btn?.textContent ?? '').not.toContain('已复制')
+      expect(btn?.getAttribute('aria-label')).toBe('已复制')
+      await act(async () => {
+        vi.advanceTimersByTime(1600)
+      })
+      expect(btn?.classList.contains('done')).toBe(false)
+      expect(btn?.querySelector('.fa-copy')).not.toBeNull()
+      expect(btn?.getAttribute('aria-label')).toBe('复制')
+    } finally {
+      write.mockRestore()
+      vi.useRealTimers()
+    }
   })
 
   it('语言名不被截断:`c++` / `objective-c` / `{.js}` 都要认全', () => {

@@ -2275,7 +2275,8 @@ export default [
   {
     id: 'capture/code-click',
     area: 'capture',
-    title: '代码块预览上点内边距、高亮词和语言标签都回到源码,点复制只复制',
+    // 复制成功只把勾换成紫色,底色仍是灰,不写字。
+    title: '代码块预览上点内边距、高亮词和语言标签都回到源码,点复制只复制并把图标换成紫色的勾',
     tags: ['capture', 'qn-style'],
     fixture: BASIC,
     async run(ctx) {
@@ -2335,8 +2336,22 @@ export default [
       ok(copyAt !== null, '复制按钮有位置')
       await q.click(copyAt.x, copyAt.y)
       await ctx.waitForNode(
-        async () => (await q.eval(`document.querySelector('.qn-code-copy')?.classList.contains('done') === true`)) === true,
-        '复制按钮出现已复制'
+        async () =>
+          (await q.eval(`(() => {
+            const btn = document.querySelector('.qn-code-copy')
+            const path = btn?.querySelector('path')?.getAttribute('d') ?? ''
+            if (btn === null || btn.classList.contains('done') !== true) return false
+            const probe = document.createElement('i')
+            probe.style.color = 'var(--accent2)'
+            probe.style.background = 'var(--code-bar)'
+            btn.parentElement?.appendChild(probe)
+            const want = getComputedStyle(probe)
+            const style = getComputedStyle(btn)
+            const purple = style.color === want.color && style.backgroundColor === want.backgroundColor && style.boxShadow === 'none'
+            probe.remove()
+            return path.startsWith('M5 13') && !(btn.textContent ?? '').includes('已复制') && purple
+          })()`)) === true,
+        '复制按钮换成紫色的勾,底色仍是灰'
       )
       eq(await q.eval(`document.querySelector('.qn-code-block') !== null`), true, '预览还在')
       eq(await ctx.quickNoteText(), source, '正文仍是源码')

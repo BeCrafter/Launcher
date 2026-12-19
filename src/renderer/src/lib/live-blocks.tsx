@@ -31,7 +31,8 @@ function liveOptions(): MarkdownOptions {
     renderService: (block) =>
       parseServiceFence(block.code) === null ? null : <ServiceCard code={block.code} />,
     calloutLabel: (kind: CalloutKind) => t(`notes.callout.${kind}`),
-    copyCodeLabel: t('common.copy')
+    copyCodeLabel: t('common.copy'),
+    copyCodeDoneLabel: t('common.copied')
   }
 }
 

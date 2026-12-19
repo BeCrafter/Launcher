@@ -2596,6 +2596,50 @@ export default [
   },
 
   {
+    id: 'live/code-copy',
+    area: 'live',
+    // 绿底绿勾和旁边的灰角标、紫删除钮不协调。现在只把勾换成紫色,底色仍是灰,不写字。
+    title: '实时档:代码块复制成功后图标换成紫色的勾,源码不动',
+    tags: ['live', 'code'],
+    fixture: ['# 复制反馈', '', '```text', 'echo copied', '```', '', '块外的一段。'].join('\n'),
+    async run(ctx) {
+      await ctx.setMode('live')
+      await ctx.cdp.waitFor(`document.querySelector('.milkdown-code-block .copy-button') !== null`, {
+        message: '代码块复制按钮出现'
+      })
+      const point = await ctx.cdp.json(`(() => {
+        const btn = document.querySelector('.milkdown-code-block .copy-button')
+        if (btn === null) return null
+        const r = btn.getBoundingClientRect()
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+      })()`)
+      ok(point !== null, '复制按钮有位置')
+      await ctx.cdp.click(point.x, point.y)
+      await ctx.cdp.waitFor(
+        `(() => {
+          const btn = document.querySelector('.milkdown-code-block .copy-button')
+          if (btn === null || btn.classList.contains('done') !== true) return false
+          const shown = getComputedStyle(btn, '::after').content
+          const probe = document.createElement('i')
+          probe.style.color = 'var(--accent2)'
+          probe.style.background = 'var(--code-bar)'
+          btn.parentElement?.appendChild(probe)
+          const want = getComputedStyle(probe)
+          const style = getComputedStyle(btn)
+          const purple = style.color === want.color && style.backgroundColor === want.backgroundColor && style.boxShadow === 'none'
+          probe.remove()
+          return shown.includes(String.fromCharCode(0xf00c)) && !shown.includes('已复制') && purple
+        })()`,
+        { message: '复制按钮换成紫色的勾,底色仍是灰' }
+      )
+      const body = await ctx.body()
+      includes(body, '```text', '语言标记还在')
+      includes(body, 'echo copied', '代码原文还在')
+      includes(body, '块外的一段。', '块外的段落还在')
+    }
+  },
+
+  {
     id: 'live/toolbar',
     area: 'live',
     title: '实时档:斜体只包住选区，标题和列表作用在当前这一块',

@@ -42,6 +42,8 @@ export interface PreviewSurfaceHandlers extends SurfaceSource {
   renderMath(tex: string, display: boolean): ReactNode
   highlight(code: string, lang: string, key: string): ReactNode
   copyCodeLabel: string
+  /** 复制成功后按钮上的文案。不传则按钮自己用英文 Copied */
+  copyCodeDoneLabel?: string
   /** 空的提示块显示哪种语言的默认标题。 */
   calloutLabel?: (kind: CalloutKind) => string
   /** 画出来的图片 / 音视频 / PDF 拖完角柄，按源文行号写回尺寸。 */
@@ -972,6 +974,7 @@ function renderSource(
     renderMath: handlers.renderMath,
     highlight: handlers.highlight,
     copyCodeLabel: handlers.copyCodeLabel,
+    copyCodeDoneLabel: handlers.copyCodeDoneLabel,
     tableLabels: handlers.tableLabels,
     onEditTable: (next) => handlers.replaceBody(next),
     onResizeMedia: (target, size) => handlers.onResizeMedia?.(target, size),

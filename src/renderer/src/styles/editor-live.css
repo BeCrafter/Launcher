@@ -171,8 +171,15 @@
   background: var(--hover);
   color: var(--text);
 }
-.md-live .qn-code-copy.done {
-  color: var(--green);
+/* 成功只把勾换成紫色。底色仍是原来的灰，不写字。 */
+.md-live .qn-code-copy.done,
+.md-live .qn-code-copy.done:hover {
+  background: var(--code-bar);
+  color: var(--accent2);
+  box-shadow: none;
+}
+.md-live .qn-code-block:has(.qn-code-copy.done) .qn-code-bar {
+  opacity: 1;
 }
 .md-live .tk-comment { color: var(--syn-comment); font-style: italic; }
 .md-live .tk-keyword { color: var(--syn-keyword); }

@@ -33,6 +33,7 @@ export const zhCN: Record<string, string> = {
   "common.chinese": "中文",
   "common.close": "关闭",
   "common.copy": "复制",
+  "common.copied": "已复制",
   "common.delete": "删除",
   "common.confirm": "确认",
   "common.kill": "终止",

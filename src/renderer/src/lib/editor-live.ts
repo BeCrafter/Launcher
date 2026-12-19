@@ -23,6 +23,7 @@ import {
 import { highlightCode } from '@lezer/highlight'
 import { noteAssetKindOfUrl } from '@shared/notes'
 import { t } from '../i18n'
+import { copyText } from './utils'
 import { parserFor } from './code-langs'
 import { codeHitAt } from './quick-note-code-hit'
 import { TOKEN_STYLE } from './code-tokens'
@@ -357,6 +358,17 @@ const COPY_ICON =
 const CHECK_ICON =
   '<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M5 13l4 4L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 
+const codeCopyTimers = new WeakMap<HTMLButtonElement, number>()
+
+/** 空闲是复制图标。成功后换成紫色的勾，不写字。 */
+function paintCodeCopy(copy: HTMLButtonElement, done: boolean): void {
+  const label = t(done ? 'notes.quickNote.copied' : 'notes.quickNote.copyCode')
+  copy.classList.toggle('done', done)
+  copy.title = label
+  copy.setAttribute('aria-label', label)
+  copy.innerHTML = done ? CHECK_ICON : COPY_ICON
+}
+
 /**
  * 点击源码落点的计算:预览上的 (行, 列) → 文档里的绝对偏移。
  *
@@ -522,20 +534,22 @@ class CodeBlockWidget extends WidgetType {
     const copy = document.createElement('button')
     copy.type = 'button'
     copy.className = 'qn-code-copy'
-    copy.title = t('notes.quickNote.copyCode')
-    copy.innerHTML = COPY_ICON
+    paintCodeCopy(copy, false)
     copy.addEventListener('click', (event) => {
       event.preventDefault()
       event.stopPropagation()
-      void navigator.clipboard.writeText(this.text).then(() => {
-        copy.innerHTML = CHECK_ICON
-        copy.classList.add('done')
-        copy.title = t('notes.quickNote.copied')
-        window.setTimeout(() => {
-          copy.innerHTML = COPY_ICON
-          copy.classList.remove('done')
-          copy.title = t('notes.quickNote.copyCode')
-        }, 1400)
+      void copyText(this.text).then((ok) => {
+        if (!ok) return
+        const pending = codeCopyTimers.get(copy)
+        if (pending !== undefined) window.clearTimeout(pending)
+        paintCodeCopy(copy, true)
+        codeCopyTimers.set(
+          copy,
+          window.setTimeout(() => {
+            codeCopyTimers.delete(copy)
+            paintCodeCopy(copy, false)
+          }, 1600)
+        )
       })
     })
     bar.append(copy)

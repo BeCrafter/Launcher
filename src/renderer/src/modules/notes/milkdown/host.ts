@@ -11,6 +11,7 @@ import { Crepe } from '@milkdown/crepe'
 import { syntaxHighlighting } from '@codemirror/language'
 import { TOKEN_STYLE } from '../../../lib/code-tokens'
 import { languageDescriptions } from '../../../lib/code-langs'
+import { t } from '../../../i18n'
 import { decimalizeListMarkers, normalizeBulletMarkers } from '../../../lib/list-markers'
 import { runMilkAction, type MilkAction } from './commands'
 import { listLabelPlugin } from './list-labels'
@@ -97,10 +98,52 @@ export interface MilkdownHostOptions {
 }
 
 /**
+ * 代码块复制按钮点下去没有自己的状态。点击时记下按钮，剪贴板写成功后再改它。
+ * 屏幕上只换图标和颜色；文案只进 aria-label。
+ */
+function trackCodeCopy(root: HTMLElement): { mark: () => void; stop: () => void } {
+  let pending: HTMLButtonElement | null = null
+  const timers = new WeakMap<HTMLButtonElement, number>()
+  const remember = (event: Event): void => {
+    const raw = event.target
+    const target = raw instanceof Element ? raw : raw instanceof Node ? raw.parentElement : null
+    if (target === null) return
+    const button = target.closest('.milkdown-code-block .copy-button')
+    if (!(button instanceof HTMLButtonElement) || !root.contains(button)) return
+    pending = button
+  }
+  root.addEventListener('click', remember, true)
+  return {
+    mark: () => {
+      const button = pending
+      pending = null
+      if (button === null || !button.isConnected) return
+      button.classList.add('done')
+      button.setAttribute('aria-label', t('common.copied'))
+      const timer = timers.get(button)
+      if (timer !== undefined) window.clearTimeout(timer)
+      timers.set(
+        button,
+        window.setTimeout(() => {
+          timers.delete(button)
+          button.classList.remove('done')
+          if (button.isConnected) button.setAttribute('aria-label', t('common.copy'))
+        }, 1600)
+      )
+    },
+    stop: () => {
+      root.removeEventListener('click', remember, true)
+      pending = null
+    }
+  }
+}
+
+/**
  * 挂上 Crepe。自带的工具栏、块手柄、顶栏和链接浮层关掉，
  * 这些位置留给现有的底栏和块菜单。历史快捷键也关掉，撤销走源码档。
  */
 export async function mountMilkdown(options: MilkdownHostOptions): Promise<MilkdownHost> {
+  const codeCopy = trackCodeCopy(options.root)
   const crepe = new Crepe({
     root: options.root,
     // 初始内容在 create 时解析，那时 parser 还没包上占位（wrapSourceCodec 要等
@@ -120,7 +163,10 @@ export async function mountMilkdown(options: MilkdownHostOptions): Promise<Milkd
       // 预览认得的 diff / plist / nginx 等围栏在实时档里同样高亮。
       [Crepe.Feature.CodeMirror]: {
         theme: syntaxHighlighting(TOKEN_STYLE),
-        languages: languageDescriptions()
+        languages: languageDescriptions(),
+        // 角标文字被样式收成 0，屏幕上只留图标。剪贴板写上之后把图标换成紫色的勾。
+        copyText: t('common.copy'),
+        onCopy: () => { codeCopy.mark() }
       }
     },
     features: {
@@ -371,6 +417,7 @@ export async function mountMilkdown(options: MilkdownHostOptions): Promise<Milkd
     destroy: () => {
       ready = false
       releaseIdle()
+      codeCopy.stop()
       return crepe.destroy().then(() => undefined)
     }
   }

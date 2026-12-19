@@ -658,6 +658,7 @@ export function StickyWall({ dir }: { dir: string }): React.JSX.Element {
                       resolveImage: resolvePreviewSrc,
                       resolveEmbed: resolvePreviewSrc,
                       copyCodeLabel: t('common.copy'),
+                      copyCodeDoneLabel: t('common.copied'),
                       renderMath: (tex, display) => <MathBlock tex={tex} display={display} />,
                       renderDiagram: (block) => <MermaidBlock code={block.code} />
                     })}
@@ -690,6 +691,7 @@ export function StickyWall({ dir }: { dir: string }): React.JSX.Element {
                     resolveImage: resolvePreviewSrc,
                     resolveEmbed: resolvePreviewSrc,
                     copyCodeLabel: t('common.copy'),
+                    copyCodeDoneLabel: t('common.copied'),
                     renderMath: (tex, display) => <MathBlock tex={tex} display={display} />,
                     renderDiagram: (block) => <MermaidBlock code={block.code} />
                   })}

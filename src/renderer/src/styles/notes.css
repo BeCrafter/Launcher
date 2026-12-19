@@ -3870,6 +3870,20 @@ body.cm-block-dragging {
   font-size: 10px;
   line-height: 1;
 }
+/* 成功只把勾换成和删除角标同一档的紫色。底色仍是原来的灰，不写字，按钮尺寸也不变。 */
+.notes-milk .milkdown .milkdown-code-block .tools .tools-button-group > .copy-button.done,
+.notes-milk .milkdown .milkdown-code-block .tools .tools-button-group > .copy-button.done:hover {
+  background: var(--code-bar);
+  color: var(--accent2);
+  box-shadow: none;
+}
+.notes-milk .milkdown .milkdown-code-block .tools .tools-button-group > .copy-button.done::after {
+  content: '\f00c';
+  font-weight: 900;
+}
+.notes-milk .milkdown .milkdown-code-block:has(.copy-button.done) .tools {
+  opacity: 1;
+}
 .notes-milk .milkdown .milkdown-code-block:hover .language-button { color: var(--muted); }
 .notes-milk .ProseMirror .milkdown-list-item-block {
   /* 行距交给 li 自己的 3px，和预览的 `.md-list > li` 对齐。
@@ -6851,8 +6865,26 @@ video.md-media {
   background: var(--hover);
   color: var(--text);
 }
-.md-code-copy.done {
-  color: var(--green);
+/* 成功只把勾换成紫色。底色仍是原来的灰，不写字，按钮尺寸也不变。 */
+.md-code-copy.done,
+.md-code-copy.done:hover {
+  background: var(--code-bar);
+  color: var(--accent2);
+  box-shadow: none;
+  animation: md-code-copied-in 160ms ease;
+}
+.md-code-block:has(.md-code-copy.done) .md-code-bar {
+  opacity: 1;
+}
+@keyframes md-code-copied-in {
+  from { transform: scale(0.92); }
+  to { transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .md-code-copy.done,
+  .md-code-copy.done:hover {
+    animation: none;
+  }
 }
 
 /* 预览里的行内代码:与编辑区同一套配色(全局 .md-code-inline 是给 AI 消息那种窄栏用的) */

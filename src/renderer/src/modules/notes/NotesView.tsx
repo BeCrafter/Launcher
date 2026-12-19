@@ -1701,6 +1701,7 @@ export function NotesView(): React.JSX.Element {
                       renderMath,
                       highlight: HIGHLIGHT,
                       copyCodeLabel: t('common.copy'),
+                      copyCodeDoneLabel: t('common.copied'),
                       calloutLabel,
                       onResizeMedia,
                       onEditEmbed,
@@ -1743,6 +1744,7 @@ export function NotesView(): React.JSX.Element {
                   onEditAlign={onEditAlign}
                   alignLabels={alignLabels}
                   copyCodeLabel={t('common.copy')}
+                  copyCodeDoneLabel={t('common.copied')}
                   onEditTable={onEditTable}
                   tableLabels={tableLabels}
                   tableVars={tableVars}
@@ -2013,6 +2015,7 @@ function NotePreview({
   onEditAlign,
   alignLabels,
   copyCodeLabel,
+  copyCodeDoneLabel,
   onEditTable,
   tableLabels,
   tableVars,
@@ -2039,6 +2042,7 @@ function NotePreview({
   onEditAlign: (range: EmbedRange, inner: string) => void
   alignLabels: { edit: string }
   copyCodeLabel: string
+  copyCodeDoneLabel: string
   onEditTable: (body: string) => void
   tableLabels: TableLabels
   /** 表格边框的全局默认(单表可用表头上方的 `<!-- table: -->` 注释覆盖) */
@@ -2071,6 +2075,7 @@ function NotePreview({
         onEditAlign,
         alignLabels,
         copyCodeLabel,
+        copyCodeDoneLabel,
         onEditTable,
         tableLabels,
         // 标题带 id,wikilink 的 #标题 与 `[x](#标题)` 都靠它定位
@@ -2101,6 +2106,7 @@ function NotePreview({
       onEditAlign,
       alignLabels,
       copyCodeLabel,
+      copyCodeDoneLabel,
       onEditTable,
       tableLabels,
       resolveWiki,

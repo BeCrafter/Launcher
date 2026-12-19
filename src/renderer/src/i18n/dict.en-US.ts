@@ -33,6 +33,7 @@ export const enUS: Record<string, string> = {
   "common.chinese": "Chinese",
   "common.close": "Close",
   "common.copy": "Copy",
+  "common.copied": "Copied",
   "common.delete": "Delete",
   "common.confirm": "Confirm",
   "common.kill": "Kill",
