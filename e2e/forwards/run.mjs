@@ -524,6 +524,10 @@ const CASES = [
           async () => (await socksHttpGet(localPort, '127.0.0.1', target.port)).includes('target-ok'),
           '经 SOCKS5 访问目标服务'
         )
+        await ctx.cdp.waitFor(
+          `document.querySelector('.pf-card[data-forward-id=${JSON.stringify(rule.id)}] .pf-usage-trigger') !== null`,
+          { message: '运行中出现如何使用入口' }
+        )
         await ctx.cdp.eval(
           `document.querySelector('.pf-card[data-forward-id=${JSON.stringify(rule.id)}] .pf-usage-trigger').click()`
         )
@@ -567,6 +571,10 @@ const CASES = [
         await waitUntil(
           async () => (await httpGet(remotePort)).body.includes('target-ok'),
           '访问远端监听端口能到达本机服务'
+        )
+        await ctx.cdp.waitFor(
+          `document.querySelector('.pf-card[data-forward-id=${JSON.stringify(rule.id)}] .pf-usage-trigger') !== null`,
+          { message: '运行中出现如何使用入口' }
         )
         await ctx.cdp.eval(
           `document.querySelector('.pf-card[data-forward-id=${JSON.stringify(rule.id)}] .pf-usage-trigger').click()`
