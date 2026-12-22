@@ -8,6 +8,11 @@ export interface TrayController {
   ensure(visible: boolean): void
   setBadgeCount(count: number): void
   refreshBadge(enabled: boolean): void
+  /** 菜单栏动画。关掉、或托盘不在时，图标保持静止。 */
+  setMotion(enabled: boolean): void
+  /** 运行中的 Agent、转发，以及 AI 是否在跑，合成后的活动数。 */
+  setActivity(count: number): void
+  motionActive(): boolean
   readonly badgeCount: number
 }
 

@@ -1101,6 +1101,8 @@ export const enUS: Record<string, string> = {
   "settings.general.title": "General",
   "settings.general.trayIcon.rowDesc": "Show a persistent menu bar icon to open the main window and quick actions",
   "settings.general.trayIcon.rowTitle": "Show menu bar icon",
+  "settings.general.trayMotion.rowDesc": "While an agent, port forward, or AI run is active, the menu bar icon orbit turns. When off, the icon stays still and a click still opens the main window",
+  "settings.general.trayMotion.rowTitle": "Animate the menu bar icon while work is running",
   "settings.launchd.cmdTimeout.10s": "10 seconds",
   "settings.launchd.cmdTimeout.3s": "3 seconds",
   "settings.launchd.cmdTimeout.5s": "5 seconds (standard)",

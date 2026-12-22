@@ -1101,6 +1101,8 @@ export const zhCN: Record<string, string> = {
   "settings.general.title": "通用",
   "settings.general.trayIcon.rowDesc": "在顶部菜单栏显示常驻图标，点击可打开主窗口与快捷操作菜单",
   "settings.general.trayIcon.rowTitle": "显示菜单栏图标",
+  "settings.general.trayMotion.rowDesc": "有 Agent、端口转发或 AI 在跑时，菜单栏图标的轨道会转动。关掉后图标保持静止，点击仍打开主窗口",
+  "settings.general.trayMotion.rowTitle": "有任务时让菜单栏图标动起来",
   "settings.launchd.cmdTimeout.10s": "10 秒",
   "settings.launchd.cmdTimeout.3s": "3 秒",
   "settings.launchd.cmdTimeout.5s": "5 秒 (标准)",

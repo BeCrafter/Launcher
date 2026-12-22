@@ -200,6 +200,20 @@ export function SettingsView(): React.JSX.Element {
                   }
                 />
                 <SettingsRow
+                  title={t('settings.general.trayMotion.rowTitle')}
+                  descKey="settings.general.trayMotion.rowDesc"
+                  control={
+                    <Toggle
+                      checked={settings.trayMotion}
+                      disabled={!settings.trayVisible}
+                      onChange={(v) => {
+                        set({ trayMotion: v })
+                        savedToast()
+                      }}
+                    />
+                  }
+                />
+                <SettingsRow
                   title={t('settings.general.dockIcon.rowTitle')}
                   descKey="settings.general.dockIcon.rowDesc"
                   control={

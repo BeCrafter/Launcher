@@ -95,6 +95,8 @@ export interface LauncherSettings {
   trayVisible: boolean
   dockVisible: boolean
   menubarBadge: boolean
+  /** 有任务在跑时菜单栏图标转动。只在 macOS 上生效。 */
+  trayMotion: boolean
   // ── 更新 ──
   /**
    * 启动后自动检查新版本,之后每 10 分钟一次。
@@ -247,6 +249,7 @@ export const DEFAULT_SETTINGS: LauncherSettings = {
   dockVisible: true,
   // 默认关:菜单栏图标本身已经占位,计数角标属于附加信息 —— 想要就在设置里打开
   menubarBadge: false,
+  trayMotion: true,
   autoUpdateCheck: true,
   fseventsActive: true,
   cmdTimeout: 5000,
@@ -487,6 +490,7 @@ export function normalizeSettings(raw: unknown): LauncherSettings {
     trayVisible: boolOr(r.trayVisible, d.trayVisible),
     dockVisible: boolOr(r.dockVisible, d.dockVisible),
     menubarBadge: boolOr(r.menubarBadge, d.menubarBadge),
+    trayMotion: boolOr(r.trayMotion, d.trayMotion),
     // 更新
     autoUpdateCheck: boolOr(r.autoUpdateCheck, d.autoUpdateCheck),
     // launchd 引擎

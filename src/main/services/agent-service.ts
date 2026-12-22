@@ -45,6 +45,8 @@ export type OpAction = 'start' | 'stop' | 'restart' | 'reload' | 'enable' | 'dis
 
 export interface AgentService {
   list(): Promise<{ agents: Agent[]; epoch: number }>
+  /** 有 pid 的任务数。只查目录和 launchctl，不跑 ps。菜单栏动画用它，窗口不在前台时也要准。 */
+  countRunning(): Promise<number>
   /** 对一次 launchctl + ps。任务集合变了会另发 onMembershipChange,状态变化由调用方推 agents:runtime。 */
   snapshotRuntime(): Promise<AgentRuntimePayload>
   brewAction(kind: 'start' | 'stop', id: string): Promise<Agent>
@@ -459,6 +461,16 @@ export function createAgentService(deps: {
    * 运行态快照。目录用 scanAll 的 1.5s 缓存(plist 正文不变就不用重读盘),
    * 域表每次现查。非任务行没有 launchd 身份,不进快照。
    */
+  async function countRunning(): Promise<number> {
+    const [files, tables] = await Promise.all([catalog(), launchctl.list()])
+    let n = 0
+    for (const pf of files) {
+      if (!pf.isTask) continue
+      if (tableFor(tables, pf.scope).get(pf.label)?.pid != null) n++
+    }
+    return n
+  }
+
   async function snapshotRuntime(): Promise<AgentRuntimePayload> {
     // 入口就记下。进行中若有人 list() 把 epoch 加一,这份旧快照会被渲染层丢掉。
     const seen = epoch
@@ -1007,6 +1019,7 @@ export function createAgentService(deps: {
 
   return {
     list: listImpl,
+    countRunning,
     snapshotRuntime,
 
     async brewAction(kind, id) {

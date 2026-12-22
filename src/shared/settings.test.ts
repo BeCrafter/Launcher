@@ -48,6 +48,12 @@ describe('normalizeSettings', () => {
     expect(normalizeSettings({ autoUpdateCheck: 'no' }).autoUpdateCheck).toBe(true)
   })
 
+  it('菜单栏动画默认开,显式关闭保留,非法值回默认', () => {
+    expect(normalizeSettings({}).trayMotion).toBe(true)
+    expect(normalizeSettings({ trayMotion: false }).trayMotion).toBe(false)
+    expect(normalizeSettings({ trayMotion: 'no' }).trayMotion).toBe(true)
+  })
+
   it('空 labelPrefix 回默认(新建任务前缀不可为空)', () => {
     expect(normalizeSettings({ labelPrefix: '' }).labelPrefix).toBe(DEFAULT_SETTINGS.labelPrefix)
     expect(normalizeSettings({ labelPrefix: 'com.corp.' }).labelPrefix).toBe('com.corp.')

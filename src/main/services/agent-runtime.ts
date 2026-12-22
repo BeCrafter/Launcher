@@ -14,12 +14,16 @@ export interface AgentRuntimeWatch {
   setWatch(on: boolean): void
   /** 窗口藏起来 / 失焦时停;重新露出时若仍在看,立刻扫一轮。 */
   setVisible(on: boolean): void
+  /** 此刻是否真的在扫。菜单栏在这时直接用快照计数，不再另查一遍 launchctl。 */
+  polling(): boolean
 }
 
 export function createAgentRuntimeWatch(deps: {
   agents: AgentService
   getWindow(): BrowserWindow | null
   broadcast(payload: AgentRuntimePayload): void
+  /** 每次扫完都给。菜单栏用它更新活动数；内容没变时渲染层仍然收不到重复广播。 */
+  onSnapshot?(payload: AgentRuntimePayload): void
   pollMs?: number
   log?(m: string): void
 }): AgentRuntimeWatch {
@@ -45,6 +49,7 @@ export function createAgentRuntimeWatch(deps: {
     running = true
     try {
       const snap = await deps.agents.snapshotRuntime()
+      deps.onSnapshot?.(snap)
       const json = JSON.stringify(snap.rows)
       if (json === lastJson) return
       lastJson = json
@@ -72,6 +77,9 @@ export function createAgentRuntimeWatch(deps: {
     setVisible(on) {
       visible = on
       if (on) void tick()
+    },
+    polling() {
+      return timer !== null && shouldPoll()
     }
   }
 }

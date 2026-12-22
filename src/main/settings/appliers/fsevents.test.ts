@@ -22,7 +22,15 @@ function makeCtx(dir: string): { ctx: ApplyCtx; broadcast: Mock } {
     ctx: {
       logoDir: () => '/tmp',
       getWindow: () => null,
-      tray: { ensure: () => {}, setBadgeCount: () => {}, refreshBadge: () => {}, badgeCount: 0 },
+      tray: {
+        ensure: () => {},
+        setBadgeCount: () => {},
+        refreshBadge: () => {},
+        setMotion: () => {},
+        setActivity: () => {},
+        motionActive: () => false,
+        badgeCount: 0
+      },
       watchDirs: [dir],
       broadcast
     }
