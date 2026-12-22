@@ -1698,6 +1698,7 @@ export function NotesView(): React.JSX.Element {
                       replaceBody: (next) => setBody(next),
                       resolveImage: resolvePreviewSrc,
                       renderDiagram,
+                      renderService,
                       renderMath,
                       highlight: HIGHLIGHT,
                       copyCodeLabel: t('common.copy'),

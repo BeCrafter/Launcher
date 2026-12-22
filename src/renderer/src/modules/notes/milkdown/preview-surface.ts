@@ -8,7 +8,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { Plugin, PluginKey } from '@milkdown/prose/state'
 import { Decoration, DecorationSet, type EditorView } from '@milkdown/prose/view'
 import type { Node as ProseNode } from '@milkdown/prose/model'
-import { renderMarkdown, type CalloutKind, type DiagramBlock, type EmbedSpec, type TableLabels, type WikiLabels } from '../../../lib/markdown'
+import { renderMarkdown, type CalloutKind, type DiagramBlock, type EmbedSpec, type ServiceBlock, type TableLabels, type WikiLabels } from '../../../lib/markdown'
 import type { FragmentScope } from '../../../lib/live-fragment'
 import { fenceStep } from '../../../lib/list-markers'
 import { QUOTE_PREFIX_RE } from '../../../lib/md-list-syntax'
@@ -39,6 +39,8 @@ export interface PreviewSurfaceHandlers extends SurfaceSource {
   replaceBody(next: string): void
   resolveImage(src: string): string | null
   renderDiagram(block: DiagramBlock): ReactNode
+  /** 实时服务卡片。不传或返回 null 时,```service 围栏仍按代码块显示。 */
+  renderService?(block: ServiceBlock): ReactNode
   renderMath(tex: string, display: boolean): ReactNode
   highlight(code: string, lang: string, key: string): ReactNode
   copyCodeLabel: string
@@ -64,7 +66,7 @@ export interface PreviewSurfaceHandlers extends SurfaceSource {
   wikiLabels: WikiLabels
 }
 
-const PAINTED = new Set(['mermaid', 'math', 'embed'])
+const PAINTED = new Set(['mermaid', 'math', 'embed', 'service'])
 
 // 预览自己认的一段 HTML：段落对齐包裹。它跨多个段落，不能按单个节点画，
 // 这里按源码行把它们整段收起来，盖一层预览排好的结果。
@@ -971,6 +973,7 @@ function renderSource(
     resolveImage: handlers.resolveImage,
     resolveEmbed: handlers.resolveImage,
     renderDiagram: handlers.renderDiagram,
+    renderService: handlers.renderService,
     renderMath: handlers.renderMath,
     highlight: handlers.highlight,
     copyCodeLabel: handlers.copyCodeLabel,

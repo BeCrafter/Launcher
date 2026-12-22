@@ -1130,19 +1130,22 @@ export default [
       const text = await ctx.previewText()
       includes(text, '第一节 甲', '标题按排版显示')
       ok(!text.split('\n').some((line) => line.startsWith('# ')), '预览里没有以 # 开头的源码行')
-      const pressed = await ctx.cdp.json(
-        `[...document.querySelectorAll('.notes-mode-btn')].map((el) => ({
-          label: el.getAttribute('aria-label'),
-          pressed: el.getAttribute('aria-pressed')
-        }))`
+      // 顶上只剩一枚切换按钮,写的是切过去的名字:实时档里它叫「源码」,没有 aria-pressed。
+      // 分栏在底栏,实时档里不出现。期望跟着现在的视图切换改,不再要求两枚并排按钮。
+      eq(
+        await ctx.cdp.eval(`document.querySelector('.notes-mode-btn')?.getAttribute('aria-label')`),
+        '源码',
+        '实时档那一枚按钮写的是源码'
       )
       eq(
-        pressed,
-        [
-          { label: '实时', pressed: 'true' },
-          { label: '源码', pressed: 'false' }
-        ],
-        '实时按下,旁边只有源码;分栏不和它们并列'
+        await ctx.cdp.eval(`document.querySelectorAll('.notes-mode-btn').length`),
+        1,
+        '实时档只有这一枚视图按钮'
+      )
+      eq(
+        await ctx.cdp.eval(`document.querySelector('.notes-layout-btn[aria-label="分栏对照"]') === null`),
+        true,
+        '实时档不出现分栏按钮'
       )
       const klass = await ctx.cdp.json(
         `document.querySelector('.notes-milk .ProseMirror > h1')?.className ?? ''`
@@ -4114,16 +4117,20 @@ export default [
     fixture: PARITY,
     async run(ctx) {
       await ctx.setMode('preview')
-      await ctx.cdp.waitFor(`document.querySelector('.notes-preview-body .md-details') !== null`, {
-        message: '预览排好折叠块'
+      // 只读排版在分栏右栏,半栏会换行。对拍前拉满,和实时档同一栏宽。
+      const preview = await withFullWidthPreview(ctx, async () => {
+        await ctx.cdp.waitFor(`document.querySelector('.notes-preview-body .md-details') !== null`, {
+          message: '预览排好折叠块'
+        })
+        await ctx.cdp.waitFor(`document.querySelector('.notes-preview-body .md-mermaid svg') !== null`, {
+          timeout: 15_000,
+          message: '预览图表画好'
+        })
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        const measured = await ctx.cdp.json(kidsScript('.notes-preview-body'))
+        await ctx.cdp.screenshot(join(ctx.profileDir, '..', 'parity-preview.png'))
+        return measured
       })
-      await ctx.cdp.waitFor(`document.querySelector('.notes-preview-body .md-mermaid svg') !== null`, {
-        timeout: 15_000,
-        message: '预览图表画好'
-      })
-      await new Promise((resolve) => setTimeout(resolve, 300))
-      const preview = await ctx.cdp.json(kidsScript('.notes-preview-body'))
-      await ctx.cdp.screenshot(join(ctx.profileDir, '..', 'parity-preview.png'))
 
       await ctx.setMode('live')
       await ctx.cdp.waitFor(`document.querySelector('.notes-milk .ProseMirror') !== null`, {

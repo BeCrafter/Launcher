@@ -326,16 +326,22 @@ export default [
           ['# 实时服务', '', '```service', `port: ${listener.port}`, '```', ''].join('\n')
         )
         await ctx.setMode('live')
+        // 实时档现在是 Milkdown(.notes-milk),不再是 .note-editor-host.md-live。
         await ctx.cdp.waitFor(
-          `document.querySelector('.note-editor-host.md-live [data-service-card][data-state="ok"]') !== null`,
+          `document.querySelector('.notes-milk [data-service-card][data-state="ok"]') !== null`,
           { timeout: 20_000, message: '实时模式出现运行中的服务卡片' }
         )
         eq(
           await ctx.cdp.eval(
-            `document.querySelector('.note-editor-host.md-live [data-service-card]')?.getAttribute('data-svc-port')`
+            `document.querySelector('.notes-milk [data-service-card]')?.getAttribute('data-svc-port')`
           ),
           String(listener.port),
           '实时卡片端口来自实扫'
+        )
+        eq(
+          await ctx.cdp.eval(`document.querySelector('.notes-milk pre.md-code') === null`),
+          true,
+          '实时档不再用代码块占位'
         )
       } finally {
         await listener.close()

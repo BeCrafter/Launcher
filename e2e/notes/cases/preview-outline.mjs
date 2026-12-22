@@ -14,6 +14,24 @@ import {
 /** 70 个二级标题、几乎没有正文:刻度栏必须封顶,否则会从预览顶上排到底。 */
 const TICKS_MANY = ['# 开头', ...Array.from({ length: 70 }, (_, i) => ['', `## 刻度${i + 1}`])].flat().join('\n')
 
+/**
+ * 把某一节滚到预览顶部附近,直到目录把它标成当前项。
+ * 分栏默认同步滚动:第一次落到标题下 6px 时,同步可能把预览往回拉。
+ * 节很短时,标题会停在 28px 判定线下面,当前项仍是上一节。再按标题实际位置补滚。
+ */
+async function scrollUntilActive(ctx, title) {
+  const offset = await ctx.previewHeadingOffset(title)
+  ok(offset !== null, `找得到${title}的标题`)
+  await ctx.previewScrollTo(offset + 6)
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    if ((await ctx.previewOutlineActive()) === title) return
+    const top = await ctx.previewHeadingTop(title)
+    if (top === null || top <= 28) break
+    await ctx.previewScrollTo((await ctx.previewScrollTop()) + top - 6)
+  }
+  await waitActive(ctx, title)
+}
+
 /** 等某个标题成为目录里的当前项。 */
 async function waitActive(ctx, title) {
   await ctx.cdp.waitFor(
@@ -267,10 +285,7 @@ export default [
       })
       await waitActive(ctx, '长目录')
 
-      const offset = await ctx.previewHeadingOffset('第36节')
-      ok(offset !== null, '找得到第 36 节的标题')
-      await ctx.previewScrollTo(offset + 6)
-      await waitActive(ctx, '第36节')
+      await scrollUntilActive(ctx, '第36节')
 
       await ctx.hoverPreviewOutline()
       let view = null
@@ -281,10 +296,7 @@ export default [
       eq(view.scrollable, true, '目录很多时浮层列表确实可滚动')
 
       // 展开状态下正文再滚到靠上的另一节:当前项仍要自动回到可见范围
-      const next = await ctx.previewHeadingOffset('第10节')
-      ok(next !== null, '找得到第 10 节的标题')
-      await ctx.previewScrollTo(next + 6)
-      await waitActive(ctx, '第10节')
+      await scrollUntilActive(ctx, '第10节')
       await ctx.waitForNode(async () => {
         const now = await ctx.previewOutlineActiveInView()
         return now !== null && now.visible === true

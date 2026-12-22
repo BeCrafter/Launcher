@@ -57,7 +57,8 @@ export default [
     tags: ['meta', 'refs'],
     fixture: BASIC,
     async run(ctx, t) {
-      await ctx.cdp.eval(`document.querySelector('.notes-add-ref')?.click()`)
+      // 「＋ 属性」也带着 notes-add-ref。没有属性时它排在前面,点它打开的是属性弹层,不是关联选择器。
+      await ctx.cdp.eval(`document.querySelector('.notes-add-ref:not(.notes-prop-open)')?.click()`)
       await ctx.cdp.waitFor(`document.querySelector('#noteRefPicker.open') !== null`, {
         message: '关联选择器打开'
       })
@@ -73,7 +74,7 @@ export default [
       ok(label !== null, '选择器里至少有一项可添加对象')
       await ctx.cdp.waitFor(
         `(() => {
-          const text = document.querySelector('.notes-add-ref')?.textContent ?? ''
+          const text = document.querySelector('.notes-add-ref:not(.notes-prop-open)')?.textContent ?? ''
           return text.includes('已关联') && [...text].some((ch) => ch >= '0' && ch <= '9')
         })()`,
         { message: '按钮带上已关联的数量' }
@@ -86,6 +87,11 @@ export default [
       ok(checked === true, `列表里 ${label} 保持勾选`)
       const separate = await ctx.cdp.eval(`document.querySelector('#noteRefPicker.open .note-ref-picker-linked') !== null`)
       ok(separate === false, '没有单独的已关联分组')
+      // 选择器只认遮罩点击关闭。不关掉的话,下一条用例的点击和滚轮会落在遮罩上。
+      await ctx.cdp.eval(`document.querySelector('#noteRefPicker.open')?.click()`)
+      await ctx.cdp.waitFor(`document.querySelector('#noteRefPicker.open') === null`, {
+        message: '关联选择器关闭'
+      })
     }
   },
 

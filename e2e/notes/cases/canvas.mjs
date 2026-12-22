@@ -373,7 +373,8 @@ async function minimapContentPixels(ctx) {
 /**
  * 每块嵌入卡片在小地图上的像素统计。场景矩形经 `data-embeds.bounds` +
  * `data-content` 线性换算到地图逻辑坐标,再按 `canvas.width/180` 换到设备像素。
- * `pixels` 取卡片内部 60% 区域(避开边框),`full` 覆盖整块卡片(类型色条在边缘)。
+ * `pixels` 取卡片内部区域(避开边框),`full` 覆盖整块卡片(类型色条在边缘)。
+ * 笔记正文只画在卡片顶部一小条里,20% 内缩会把字整段裁掉,所以笔记卡只内缩 6%。
  */
 async function minimapEmbedPixels(ctx) {
   return await ctx.cdp.json(`(() => {
@@ -431,7 +432,7 @@ async function minimapEmbedPixels(ctx) {
         mode: card.mode,
         content: card.content,
         rect: card.rect,
-        pixels: stats(card.rect, 0.2),
+        pixels: stats(card.rect, card.kind === 'note' ? 0.06 : 0.2),
         full: stats(card.rect, 0)
       }))
     }

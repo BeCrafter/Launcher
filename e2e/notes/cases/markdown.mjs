@@ -967,8 +967,19 @@ export default [
           return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) } })()`
       )
       await ctx.cdp.mouse('mouseMoved', pdfBox.x, pdfBox.y)
-      await ctx.cdp.wheel(pdfBox.x, pdfBox.y, 160)
-      await waitFrame(pdf.sessionId, `document.scrollingElement.scrollTop > 0`, '滚轮应能滚动 PDF')
+      // Chromium 的 PDF 阅读器在滚动高度已经撑开之后,第一下滚轮仍可能被还没接上的
+      // embed 吃掉,文档不动。再滚一下就会动。这里要的是滚轮能带动 PDF,不是第一下必须成功。
+      const pdfWheelStarted = Date.now()
+      let pdfScrolled = false
+      while (Date.now() - pdfWheelStarted < 8000) {
+        await ctx.cdp.wheel(pdfBox.x, pdfBox.y, 160)
+        await sleep(200)
+        if ((await ctx.cdp.evalIn(pdf.sessionId, `document.scrollingElement.scrollTop > 0`)) === true) {
+          pdfScrolled = true
+          break
+        }
+      }
+      ok(pdfScrolled, '滚轮应能滚动 PDF')
       await waitFrame(
         pdf.sessionId,
         `document.documentElement.style.getPropertyValue('--launcher-frame-thumb') !== ''`,

@@ -87,6 +87,11 @@ export class NoteE2EContext {
       timeout: 10_000,
       message: '编辑器挂载'
     })
+    // 静默窗口在页面起来之后才缩成 1×1。启动时盖上的 1200×800 布局还在,
+    // 但滚轮会变成不可取消,默认滚动不发生。窗口缩完再盖一次,滚轮才带动原生滚动。
+    if ((await this.cdp.eval(`window.outerWidth <= 2 && window.outerHeight <= 2`)) === true) {
+      await this.cdp.emulateLayout()
+    }
     await sleep(250)
   }
 
@@ -845,6 +850,15 @@ export class NoteE2EContext {
        document.querySelector('.cm-block-outline') === null`,
       { timeout: 3000, message: '覆盖层已关闭' }
     )
+    // 关联选择器只认遮罩上的 click,Escape 和 pointerdown 都关不掉。
+    // 上一条用例停在打开的选择器时,后面的点击和滚轮都会落在遮罩上。
+    if ((await this.cdp.eval(`document.querySelector('#noteRefPicker.open') !== null`)) === true) {
+      await this.cdp.eval(`document.querySelector('#noteRefPicker.open')?.click()`)
+      await this.cdp.waitFor(`document.querySelector('#noteRefPicker.open') === null`, {
+        timeout: 3000,
+        message: '关联选择器已关闭'
+      })
+    }
     // 目录树的新建/改名输入框不认 body 上的指针事件,只认自己的 Escape。
     // 上一条用例超时停在半开的输入框时,这里不收的话,下一条用例的点击会把它提交掉。
     // 不在输入框上点击:那一下会把编辑器焦点移走,后面的块手柄就不再出现。

@@ -4279,6 +4279,17 @@ body.light-theme .notes-milk .ProseMirror .md-task-box.is-checked {
 .notes-milk .milkdown .md-mermaid-tools { padding: 2px; }
 .notes-milk .milkdown .md-math-block { margin: 0.6em 0; }
 .notes-milk .milkdown .md-embed { margin: 10px 0; }
+/* 嵌入地址栏的上下内边距也被清零,实时档比预览矮 12px。 */
+.notes-milk .milkdown .md-embed-bar { padding: 6px 10px; }
+/* 服务卡片同样被清掉外边距和内边距,按钮的边框也被 `.milkdown button` 抹掉。 */
+.notes-milk .milkdown .note-svc-card { margin: 12px 0; padding: 10px 12px; }
+.notes-milk .milkdown .note-svc-hint { padding: 6px 8px; }
+.notes-milk .milkdown .note-svc-kind { padding: 1px 6px; }
+.notes-milk .milkdown .note-svc-act {
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+}
 .notes-milk .milkdown .md-media { margin: 8px 0; }
 .notes-milk .milkdown .md-code-block { margin: 8px 0; }
 /* 预览块里的围栏代码（格子里的 bash、折叠块里的 json…）样式归 `.md-code` 管；

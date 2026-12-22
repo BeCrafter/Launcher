@@ -42,6 +42,24 @@ const ORIGINAL_LINE = '  需求梳理 :d1, 2026-01-05, 2026-01-13'
 const MOVED_LINE = '  需求梳理 :d1, 2026-01-07, 2026-01-15'
 const MOVED_BODY = `${GANTT.replace(ORIGINAL_LINE, MOVED_LINE)}\n`
 
+/**
+ * 只读排版在分栏右栏。半栏里甘特只剩任务名单,任务条点不中。
+ * 对拍拖动前把左栏藏起来,让预览占满,和从前的纯预览同一栏宽。
+ */
+async function withFullWidthPreview(ctx, run) {
+  await ctx.cdp.eval(`(() => {
+    const style = document.createElement('style')
+    style.id = 'e2e-preview-full'
+    style.textContent = '.notes-editor-pane, .notes-divider { display: none !important; } .notes-preview-pane { flex: 1 1 auto !important; }'
+    document.head.appendChild(style)
+  })()`)
+  try {
+    return await run()
+  } finally {
+    await ctx.cdp.eval(`document.getElementById('e2e-preview-full')?.remove()`)
+  }
+}
+
 async function enterGantt(ctx) {
   await ctx.cdp.eval(`document.querySelector('[data-gantt-toggle]')?.click()`)
   await ctx.cdp.waitFor(`document.querySelector('[data-gantt]') !== null`, {
@@ -190,9 +208,10 @@ export default [
     tags: ['gantt', 'drag', 'undo'],
     fixture: GANTT,
     async run(ctx) {
-      // 纯预览让预览栏占满主区:分栏时预览只有 ~390px,时间轴可用宽度太窄,
-      // 拖动落点会贴到自动滚动边缘。这里验证的是拖动写回,不是窄栏布局。
+      // 只读排版在分栏右栏。半栏里甘特收成任务名单,任务条点不中。
+      // 这里验证的是拖动写回,不是窄栏布局,所以先把预览拉满。
       await ctx.setMode('preview')
+      await withFullWidthPreview(ctx, async () => {
       await enterGantt(ctx)
       await chooseMonthZoom(ctx)
 
@@ -262,6 +281,7 @@ export default [
         '取消后任务条离开拖拽态'
       )
       eq(await ctx.savedBody(), BODY, 'Esc 取消的拖动不落盘')
+      })
     }
   }
 ]
