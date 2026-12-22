@@ -45,6 +45,7 @@ import {
   openCalendarView,
   openFileDoc,
   openNoteDoc,
+  openStickyWallView,
   openViewsView,
   useActiveDocKind
 } from './doc-actions'
@@ -299,6 +300,43 @@ function useDelayedOpening(active: boolean, delayMs: number): boolean {
   return active && shown
 }
 
+/** 底栏便签入口图标:未选中折角线框,选中实心翻角。两态同一 24 网格,切换不跳尺寸。 */
+function StickyEntryIcon({ selected }: { selected: boolean }): React.JSX.Element {
+  return (
+    <i className="notes-folder-sticky" aria-hidden="true">
+      <svg
+        className="notes-folder-sticky-icon"
+        data-sticky-icon={selected ? 'fold-solid' : 'fold'}
+        viewBox="0 0 24 24"
+        width="14"
+        height="14"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        {selected ? (
+          // FA note-sticky 的实心翻角路径。线框墨迹还要往外扩半个描边(1.7),填充直接到自身边界;
+          // 按 15.2+1.7 × 16.8+1.7 的墨迹外框放大,两态看起来才一样大
+          <g transform="translate(3.55 1.42857) scale(0.0377232143 0.0412946429)">
+            <path
+              fill="currentColor"
+              stroke="none"
+              d="M64 80c-8.8 0-16 7.2-16 16l0 320c0 8.8 7.2 16 16 16l224 0 0-80c0-17.7 14.3-32 32-32l80 0 0-224c0-8.8-7.2-16-16-16L64 80zM288 480L64 480c-35.3 0-64-28.7-64-64L0 96C0 60.7 28.7 32 64 32l320 0c35.3 0 64 28.7 64 64l0 224 0 5.5c0 17-6.7 33.3-18.7 45.3l-90.5 90.5c-12 12-28.3 18.7-45.3 18.7l-5.5 0z"
+            />
+          </g>
+        ) : (
+          <>
+            <path d="M6 3.6h12A1.6 1.6 0 0 1 19.6 5.2v9.6L13.6 20.4H6A1.6 1.6 0 0 1 4.4 18.8V5.2A1.6 1.6 0 0 1 6 3.6Z" />
+            <path d="M13.6 20.4v-4.8a1.4 1.4 0 0 1 1.4-1.4h4.6" />
+          </>
+        )}
+      </svg>
+    </i>
+  )
+}
+
 /** 行首图标槽:空闲显示类型图标,打开较慢才原位换成转圈 */
 function RowIconSlot({
   opening,
@@ -538,7 +576,6 @@ export function NotesRail(): React.JSX.Element {
   const currentId = useNotesStore((s) => s.currentId)
   const openingId = useNotesStore((s) => s.openingId)
   const draft = useNotesStore((s) => s.draft)
-  const pendingDay = useNotesStore((s) => s.pendingDay)
   // 文件是「同一时刻只开一个文档」的另一半:文件打开时笔记行不再高亮
   const activeFilePath = useFilesStore((s) => s.file?.path ?? null)
   const openingFilePath = useFilesStore((s) => s.openingPath)
@@ -1189,7 +1226,13 @@ export function NotesRail(): React.JSX.Element {
   // 日记目录同样只有一行:点目录名进日历,不展开每天的笔记
   const dailyDir = resolveDailyDir(useSettingsStore((s) => s.settings?.dailyNoteDir))
   const isDailyFolder = (path: string): boolean => dailyDir !== '' && path === dailyDir
-  const isDailyDraft = draft !== null && isDailyNote(draft.id, dailyDir)
+  // 卡片墙打开时才高亮。打开一篇笔记后 selectedFolder 可能还留着,不能跟着亮。
+  const stickySelected =
+    stickyDir !== '' &&
+    selectedFolder === stickyDir &&
+    draft === null &&
+    activeDocKind !== 'file' &&
+    !calendarOpen
 
   const visible = useMemo(() => {
     let list = searchResults ?? notes
@@ -1219,7 +1262,7 @@ export function NotesRail(): React.JSX.Element {
       seen.add(token)
       if (entry.kind === 'note') {
         const note = notesById.get(entry.id)
-        // 便签不进左栏置顶区。那一页的置顶是卡片顺序，不是这里的图钉
+        // 便签不进左栏置顶区。卡片墙的顺序记在本机，不是这里的图钉
         if (note !== undefined && !isQuickNoteId(note.id, stickyDir)) out.push({ kind: 'note', note })
       } else {
         const file = filesByPath.get(entry.id)
@@ -2230,11 +2273,11 @@ export function NotesRail(): React.JSX.Element {
   const folderBranch = (node: NoteFolderNode, depth: number): React.JSX.Element[] => {
     const out: React.JSX.Element[] = []
     for (const f of node.folders) {
+      // 便签、日记是功能入口,不进文件树。目录本身还在磁盘上,只是不在这里当文件夹画。
+      if (isStickyFolder(f.path) || isDailyFolder(f.path)) continue
       const folding = foldingId === f.path
       const isOpen = expanded.has(f.path) || folding
-      const selected =
-        selectedFolder === f.path ||
-        (isDailyFolder(f.path) && (calendarOpen || pendingDay !== null || isDailyDraft))
+      const selected = selectedFolder === f.path
       const renaming = edit !== null && edit.mode === 'rename' && edit.path === f.path
       out.push(
         <div
@@ -2250,7 +2293,6 @@ export function NotesRail(): React.JSX.Element {
           data-landing={landingOf(flight, f.path, 'folder') ? 'true' : undefined}
           data-folder-path={f.path}
           data-drop-folder={f.path}
-          data-daily-folder={isDailyFolder(f.path) ? 'true' : undefined}
           onDragOver={(e) => {
             // OS 文件拖入由 rail 根节点统一处理(要借用 data-drop-folder 取落点)
             if (hasFiles(e) || !canDropInto(f.path)) return
@@ -2268,15 +2310,10 @@ export function NotesRail(): React.JSX.Element {
               type="button"
               className="notes-folder-name"
               draggable={!flat && !moving}
-              aria-expanded={isStickyFolder(f.path) || isDailyFolder(f.path) ? undefined : isOpen}
+              aria-expanded={isOpen}
               onClick={() => {
-                // 日记目录和便签目录一样没有可展开的笔记行:点目录名进主区
-                if (isDailyFolder(f.path)) {
-                  openCalendarView()
-                  return
-                }
                 setSelectedFolder(f.path)
-                if (!isStickyFolder(f.path)) toggleFolder(f.path)
+                toggleFolder(f.path)
               }}
               title={f.path}
               onDragStart={(e) => {
@@ -2285,63 +2322,22 @@ export function NotesRail(): React.JSX.Element {
               }}
               onDragEnd={endDrag}
             >
-              {isStickyFolder(f.path) ? (
-                // 便签目录:未选中是折角线框,选中换成实心翻角。同一 24 网格,切换不跳尺寸
-                <i className="notes-folder-sticky" aria-hidden="true">
-                  <svg
-                    className="notes-folder-sticky-icon"
-                    data-sticky-icon={selected ? 'fold-solid' : 'fold'}
-                    viewBox="0 0 24 24"
-                    width="14"
-                    height="14"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.7"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    {selected ? (
-                      // FA note-sticky 的实心翻角路径。A 的线框墨迹还要往外扩半个描边(1.7),而填充
-                      // 直接到自身边界;按 15.2+1.7 × 16.8+1.7 的墨迹外框放大,两态看起来才一样大
-                      <g transform="translate(3.55 1.42857) scale(0.0377232143 0.0412946429)">
-                        <path
-                          fill="currentColor"
-                          stroke="none"
-                          d="M64 80c-8.8 0-16 7.2-16 16l0 320c0 8.8 7.2 16 16 16l224 0 0-80c0-17.7 14.3-32 32-32l80 0 0-224c0-8.8-7.2-16-16-16L64 80zM288 480L64 480c-35.3 0-64-28.7-64-64L0 96C0 60.7 28.7 32 64 32l320 0c35.3 0 64 28.7 64 64l0 224 0 5.5c0 17-6.7 33.3-18.7 45.3l-90.5 90.5c-12 12-28.3 18.7-45.3 18.7l-5.5 0z"
-                        />
-                      </g>
-                    ) : (
-                      <>
-                        <path d="M6 3.6h12A1.6 1.6 0 0 1 19.6 5.2v9.6L13.6 20.4H6A1.6 1.6 0 0 1 4.4 18.8V5.2A1.6 1.6 0 0 1 6 3.6Z" />
-                        <path d="M13.6 20.4v-4.8a1.4 1.4 0 0 1 1.4-1.4h4.6" />
-                      </>
-                    )}
-                  </svg>
-                </i>
-              ) : isDailyFolder(f.path) ? (
-                // 日记目录:日历图标,和便签的翻角图标同一 14px 槽
-                <i className="fa-regular fa-calendar notes-folder-daily" aria-hidden="true" />
-              ) : (
-                <i
-                  className={isOpen && !folding ? 'fa-regular fa-folder-open' : 'fa-regular fa-folder'}
-                />
-              )}
+              <i
+                className={isOpen && !folding ? 'fa-regular fa-folder-open' : 'fa-regular fa-folder'}
+              />
               <span>{f.name}</span>
             </button>
           )}
           <span className="notes-folder-acts" style={renaming ? { display: 'none' } : undefined}>
-            {/* 日记目录不展开,在里面新建普通笔记会从树里消失;入口在根层「新增」和日历里 */}
-            {!isDailyFolder(f.path) && (
-              <button
-                type="button"
-                data-folder-act="new"
-                title={t('notes.folder.newMenu')}
-                aria-haspopup="menu"
-                onClick={(event) => openNewMenu(event, f.path)}
-              >
-                <i className="fa-solid fa-plus" />
-              </button>
-            )}
+            <button
+              type="button"
+              data-folder-act="new"
+              title={t('notes.folder.newMenu')}
+              aria-haspopup="menu"
+              onClick={(event) => openNewMenu(event, f.path)}
+            >
+              <i className="fa-solid fa-plus" />
+            </button>
             <button
               type="button"
               data-folder-act="rename"
@@ -2381,7 +2377,7 @@ export function NotesRail(): React.JSX.Element {
           </div>
         )
       }
-      if (folding && !isDailyFolder(f.path)) {
+      if (folding) {
         out.push(
           <div
             key={`fold:${f.path}`}
@@ -2392,7 +2388,7 @@ export function NotesRail(): React.JSX.Element {
             {folderBranch(f, depth + 1)}
           </div>
         )
-      } else if (isOpen && !isStickyFolder(f.path) && !isDailyFolder(f.path)) {
+      } else if (isOpen) {
         out.push(...folderBranch(f, depth + 1))
       }
     }
@@ -2719,16 +2715,18 @@ export function NotesRail(): React.JSX.Element {
           <i className="fa-solid fa-table-columns" />
           <span>{t('notes.views.rail')}</span>
         </button>
-        {/* 常驻入口:不依赖「新增」菜单,目录为空时也在 —— 否则用户根本发现不了便签 */}
+        {/* 便签墙入口。快速新建小窗还在「新增」菜单、菜单栏与快捷键里,底栏不再重复 */}
         <button
           type="button"
-          className="notes-rail-capture"
-          data-rail-capture="true"
-          title={t('notes.quickNote.open')}
-          aria-label={t('notes.quickNote.open')}
-          onClick={() => void window.launcher.quickNote.open()}
+          className="notes-rail-capture notes-rail-sticky"
+          data-rail-sticky="true"
+          data-active={stickySelected ? 'true' : undefined}
+          title={stickyDir === '' ? t('notes.rail.quickNote') : stickyDir}
+          aria-label={t('notes.rail.quickNote')}
+          aria-pressed={stickySelected}
+          onClick={() => openStickyWallView()}
         >
-          <i className="fa-solid fa-bolt" />
+          <StickyEntryIcon selected={stickySelected} />
           <span>{t('notes.rail.quickNote')}</span>
         </button>
         <button

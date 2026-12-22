@@ -336,10 +336,11 @@
 - **footer/empty-state** — 未选笔记的空态:首次引导在上方内容区居中,底部是同款 38px 底栏并贴主区下边,链接契约一致  <sub>footer · layout</sub>
 - **footer/file-pages** — 文件页也算主区:文本文件底栏贴编辑区下边;白板同样有应用底栏,Excalidraw 自带工具条仍在画布内(两条并存)  <sub>footer · layout · files · canvas</sub>
 
-## 快速便签（capture）· 26 条
+## 快速便签（capture）· 27 条
 
-- **capture/rail-entry** — 左栏底部常驻「便签」按钮:点它打开小窗,目录为空时按钮仍在  <sub>capture</sub>
-- **capture/rail-icon** — 左栏便签目录图标分两态:未选中折角线框、accent2;选中换实心翻角、accent,14px 槽,两态墨迹外框一样大,读屏跳过  <sub>capture</sub>
+- **capture/rail-entry** — 左栏底栏常驻「便签」按钮:点它打开卡片墙,目录为空时按钮仍在  <sub>capture</sub>
+- **capture/rail-icon** — 左栏便签入口图标分两态:未选中折角线框、accent2;选中换实心翻角、accent,14px 槽,两态墨迹外框一样大,读屏跳过。2026-12 起便签不再是目录行,入口移到底栏  <sub>capture</sub>
+- **capture/rail-shortcuts** — 便签和日记不再出现在列表里:日历和便签都在底栏,搜索时底栏入口仍在,便签入口打开卡片墙  <sub>capture · daily · rail</sub>
 - **capture/save-from-menu** — 从「新增」打开便签小窗,两行内容自动保存到「便签/」并出现在左栏(不再要点保存)  <sub>capture</sub>
 - **capture/empty-keeps-draft** — 空内容不自动落盘,也不再因为空而报错  <sub>capture</sub>
 - **capture/reuses-window** — 空窗收起再开仍是同一个窗口;写过字会落盘,不再当未保存草稿留着  <sub>capture</sub>
@@ -350,15 +351,15 @@
 - **capture/opacity-drag** — 透明度滑块按 0.01 拖动:窗口逐帧跟手、拖动中不写设置,松手和方向键各只提交一次  <sub>capture · qn-style</sub>
 - **capture/live-markdown** — 光标离开的行渲染成标题和任务,落盘仍是 Markdown 源码  <sub>capture</sub>
 - **capture/live-syntax** — 上标下标、代码块、双链、分隔线和折叠块离开光标后渲染,落盘仍是源码  <sub>capture</sub>
-- **capture/wall** — 便签目录是只读卡片墙:没有逐篇的行,点目录后张数与文件一致,置顶后排到前面,矮列先接下一张,这一页没有编辑器  <sub>capture</sub>
+- **capture/wall** — 便签是只读卡片墙:没有逐篇的行,点底栏便签入口后张数与文件一致,卡片上没有置顶、钉到桌面用小窗那枚图钉且未钉住时是线框、删除也是同一套线框、卡片图钉与删除同大并上移,矮列先接下一张,这一页没有编辑器  <sub>capture</sub>
 - **capture/wall-drag** — 按住卡片拖到另一张左侧会换序,拖动中有插入线,这一下不打开小窗;Escape 松开时顺序不变  <sub>capture</sub>
 - **capture/wall-lazy** — 卡片墙往下滚才把还没进入视口的卡片画出来,出现时带淡入  <sub>capture</sub>
-- **capture/wall-desktop** — 正在桌面上的便签排到卡片墙最前且图钉按下(不另加文字标识),再点图钉取消钉住后顺序回到钉之前、小窗收起,文件仍在  <sub>capture</sub>
+- **capture/wall-desktop** — 正在桌面上的便签排到卡片墙最前且图钉按下并变成实心(不另加文字标识),再点图钉取消钉住后回到线框、顺序回到钉之前、小窗收起,文件仍在  <sub>capture</sub>
 - **capture/chrome-hover** — 展开时正文贴到窗口顶部,悬停顶部或右上角时只出现药丸(六点拖动手柄 + 外观 / 收起 / 图钉)、不改变高度,第一行点得进去;药丸上半点得中、在药丸上拖动不拖窗,从正文直接移到药丸也会打开且不闪;按住六点或感应条可拖动窗口,图钉上不行  <sub>capture · qn-style</sub>
 - **capture/collapse** — 收起成 300×26 的小条:标题 12px 单行截断、六点与图钉收起(宽度 0 / 不可命中)、展开按钮留在最右一格,整条是抓手(拖动时 grabbing)、只有展开按钮是 pointer,系统窗口缩放关掉;点标题展开回原尺寸和正文、编辑器淡入、图钉恢复,销毁后再钉是展开的  <sub>capture · qn-style</sub>
 - **capture/morph** — 收起 / 展开是一段连续过渡:切换瞬间编辑器、标题和按钮上都有正在跑的过渡,展开 / 收起按钮始终停在最右一格不横跳,落定后两侧终态正确、正文不丢  <sub>capture · qn-style</sub>
 - **capture/collapse-dim** — 收起条静置按设置透明度 ×0.4 变淡,悬停恢复设置值,展开不受悬停影响  <sub>capture · qn-style</sub>
-- **capture/unpin** — 图钉代替关闭:点它收起窗口但不删文件,再从卡片钉回仍是展开的原文  <sub>capture · qn-style</sub>
+- **capture/unpin** — 图钉代替关闭且是实心:点它收起窗口但不删文件,再从卡片钉回仍是展开的原文  <sub>capture · qn-style</sub>
 - **capture/save-silent** — 自动保存不再出现「保存中」或「已保存」,只有失败才占底栏  <sub>capture · qn-style</sub>
 - **capture/code-click** — 代码块预览上点内边距、高亮词和语言标签都回到源码,点复制只复制  <sub>capture · qn-style</sub>
 - **capture/tab-list** — 便签里 Tab 缩进列表并换上一级标记,Shift-Tab 退回;刚把 Tab 交给浏览器之后仍然缩进  <sub>capture · qn-style</sub>

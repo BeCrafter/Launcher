@@ -6,6 +6,8 @@
  * 从工具条行里搬出来单独占一行:那一行要放视图切换 / 关联 / 标签 / 更新时间,
  * 属性再挤进去就没有间距了。这里横跨正文全宽,chips 可以自然折行。
  * 只在确实有属性 / 日期时渲染,空笔记不白占高度。
+ * 底色跟工具条同为 --surface。这一条不浮在正文上,半透明背后没有内容可透;
+ * 再铺一层 --surface2 只会在工具条和正文之间多出一条灰带。
  */
 .notes-props {
   flex: none;
@@ -13,7 +15,7 @@
   align-items: flex-start;
   gap: 10px;
   padding: 7px 14px 8px;
-  background: var(--surface2);
+  background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
 

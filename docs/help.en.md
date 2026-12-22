@@ -478,7 +478,7 @@ blocked in the protocol handler.
 
 ### Quick notes (floating window)
 
-**New → Quick note**, the sticky button at the bottom of the left rail, the menu bar icon's menu, or **⌘⌥N**
+**New → Quick note**, the menu bar icon's menu, or **⌘⌥N**
 anywhere while the app is running (the default shortcut) opens a separate little window. The first line is the title and the rest is the
 body; about 0.6 seconds after you stop typing it saves itself — there is no save button — and empty content is
 not written. After saving the window stays on the desktop so you can keep writing.
@@ -495,13 +495,12 @@ not written. After saving the window stays on the desktop so you can keep writin
 - **Appearance** has two levels: the shared default for **all notes** (palette Violet / Paper / Sea / Ink, shade, opacity 0.45–1
   in steps of 0.01) and **this note** (palette and shade only, written to its frontmatter; it stops following the shared default).
 
-Click the **Sticky** folder in the rail and the main pane becomes a **read-only card wall**: one card per note, title plus
+Click **Sticky** at the bottom of the left rail and the main pane becomes a **read-only card wall**: one card per note, title plus
 rendered body, packed into columns (the next card goes into the shorter column) and drawn as you scroll. **New** at the top
 opens another sticky. On a card you can:
 
-- **Pin / Unpin**: fix its position on the wall (stored locally, not in the file);
-- **Pin to desktop**: bring that note back into its floating window (same note, no copy);
-- **Delete** (with confirmation), and drag cards to reorder.
+- **Pin to desktop**: the same pin icon as the floating window. Bring that note back into its floating window (same note, no copy); click it again to take the note off the desktop;
+- **Delete** (with confirmation), and drag cards to reorder. The order is stored locally, not in the file.
 
 The wall never edits bodies — use "Pin to desktop" to open the window. Notes currently on the desktop float to the front
 with their pin shown as pressed.
@@ -512,8 +511,8 @@ with their pin shown as pressed.
 **Settings → Notes → Today's daily note**; it defaults to `日记`, and leaving it empty puts daily notes in the notes root.
 The title is the date; clicking it again opens the same note and never overwrites what you wrote.
 
-Daily notes are **not listed one by one** in the left rail: the `日记` folder row behaves like the sticky-note folder —
-it does not expand, and clicking the folder name goes straight to the calendar. Daily notes still turn up in search,
+Daily notes are **not listed one by one** in the left rail: `日记` is not a folder in the file tree.
+Use **Calendar** at the bottom of the left rail to reach them. Daily notes still turn up in search,
 tags and wiki links; a dated note opened from the search results goes to the editor as usual.
 
 Once a daily note is open, a date bar sits above the editor: `‹` / date / `›` move to the previous or next day, and the
@@ -537,8 +536,8 @@ one prompt.
 ### Calendar
 
 The **Calendar** entry at the bottom of the left rail collects every dated note into a month view, so you don't have to
-hunt for them one by one. The `日记` folder name in the left rail opens the same view.
-The footer keeps Calendar / Views / Sticky / Location together as one centred group with fixed gaps, so widening the rail never stretches them apart. The last one is a folder icon that opens the notes folder in Finder (hover shows **Location · full path**). At the default width all four keep their labels; narrowing the rail hides the folder first so the other labels stay, and only when those labels no longer fit do they collapse to icons; hovering still shows each name.
+hunt for them one by one.
+The footer keeps Calendar / Views / Sticky / Location together as one centred group with fixed gaps, so widening the rail never stretches them apart. Sticky opens the card wall; creating a quick note still goes through **New** or the shortcut. The last one is a folder icon that opens the notes folder in Finder (hover shows **Location · full path**). At the default width all four keep their labels; narrowing the rail hides the folder first so the other labels stay, and only when those labels no longer fit do they collapse to icons; hovering still shows each name.
 
 - **Which notes have a date**: notes whose filename is `YYYY-MM-DD` (in any folder), or notes with a valid top-level
   `date: YYYY-MM-DD` in their frontmatter. The filename wins when both exist; invalid dates (such as February 30, or

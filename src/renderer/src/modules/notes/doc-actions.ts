@@ -171,6 +171,19 @@ export function openCalendarView(): void {
 }
 
 /**
+ * 进便签卡片墙。入口已经不在目录树里,所以这里要自己离开文件页;
+ * 目录选中仍走 setSelectedFolder,它会收起日历并让出正在编辑的笔记。
+ */
+export function openStickyWallView(): void {
+  const sticky = (useSettingsStore.getState().settings?.quickNoteDir ?? '便签').trim()
+  if (sticky === '') return
+  pushOrigin(null)
+  useActiveDoc.setState({ kind: 'note' })
+  void useFilesStore.getState().leave()
+  useNotesStore.getState().setSelectedFolder(sticky)
+}
+
+/**
  * 进今日页:与日历同序 —— 文件页让出去,开着的笔记交给后台保存。
  * 今日页与日历 / 聚合视图 / 待定日互斥,状态在 notes-store 里收口。
  */

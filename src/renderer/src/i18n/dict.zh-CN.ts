@@ -556,8 +556,6 @@ export const zhCN: Record<string, string> = {
   "notes.quickNote.copied": "已复制",
   "notes.stickyWall.empty": "还没有便签",
   "notes.stickyWall.new": "新建",
-  "notes.stickyWall.pin": "置顶",
-  "notes.stickyWall.unpin": "取消置顶",
   "notes.folder.newMenu": "在此新增",
   "notes.pinned.section": "置顶",
   "notes.folder.new": "文件夹",

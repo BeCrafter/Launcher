@@ -61,18 +61,13 @@ async function writeSticky(ctx, title, body) {
   await ctx.waitForNode(async () => (await ctx.quickNoteShown()) === false, `${title} 已收起`)
 }
 
-/** 点便签目录,主区切到卡片墙。目录不再展开成一篇一行 */
+/** 点底栏的便签入口,主区切到卡片墙。它不再是文件树里的目录行 */
 async function openStickyWall(ctx) {
   await ctx.cdp.waitFor(
-    `[...document.querySelectorAll('.notes-folder-row')].some((el) => el.dataset.folderPath === ${JSON.stringify(STICKY_DIR)})`,
-    { timeout: 8000, message: '便签目录出现在左栏' }
+    `document.querySelector('[data-rail-sticky]') !== null`,
+    { timeout: 8000, message: '便签入口出现在左栏底栏' }
   )
-  await ctx.cdp.eval(`(() => {
-    const btn = [...document.querySelectorAll('.notes-folder-row')]
-      .find((el) => el.dataset.folderPath === ${JSON.stringify(STICKY_DIR)})
-      ?.querySelector('.notes-folder-name')
-    btn?.click()
-  })()`)
+  await ctx.cdp.eval(`document.querySelector('[data-rail-sticky]')?.click()`)
   await ctx.cdp.waitFor(`document.querySelector('[data-sticky-wall]') !== null`, {
     timeout: 8000,
     message: '主区切到便签卡片墙'
@@ -83,13 +78,13 @@ export default [
   {
     id: 'capture/rail-entry',
     area: 'capture',
-    title: '左栏底部常驻「便签」按钮:点它打开小窗,目录为空时按钮仍在',
+    title: '左栏底栏常驻「便签」按钮:点它打开卡片墙,目录为空时按钮仍在',
     tags: ['capture'],
     fixture: BASIC,
     async run(ctx) {
-      // 1) 正常列表下,底栏按钮打开小窗
+      // 1) 正常列表下,底栏按钮打开卡片墙(不再直接开快速便签小窗)
       const entry = await ctx.cdp.json(`(() => {
-        const el = document.querySelector('[data-rail-capture]')
+        const el = document.querySelector('[data-rail-sticky]')
         if (el === null) return null
         const r = el.getBoundingClientRect()
         const footer = document.querySelector('.notes-rail-ft')?.getBoundingClientRect()
@@ -104,11 +99,17 @@ export default [
       ok(entry.inFooter, '入口在左栏底栏里')
       eq(entry.label, '便签', '按钮文字')
 
-      await ctx.cdp.eval(`document.querySelector('[data-rail-capture]')?.click()`)
-      await ctx.quickNoteWindow()
-      ok((await ctx.quickNoteShown()) === true, '点底栏按钮打开小窗')
-      await ctx.quickNoteClose()
-      await ctx.waitForNode(async () => (await ctx.quickNoteShown()) === false, '小窗收起')
+      await ctx.cdp.eval(`document.querySelector('[data-rail-sticky]')?.click()`)
+      await ctx.cdp.waitFor(`document.querySelector('[data-sticky-wall]') !== null`, {
+        timeout: 8000,
+        message: '点底栏按钮打开卡片墙'
+      })
+      // 离开卡片墙(它也是空态的一种页面,留着会挡住下一步的首次引导断言)
+      await ctx.cdp.eval(`document.querySelector('[data-rail-calendar]')?.click()`)
+      await ctx.cdp.waitFor(`document.querySelector('[data-calendar]') !== null`, {
+        timeout: 8000,
+        message: '点底栏日历离开卡片墙'
+      })
 
       // 2) 新建一篇临时笔记再删掉它,回到空态:底栏入口不跟着消失。
       // 不删夹具里的主笔记 —— 删除进系统废纸篓,下一条用例的 reset 找不回来。
@@ -135,7 +136,7 @@ export default [
       )
       ok(
         (await ctx.cdp.eval(
-          `document.querySelector('[data-rail-capture]')?.getBoundingClientRect().width > 0`
+          `document.querySelector('[data-rail-sticky]')?.getBoundingClientRect().width > 0`
         )) === true,
         '空态下便签入口仍在'
       )
@@ -145,7 +146,7 @@ export default [
     id: 'capture/rail-icon',
     area: 'capture',
     title:
-      '左栏便签目录图标分两态:未选中折角线框、accent2;选中换实心翻角、accent,14px 槽,两态墨迹外框一样大,读屏跳过',
+      '左栏底栏便签入口图标分两态:未选中折角线框、accent2;选中换实心翻角、accent,14px 槽,两态墨迹外框一样大,读屏跳过。2026-12 起便签不再是目录行,入口移到底栏',
     tags: ['capture'],
     fixture: BASIC,
     async run(ctx) {
@@ -154,8 +155,8 @@ export default [
       seedSticky(ctx.profileDir, 'E2E 图标', '图标')
       try {
         await ctx.cdp.waitFor(
-          `[...document.querySelectorAll('.notes-folder-row')].some((el) => el.dataset.folderPath === ${JSON.stringify(STICKY_DIR)})`,
-          { timeout: 8000, message: '便签目录出现在左栏' }
+          `document.querySelector('[data-rail-sticky]') !== null`,
+          { timeout: 8000, message: '便签入口出现在左栏底栏' }
         )
 
         // 新建一个临时目录:创建即选中,让便签行回到未选中态。不依赖上一条用例留下的选择
@@ -173,9 +174,8 @@ export default [
 
         const readIcon = async () =>
           ctx.cdp.json(`(() => {
-            const row = [...document.querySelectorAll('.notes-folder-row')]
-              .find((el) => el.dataset.folderPath === ${JSON.stringify(STICKY_DIR)})
-            const wrapper = row?.querySelector('.notes-folder-name i.notes-folder-sticky')
+            const row = document.querySelector('[data-rail-sticky]')
+            const wrapper = row?.querySelector('i.notes-folder-sticky')
             const svg = wrapper?.querySelector('svg.notes-folder-sticky-icon')
             const box = svg?.getBoundingClientRect()
             const probe = (token) => {
@@ -188,8 +188,8 @@ export default [
               return color
             }
             return {
-              selected: row?.classList.contains('selected') === true,
-              name: row?.querySelector('.notes-folder-name span')?.textContent ?? '',
+              selected: row?.dataset.active === 'true',
+              name: row?.querySelector('span')?.textContent ?? '',
               wrapper: wrapper?.className ?? '',
               hidden: wrapper?.getAttribute('aria-hidden') ?? '',
               variant: svg?.getAttribute('data-sticky-icon') ?? '',
@@ -239,15 +239,10 @@ export default [
         ok(near(idle.bbox.w, 15.2), `未选中折角线框路径宽 15.2,实际 ${idle.bbox.w}`)
         ok(near(idle.bbox.h, 16.8), `未选中折角线框路径高 16.8,实际 ${idle.bbox.h}`)
 
-        await ctx.cdp.eval(`(() => {
-          const btn = [...document.querySelectorAll('.notes-folder-row')]
-            .find((el) => el.dataset.folderPath === ${JSON.stringify(STICKY_DIR)})
-            ?.querySelector('.notes-folder-name')
-          btn?.click()
-        })()`)
+        await ctx.cdp.eval(`document.querySelector('[data-rail-sticky]')?.click()`)
         await ctx.cdp.waitFor(
-          `[...document.querySelectorAll('.notes-folder-row')].some((el) => el.dataset.folderPath === ${JSON.stringify(STICKY_DIR)} && el.classList.contains('selected')) && document.querySelector('[data-sticky-wall]') !== null`,
-          { timeout: 8000, message: '便签目录选中并打开卡片墙' }
+          `document.querySelector('[data-rail-sticky]')?.dataset.active === 'true' && document.querySelector('[data-sticky-wall]') !== null`,
+          { timeout: 8000, message: '便签入口选中并打开卡片墙' }
         )
 
         const active = await readIcon()
@@ -290,6 +285,106 @@ export default [
       } finally {
         clearStickies(ctx.profileDir)
       }
+    }
+  },
+  {
+    id: 'capture/rail-shortcuts',
+    area: 'capture',
+    title:
+      '便签和日记不再出现在列表里:日历和便签都在底栏,搜索时底栏入口仍在,便签入口打开卡片墙',
+    tags: ['capture', 'daily', 'rail'],
+    fixture: BASIC,
+    async run(ctx) {
+      const TEMP = 'E2E 入口对照'
+      await ctx.cdp.waitFor(
+        `document.querySelector('[data-rail-sticky]') !== null && document.querySelector('[data-rail-calendar]') !== null`,
+        { timeout: 8000, message: '底栏有便签和日历入口' }
+      )
+      await ctx.newDoc('folder')
+      await ctx.cdp.waitFor(`document.querySelector('.notes-folder-edit .notes-folder-input') !== null`, {
+        timeout: 5000,
+        message: '出现新建目录输入框'
+      })
+      await ctx.cdp.type(TEMP)
+      await ctx.press('Enter')
+      await ctx.cdp.waitFor(
+        `document.querySelector('.notes-folder-row[data-folder-path=${JSON.stringify(TEMP)}]') !== null`,
+        { timeout: 10_000, message: '临时目录建好' }
+      )
+
+      const shape = await ctx.cdp.json(`(() => {
+        const sticky = document.querySelector('[data-rail-sticky]')
+        const calendar = document.querySelector('[data-rail-calendar]')
+        const ft = document.querySelector('.notes-rail-ft')?.getBoundingClientRect()
+        const inside = (el) => {
+          if (el === null || ft === undefined) return false
+          const r = el.getBoundingClientRect()
+          return r.width > 0 && r.height > 0 && r.top >= ft.top - 1 && r.bottom <= ft.bottom + 1
+        }
+        return {
+          stickyFolder: document.querySelector('.notes-folder-row[data-folder-path="便签"]') !== null,
+          dailyFolder: document.querySelector('.notes-folder-row[data-folder-path="日记"]') !== null,
+          entries: document.querySelectorAll('[data-rail-entry]').length,
+          stickyInFooter: inside(sticky),
+          calendarInFooter: inside(calendar),
+          stickyLabel: sticky?.querySelector('span')?.textContent ?? '',
+          calendarLabel: calendar?.querySelector('span')?.textContent ?? ''
+        }
+      })()`)
+      eq(shape.stickyFolder, false, '便签不在文件树里')
+      eq(shape.dailyFolder, false, '日记不在文件树里')
+      eq(shape.entries, 0, '列表里不再有置顶下的功能入口')
+      eq(shape.stickyInFooter, true, '便签入口在底栏')
+      eq(shape.calendarInFooter, true, '日历入口在底栏')
+      eq(shape.stickyLabel, '便签', '底栏便签文案')
+      eq(shape.calendarLabel, '日历', '底栏日历文案')
+
+      await ctx.cdp.eval(`(() => {
+        const input = document.querySelector('.notes-rail-search input')
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+        setter.call(input, 'E2E')
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })()`)
+      await ctx.cdp.waitFor(`document.querySelector('.notes-row[data-note-id="E2E 主笔记"]') !== null`, {
+        timeout: 5000,
+        message: '搜索出现结果'
+      })
+      ok(
+        (await ctx.cdp.eval(
+          `document.querySelector('[data-rail-sticky]')?.getBoundingClientRect().width > 0 && document.querySelector('[data-rail-calendar]')?.getBoundingClientRect().width > 0`
+        )) === true,
+        '搜索时底栏入口仍在'
+      )
+      await ctx.cdp.eval(`(() => {
+        const input = document.querySelector('.notes-rail-search input')
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+        setter.call(input, '')
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })()`)
+
+      await ctx.cdp.eval(`document.querySelector('[data-rail-sticky]')?.click()`)
+      await ctx.cdp.waitFor(
+        `document.querySelector('[data-sticky-wall]') !== null && document.querySelector('[data-rail-sticky]')?.dataset.active === 'true'`,
+        { timeout: 8000, message: '点底栏便签打开卡片墙并高亮' }
+      )
+      await ctx.cdp.eval(`document.querySelector('[data-rail-calendar]')?.click()`)
+      await ctx.cdp.waitFor(
+        `document.querySelector('[data-calendar]') !== null && document.querySelector('[data-rail-calendar]')?.dataset.active === 'true'`,
+        { timeout: 8000, message: '点底栏日历进入日历并高亮' }
+      )
+
+      await ctx.cdp.eval(
+        `document.querySelector('.notes-folder-row[data-folder-path=${JSON.stringify(TEMP)}] [data-folder-act="delete"]')?.click()`
+      )
+      await ctx.cdp.waitFor(`document.querySelector('#dangerModal')?.classList.contains('open') === true`, {
+        timeout: 3000,
+        message: '删除目录前出现确认'
+      })
+      await ctx.cdp.eval(`document.querySelector('#dangerModal .d-btn.red')?.click()`)
+      await ctx.cdp.waitFor(
+        `document.querySelector('.notes-folder-row[data-folder-path=${JSON.stringify(TEMP)}]') === null`,
+        { timeout: 5000, message: '临时目录删掉' }
+      )
     }
   },
   {
@@ -342,7 +437,7 @@ export default [
       includes(raw, 'title: 采购清单', 'frontmatter 带标题')
       includes(raw, '牛奶 两盒', '正文是除第一行外的内容')
       // 主窗口靠广播刷新(目录监听非递归,不会自己看到子目录写入)。
-      // 便签不再一篇一行,点目录后主区是卡片
+      // 便签不再一篇一行,点底栏的便签入口后主区是卡片
       await openStickyWall(ctx)
       await ctx.cdp.waitFor(
         `document.querySelector('[data-sticky-card]')?.querySelector('.sticky-wall-card-title')?.textContent === '采购清单'`,
@@ -1030,7 +1125,7 @@ export default [
   {
     id: 'capture/wall',
     area: 'capture',
-    title: '便签目录是只读卡片墙:没有逐篇的行,点目录后张数与文件一致,置顶后排到前面,矮列先接下一张,这一页没有编辑器',
+    title: '便签是只读卡片墙:没有逐篇的行,点底栏便签入口后张数与文件一致,卡片上没有置顶、钉到桌面用小窗那枚图钉且未钉住时是线框、与删除同大并上移,删除是同一套线框,矮列先接下一张,这一页没有编辑器',
     tags: ['capture'],
     fixture: BASIC,
     async run(ctx) {
@@ -1059,29 +1154,119 @@ export default [
         '左栏没有逐篇的便签行'
       )
 
-      const firstId = await ctx.cdp.json(
-        `document.querySelector('[data-sticky-card]')?.getAttribute('data-sticky-card') ?? null`
-      )
-      ok(firstId !== null, '第一张卡片有 id')
-      const other = await ctx.cdp.json(`(() => {
+      const cardActs = await ctx.cdp.json(`(() => {
         const cards = [...document.querySelectorAll('[data-sticky-card]')]
-        const other = cards.find((el) => el.getAttribute('data-sticky-card') !== ${JSON.stringify(firstId)})
-        return other?.getAttribute('data-sticky-card') ?? null
+        return {
+          pinButtons: document.querySelectorAll('[data-sticky-pin]').length,
+          pinnedMarks: cards.filter((el) => el.hasAttribute('data-sticky-pinned')).length,
+          icons: cards.map((el) => {
+            const button = el.querySelector('[data-pin-desktop]')
+            const trashBtn = el.querySelector('[data-sticky-delete]')
+            const paths = [...(button?.querySelectorAll('svg path') ?? [])].map((node) => node.getAttribute('d') ?? '')
+            const path = paths.join('')
+            const pinFill = button?.querySelector('svg path')?.getAttribute('fill') ?? ''
+            const trashSvg = trashBtn?.querySelector('svg')
+            const pinSvg = button?.querySelector('svg')
+            const ink = (svg) => {
+              if (!svg) return null
+              const box = svg.getBBox()
+              const stroke = Number(svg.getAttribute('stroke-width') || '0')
+              const top = box.y - stroke / 2
+              const bottom = box.y + box.height + stroke / 2
+              const left = box.x - stroke / 2
+              const right = box.x + box.width + stroke / 2
+              return {
+                w: right - left,
+                h: bottom - top,
+                mid: (top + bottom) / 2,
+                midX: (left + right) / 2,
+                stroke
+              }
+            }
+            const pinBox = pinSvg?.getBoundingClientRect()
+            const trashBox = trashSvg?.getBoundingClientRect()
+            const pinBtn = button?.getBoundingClientRect()
+            const trashBtnBox = trashBtn?.getBoundingClientRect()
+            return {
+              fa: button?.querySelector('i') !== null || trashBtn?.querySelector('i') !== null,
+              path,
+              pinPaths: paths.length,
+              pinFill,
+              trashPaths: trashSvg?.querySelectorAll('path').length ?? 0,
+              pinInk: ink(pinSvg),
+              trashInk: ink(trashSvg),
+              pinSize: pinBox ? { w: pinBox.width, h: pinBox.height } : null,
+              trashSize: trashBox ? { w: trashBox.width, h: trashBox.height } : null,
+              pinBtn: pinBtn
+                ? {
+                    w: pinBtn.width,
+                    h: pinBtn.height,
+                    mid: pinBtn.top + pinBtn.height / 2,
+                    midX: pinBtn.left + pinBtn.width / 2
+                  }
+                : null,
+              trashBtn: trashBtnBox
+                ? {
+                    w: trashBtnBox.width,
+                    h: trashBtnBox.height,
+                    mid: trashBtnBox.top + trashBtnBox.height / 2,
+                    midX: trashBtnBox.left + trashBtnBox.width / 2
+                  }
+                : null,
+              pinMid: pinBox ? pinBox.top + pinBox.height / 2 : null,
+              trashMid: trashBox ? trashBox.top + trashBox.height / 2 : null,
+              pinMidX: pinBox ? pinBox.left + pinBox.width / 2 : null,
+              trashMidX: trashBox ? trashBox.left + trashBox.width / 2 : null
+            }
+          })
+        }
       })()`)
-      ok(other !== null && other !== firstId, '有另一张可置顶')
-      await ctx.cdp.eval(
-        `document.querySelector(${JSON.stringify(`[data-sticky-card="${other}"] [data-sticky-pin]`)})?.click()`
+      eq(cardActs.pinButtons, 0, '卡片上没有置顶按钮')
+      eq(cardActs.pinnedMarks, 0, '卡片不再标记置顶')
+      ok(cardActs.icons.length === 2, '两张卡片都有钉到桌面')
+      ok(
+        cardActs.icons.every(
+          (icon) =>
+            icon.fa === false &&
+            icon.pinPaths === 2 &&
+            icon.pinFill === 'none' &&
+            icon.path.startsWith('M13.7336 3.293') &&
+            icon.path.includes('M8.1645 15.8355')
+        ),
+        '钉到桌面用的是浮动小窗那枚图钉,未钉住时是线框,不是左栏的实心图钉'
       )
-      await ctx.cdp.waitFor(
-        `document.querySelector('[data-sticky-card]')?.getAttribute('data-sticky-card') === ${JSON.stringify(other)} && document.querySelector('[data-sticky-card]')?.getAttribute('data-sticky-pinned') === 'true'`,
-        { timeout: 3000, message: '置顶后该卡排到前面' }
+      ok(
+        cardActs.icons.every(
+          (icon) =>
+            icon.fa === false &&
+            icon.trashPaths === 4 &&
+            icon.pinInk &&
+            icon.trashInk &&
+            icon.pinInk.stroke === 1.75 &&
+            icon.trashInk.stroke === 1.75 &&
+            Math.abs(icon.pinInk.w - icon.trashInk.w) < 0.6 &&
+            Math.abs(icon.pinInk.h - icon.trashInk.h) < 0.6 &&
+            // 静默跑会把页面略缩小。两枚都是 14px,图钉比删除中心高 1px
+            Math.abs((icon.pinSize?.w ?? 0) - (icon.trashSize?.w ?? 99)) < 0.2 &&
+            Math.abs((icon.pinSize?.h ?? 0) - (icon.trashSize?.h ?? 99)) < 0.2 &&
+            (icon.trashSize?.w ?? 0) > 10 &&
+            Math.abs((icon.pinBtn?.w ?? 0) - (icon.trashBtn?.w ?? 99)) < 0.2 &&
+            Math.abs((icon.pinBtn?.h ?? 0) - (icon.trashBtn?.h ?? 99)) < 0.2 &&
+            (icon.pinBtn?.w ?? 0) > 16 &&
+            Math.abs((icon.pinBtn?.mid ?? 0) - (icon.trashBtn?.mid ?? 99)) < 0.5 &&
+            Math.abs((icon.trashMid ?? 0) - (icon.trashBtn?.mid ?? 99)) < 0.5 &&
+            Math.abs((icon.trashMidX ?? 0) - (icon.trashBtn?.midX ?? 99)) < 0.5 &&
+            Math.abs((icon.pinMidX ?? 0) - (icon.pinBtn?.midX ?? 99)) < 0.5 &&
+            Math.abs((icon.trashMid ?? 0) - (icon.pinMid ?? 0) - (icon.trashSize?.h ?? 0) / 14) < 0.45
+        ),
+        '删除在按钮正中,图钉与删除同大并上移,两颗按钮同大且同一水平线'
       )
 
       const layout = await ctx.cdp.json(`(() => {
         const wall = document.querySelector('[data-sticky-wall]')
         const body = document.querySelector('.sticky-wall-card-body')
-        const row = [...document.querySelectorAll('.notes-folder-row')].find((el) => el.dataset.folderPath === '便签')
-        const icon = row?.querySelector('.notes-folder-name i.notes-folder-sticky')
+        const row = document.querySelector('[data-rail-sticky]')
+        const icon = row?.querySelector('i.notes-folder-sticky')
         const svg = icon?.querySelector('svg.notes-folder-sticky-icon')
         return {
           columns: Number(wall?.getAttribute('data-sticky-cols') ?? '0'),
@@ -1090,16 +1275,18 @@ export default [
           icon: icon?.className ?? '',
           variant: svg?.getAttribute('data-sticky-icon') ?? '',
           filled: svg?.querySelector('path[fill="currentColor"]') !== null,
-          expanded: row?.querySelector('.notes-folder-name')?.hasAttribute('aria-expanded') === true
+          folderRow: document.querySelector('.notes-folder-row[data-folder-path="便签"]') !== null,
+          acts: row?.querySelector('[data-folder-act]') !== null
         }
       })()`)
       ok(layout.columns >= 1, '卡片按列往下堆')
       eq(layout.overflow, 'auto', '卡片正文可以滚动')
       ok(layout.maxHeight > 0 && layout.maxHeight <= 280, '卡片正文有最大高度')
-      eq(layout.icon, 'notes-folder-sticky', '便签目录不再是 Font Awesome 素材')
+      eq(layout.icon, 'notes-folder-sticky', '便签入口不再是 Font Awesome 素材')
       eq(layout.variant, 'fold-solid', '选中态换成实心翻角')
       ok(layout.filled, '翻角是实心的')
-      eq(layout.expanded, false, '便签目录不再标成可展开')
+      eq(layout.folderRow, false, '便签不再出现在文件树的目录行里')
+      eq(layout.acts, false, '便签入口没有改名、删除这些目录动作')
 
       await ctx.cdp.eval(`document.querySelector('[data-sticky-new]')?.click()`)
       await ctx.waitForNode(async () => (await ctx.quickNoteShown()) === true, '墙上的新建打开小窗')
@@ -1198,7 +1385,7 @@ export default [
     fixture: BASIC,
     async run(ctx) {
       clearStickies(ctx.profileDir)
-      // 上一条会把这两篇的置顶写进本机。先清掉并卸下卡片墙，新开的墙才是同一组
+      // 上一条可能留下墙上的顺序。先清掉并卸下卡片墙，新开的墙才是同一组
       await ctx.cdp.eval(`localStorage.removeItem('launcherStickyWallOrder')`)
       await ctx.cdp.eval(`document.querySelector('[data-note-id="E2E 主笔记"]')?.click()`)
       await ctx.cdp.waitFor(`document.querySelector('[data-sticky-wall]') === null`, {
@@ -1382,7 +1569,7 @@ export default [
   {
     id: 'capture/wall-desktop',
     area: 'capture',
-    title: '正在桌面上的便签排到卡片墙最前且图钉按下(不另加文字标识),再点图钉取消钉住后顺序回到钉之前、小窗收起,文件仍在',
+    title: '正在桌面上的便签排到卡片墙最前且图钉按下并变成实心(不另加文字标识),再点图钉取消钉住后回到线框、顺序回到钉之前、小窗收起,文件仍在',
     tags: ['capture'],
     fixture: BASIC,
     async run(ctx) {
@@ -1439,6 +1626,29 @@ export default [
         'true',
         '已钉的那张图钉是按下的'
       )
+      const pinFill = await ctx.cdp.json(`(() => {
+        const read = (id) => {
+          const svg = document.querySelector('[data-sticky-wall] [data-sticky-card="' + id + '"] [data-pin-desktop] svg')
+          const body = svg?.querySelector('path')
+          const needle = svg?.querySelectorAll('path')[1]
+          const probe = document.createElement('span')
+          probe.style.color = 'var(--accent)'
+          document.body.append(probe)
+          const accent = getComputedStyle(probe).color
+          probe.remove()
+          return {
+            body: body?.getAttribute('fill') ?? '',
+            needle: needle?.getAttribute('fill') ?? '',
+            fill: body === null || body === undefined ? '' : getComputedStyle(body).fill,
+            accent
+          }
+        }
+        return { opened: read(${JSON.stringify(opened)}), parked: read(${JSON.stringify(parked)}) }
+      })()`)
+      eq(pinFill.opened.body, 'currentColor', '已钉的那张图钉钉身是实心')
+      eq(pinFill.opened.needle, 'none', '实心图钉的针仍是描边')
+      eq(pinFill.opened.fill, pinFill.opened.accent, '实心填充跟随强调色')
+      eq(pinFill.parked.body, 'none', '没钉的那张图钉仍是线框')
       await ctx.cdp.eval(`document.querySelector(${JSON.stringify(desktopPin)})?.click()`)
       await ctx.waitForNode(async () => (await ctx.quickNoteShown()) === false, '再点一次图钉,小窗收起')
       await ctx.cdp.waitFor(
@@ -1447,8 +1657,9 @@ export default [
           return cards.join('|') === ${JSON.stringify(before.join('|'))}
             && document.querySelector('[data-sticky-wall] [data-sticky-desktop="true"]') === null
             && document.querySelector(${JSON.stringify(desktopPin)})?.getAttribute('aria-pressed') === 'false'
+            && document.querySelector(${JSON.stringify(desktopPin + ' svg path')})?.getAttribute('fill') === 'none'
         })()`,
-        { timeout: 8000, message: '取消钉住后顺序回到钉之前,图钉松开' }
+        { timeout: 8000, message: '取消钉住后顺序回到钉之前,图钉松开并回到线框' }
       )
       eq(stickyFiles(ctx.profileDir).length, 2, '取消钉住不删文件')
 
@@ -1457,8 +1668,9 @@ export default [
       await ctx.waitForNode(async () => (await ctx.quickNoteShown()) === true, '同一颗图钉能重新钉到桌面')
       await ctx.cdp.waitFor(
         `document.querySelector('[data-sticky-wall] [data-sticky-card="${opened}"]')?.getAttribute('data-sticky-desktop') === 'true'
-          && document.querySelector(${JSON.stringify(desktopPin)})?.getAttribute('aria-pressed') === 'true'`,
-        { timeout: 8000, message: '重新钉住后又是那张排到最前、图钉按下' }
+          && document.querySelector(${JSON.stringify(desktopPin)})?.getAttribute('aria-pressed') === 'true'
+          && document.querySelector(${JSON.stringify(desktopPin + ' svg path')})?.getAttribute('fill') === 'currentColor'`,
+        { timeout: 8000, message: '重新钉住后又是那张排到最前、图钉按下并变成实心' }
       )
       await ctx.cdp.eval(`document.querySelector(${JSON.stringify(desktopPin)})?.click()`)
       await ctx.waitForNode(async () => (await ctx.quickNoteShown()) === false, '最后再取消钉住,清理干净')
@@ -2164,7 +2376,7 @@ export default [
   {
     id: 'capture/unpin',
     area: 'capture',
-    title: '图钉代替关闭:点它收起窗口但不删文件,再从卡片钉回仍是展开的原文',
+    title: '图钉代替关闭且是实心:点它收起窗口但不删文件,再从卡片钉回仍是展开的原文',
     tags: ['capture', 'qn-style'],
     fixture: BASIC,
     async run(ctx) {
@@ -2177,13 +2389,16 @@ export default [
         const el = document.querySelector('.quick-note-close')
         const svg = el?.querySelector('svg')
         const path = svg?.querySelector('path')
+        const needle = svg?.querySelectorAll('path')[1]
         return {
           label: el?.getAttribute('aria-label') ?? '',
           text: el?.textContent?.trim() ?? '',
           svg: svg !== null,
           svgW: Math.round(svg?.getBoundingClientRect().width ?? 0),
           svgH: Math.round(svg?.getBoundingClientRect().height ?? 0),
-          stroke: path === null || path === undefined ? 0 : Number.parseFloat(getComputedStyle(path).strokeWidth)
+          stroke: path === null || path === undefined ? 0 : Number.parseFloat(getComputedStyle(path).strokeWidth),
+          bodyFill: path?.getAttribute('fill') ?? '',
+          needleFill: needle?.getAttribute('fill') ?? ''
         }
       })()`)
       eq(pin.label, '取消钉住', '可访问名')
@@ -2191,6 +2406,8 @@ export default [
       ok(pin.svg === true, '里面是图钉')
       ok(pin.svgW === 14 && pin.svgH === 14, `图钉和旁边按钮同为 14px 槽(实际 ${pin.svgW}×${pin.svgH})`)
       eq(pin.stroke, 1.75, '描边保持 1.75')
+      eq(pin.bodyFill, 'currentColor', '小窗上的图钉是实心')
+      eq(pin.needleFill, 'none', '小窗图钉的针仍是描边')
       await ctx.quickNoteType('再钉一次\n第二行还在')
       await ctx.waitForNode(
         async () =>

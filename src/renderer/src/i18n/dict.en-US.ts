@@ -556,8 +556,6 @@ export const enUS: Record<string, string> = {
   "notes.quickNote.copied": "Copied",
   "notes.stickyWall.empty": "No sticky notes yet",
   "notes.stickyWall.new": "New",
-  "notes.stickyWall.pin": "Pin",
-  "notes.stickyWall.unpin": "Unpin",
   "notes.folder.newMenu": "New here",
   "notes.pinned.section": "Pinned",
   "notes.folder.new": "Folder",

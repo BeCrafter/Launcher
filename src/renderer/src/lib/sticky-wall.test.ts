@@ -6,9 +6,9 @@ import {
   moveSticky,
   orderStickyIds,
   packStickyColumns,
+  readStickyWallOrder,
   retainStickyMounted,
-  stickySlotsInView,
-  toggleStickyPin
+  stickySlotsInView
 } from './sticky-wall'
 
 describe('orderStickyIds', () => {
@@ -16,31 +16,26 @@ describe('orderStickyIds', () => {
     expect(orderStickyIds(['a', 'b', 'c'], EMPTY_STICKY_ORDER)).toEqual(['a', 'b', 'c'])
   })
 
-  it('置顶在前，其余按保存顺序，新建的插到未置顶最前', () => {
+  it('按保存顺序，新建的插到最前，已删掉的丢掉', () => {
+    expect(orderStickyIds(['new', 'old', 'pin'], ['pin', 'gone', 'old'])).toEqual(['new', 'pin', 'old'])
+  })
+
+  it('旧的置顶记录接在其余顺序前面，读出来不再分成两组', () => {
+    expect(readStickyWallOrder({ pinned: ['pin', 'gone'], rest: ['old', 'pin'] })).toEqual([
+      'pin',
+      'gone',
+      'old'
+    ])
     expect(
-      orderStickyIds(['new', 'old', 'pin'], {
-        pinned: ['pin', 'gone'],
-        rest: ['old']
-      })
-    ).toEqual(['pin', 'new', 'old'])
+      orderStickyIds(['new', 'old', 'pin'], readStickyWallOrder({ pinned: ['pin', 'gone'], rest: ['old'] }))
+    ).toEqual(['new', 'pin', 'old'])
+    expect(readStickyWallOrder(['b', 'a', 'b'])).toEqual(['b', 'a'])
   })
 
-  it('置顶拾到最前，取消后回到未置顶最前', () => {
-    const pinned = toggleStickyPin(['a', 'b'], { pinned: [], rest: ['a', 'b'] }, 'b')
-    expect(orderStickyIds(['a', 'b'], pinned)).toEqual(['b', 'a'])
-    const back = toggleStickyPin(['a', 'b'], pinned, 'b')
-    expect(orderStickyIds(['a', 'b'], back)).toEqual(['b', 'a'])
-    expect(back.pinned).toEqual([])
-  })
-
-  it('只在同一组里排，跨组不动', () => {
-    const saved = { pinned: ['p1', 'p2'], rest: ['a', 'b'] }
-    expect(moveSticky(['p1', 'p2', 'a', 'b'], saved, 'b', 2).rest).toEqual(['b', 'a'])
-    expect(moveSticky(['p1', 'p2', 'a', 'b'], saved, 'a', 0)).toEqual({
-      pinned: ['p1', 'p2'],
-      rest: ['a', 'b']
-    })
-    expect(moveSticky(['p1', 'p2', 'a', 'b'], saved, 'p2', 0).pinned).toEqual(['p2', 'p1'])
+  it('可以拖过原来的置顶位置', () => {
+    expect(moveSticky(['p1', 'p2', 'a', 'b'], ['p1', 'p2', 'a', 'b'], 'b', 0)).toEqual(['b', 'p1', 'p2', 'a'])
+    expect(moveSticky(['p1', 'p2', 'a', 'b'], ['p1', 'p2', 'a', 'b'], 'a', 2)).toEqual(['p1', 'p2', 'a', 'b'])
+    expect(moveSticky(['p1', 'p2', 'a', 'b'], ['p1', 'p2', 'a', 'b'], 'p2', 0)).toEqual(['p2', 'p1', 'a', 'b'])
   })
 
   it('正在桌面上的按原顺序抽到最前，不在这一列里的不算', () => {

@@ -60,8 +60,8 @@ async function createDaily(ctx, date, body, dir = DIR) {
     { awaitPromise: true }
   )
   await ctx.cdp.waitFor(
-    `[...document.querySelectorAll('.notes-folder-row[data-folder-path=${JSON.stringify(dir)}]')].length > 0 || ${JSON.stringify(dir)} === ''`,
-    { timeout: 8000, message: `左栏出现目录 ${JSON.stringify(dir || '根层')}` }
+    `document.querySelector('[data-rail-calendar]') !== null || ${JSON.stringify(dir)} === ''`,
+    { timeout: 8000, message: `左栏出现日记入口 ${JSON.stringify(dir || '根层')}` }
   )
 }
 
@@ -200,25 +200,21 @@ export default [
       // 没放模板时正文为空(frontmatter 之后只有一个换行)
       const body = raw.slice(raw.indexOf('\n---\n') + 5)
       eq(body.trim(), '', '没有模板时正文为空')
-      // 日记目录像便签目录一样不展开:没有逐篇的笔记行,主区出现日期条
+      // 日记不再是文件树里的目录:入口是底栏日历,没有逐篇的笔记行,主区出现日期条
       const shape = await ctx.cdp.eval(`(() => {
-        const row = [...document.querySelectorAll('.notes-folder-row')]
-          .find((el) => el.dataset.folderPath === ${JSON.stringify(DIR)})
-        if (row === undefined) return { row: false }
-        const btn = row.querySelector('.notes-folder-name')
+        const row = document.querySelector('[data-rail-calendar]')
+        if (row === null) return { row: false }
         return {
           row: true,
-          daily: row.dataset.dailyFolder === 'true',
-          expanded: btn.getAttribute('aria-expanded'),
-          newAct: row.querySelector('[data-folder-act="new"]') !== null,
+          folderRow: document.querySelector('.notes-folder-row[data-folder-path=${JSON.stringify(DIR)}]') !== null,
+          acts: row.querySelector('[data-folder-act]') !== null,
           noteRow: document.querySelector('.notes-row[data-note-id=${JSON.stringify(`${DIR}/${date}`)}]') !== null,
           bar: document.querySelector('[data-daily-bar]') !== null
         }
       })()`)
-      ok(shape.row === true, '左栏有日记目录行')
-      ok(shape.daily === true, '日记目录行带 data-daily-folder')
-      eq(shape.expanded, null, '日记目录没有 aria-expanded(不可展开)')
-      ok(shape.newAct === false, '日记目录行不提供行内新建(新建入口在根层与日历)')
+      ok(shape.row === true, '底栏有日历入口')
+      ok(shape.folderRow === false, '日记不再出现在文件树的目录行里')
+      ok(shape.acts === false, '日历入口没有改名、删除这些目录动作')
       ok(shape.noteRow === false, '日记不再逐篇出现在左栏')
       ok(shape.bar === true, '日记编辑器出现日期上下文条')
     }
@@ -334,7 +330,7 @@ export default [
   {
     id: 'daily/rail-folder-enters-calendar',
     area: 'daily',
-    title: '日记目录像便签目录一样不展开;点目录名进日历;日记仍能被搜索命中并打开',
+    title: '日记不再是文件树目录;点底栏日历进日历并高亮;日记仍能被搜索命中并打开',
     tags: ['daily', 'rail'],
     fixture: BASIC,
     async run(ctx) {
@@ -349,38 +345,35 @@ export default [
         { timeout: 10_000, message: '今天的日记打开' }
       )
 
-      const rowSel = `.notes-folder-row[data-folder-path=${JSON.stringify(DIR)}]`
+      const rowSel = '[data-rail-calendar]'
       const noteSel = `.notes-row[data-note-id=${JSON.stringify(`${DIR}/${date}`)}]`
       const shape = await ctx.cdp.eval(`(() => {
         const row = document.querySelector(${JSON.stringify(rowSel)})
         if (row === null) return { row: false }
-        const btn = row.querySelector('.notes-folder-name')
         return {
           row: true,
-          daily: row.dataset.dailyFolder === 'true',
-          expanded: btn.getAttribute('aria-expanded'),
-          newAct: row.querySelector('[data-folder-act="new"]') !== null,
+          folderRow: document.querySelector('.notes-folder-row[data-folder-path=${JSON.stringify(DIR)}]') !== null,
+          acts: row.querySelector('[data-folder-act]') !== null,
           noteRow: document.querySelector(${JSON.stringify(noteSel)}) !== null,
           bar: document.querySelector('[data-daily-bar]') !== null
         }
       })()`)
-      ok(shape.row === true, '左栏有日记目录行')
-      ok(shape.daily === true, '日记目录行带 data-daily-folder')
-      eq(shape.expanded, null, '日记目录没有 aria-expanded(不可展开)')
-      ok(shape.newAct === false, '日记目录行不提供行内新建')
+      ok(shape.row === true, '底栏有日历入口')
+      ok(shape.folderRow === false, '日记不再出现在文件树的目录行里')
+      ok(shape.acts === false, '日历入口没有改名、删除这些目录动作')
       ok(shape.noteRow === false, '日记不再逐篇出现在左栏')
       ok(shape.bar === true, '日记编辑器出现日期上下文条')
 
-      // 点目录名 → 日历,目录行保持高亮
-      await ctx.cdp.eval(`document.querySelector(${JSON.stringify(`${rowSel} .notes-folder-name`)})?.click()`)
+      // 点入口 → 日历,入口保持高亮
+      await ctx.cdp.eval(`document.querySelector(${JSON.stringify(rowSel)})?.click()`)
       await ctx.cdp.waitFor(`document.querySelector('[data-calendar]') !== null`, {
         timeout: 8000,
-        message: '点日记目录进入日历'
+        message: '点底栏日历进入日历'
       })
       eq(
-        await ctx.cdp.eval(`document.querySelector(${JSON.stringify(rowSel)})?.classList.contains('selected')`),
-        true,
-        '日历打开时日记目录行保持选中'
+        await ctx.cdp.eval(`document.querySelector(${JSON.stringify(rowSel)})?.dataset.active`),
+        'true',
+        '日历打开时底栏日历入口高亮'
       )
 
       // 搜索仍能命中(左栏不逐篇显示 != 数据被过滤掉)

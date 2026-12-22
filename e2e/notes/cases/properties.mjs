@@ -116,7 +116,7 @@ export default [
     id: 'properties/chips-visible-in-all-modes',
     area: 'properties',
     title:
-      'frontmatter 属性在正文上方的独立属性条里显示(含 date),编辑 / 分栏 / 纯预览 / 实时四种模式都可见,不再和标签挤在同一行',
+      'frontmatter 属性在正文上方的独立属性条里显示(含 date),编辑 / 分栏 / 纯预览 / 实时四种模式都可见,不再和标签挤在同一行;属性条底色与工具条相同,不再单独铺一层灰',
     tags: ['properties', 'preview'],
     fixture: BASIC,
     async run(ctx) {
@@ -160,6 +160,29 @@ export default [
       ok(geo.afterMeta >= -1, `属性条紧接工具条行下方(间距 ${geo.afterMeta}px)`)
       ok(geo.beforeShell >= -1, `属性条在正文区上方(间距 ${geo.beforeShell}px)`)
       ok(geo.widthDelta <= 1, `属性条横跨正文全宽(差 ${geo.widthDelta}px)`)
+      // 期望从单独的灰底改成和工具条同色:这一条不浮在正文上,半透明背后没有内容,
+      // 再铺 --surface2 只会在工具条和正文之间多出一条灰带。
+      const fill = await ctx.cdp.json(`(() => {
+        const bar = document.querySelector('[data-properties-bar]')
+        const meta = document.querySelector('.notes-meta')
+        const probe = (token) => {
+          const el = document.createElement('span')
+          el.style.color = token
+          document.body.append(el)
+          const color = getComputedStyle(el).color
+          el.remove()
+          return color
+        }
+        return {
+          bar: bar === null ? '' : getComputedStyle(bar).backgroundColor,
+          meta: meta === null ? '' : getComputedStyle(meta).backgroundColor,
+          surface: probe('var(--surface)'),
+          surface2: probe('var(--surface2)')
+        }
+      })()`)
+      eq(fill.bar, fill.meta, '属性条底色与工具条相同')
+      eq(fill.bar, fill.surface, '属性条底色是 --surface')
+      ok(fill.bar !== fill.surface2, '属性条不再单独铺 --surface2')
 
       for (const mode of ['edit', 'split', 'preview', 'live']) {
         await ctx.setMode(mode)

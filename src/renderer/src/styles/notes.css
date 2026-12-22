@@ -8698,15 +8698,17 @@ button.file-pdf-outline-item:hover {
 }
 
 /* 便签目录的聚合页:按列往下堆,哪列更矮下一张就放哪列。这一页不改正文 */
-/* 便签目录:未选中和普通目录同色;选中(卡片墙打开)换成 accent,图标本身同时变实心翻角 */
-.notes-folder-name i.notes-folder-sticky {
+/* 底栏便签入口:未选中和普通目录同色;选中(卡片墙打开)换成 accent,图标本身同时变实心翻角 */
+.notes-rail-capture i.notes-folder-sticky {
+  display: inline-flex;
+  flex-shrink: 0;
   color: var(--accent2);
 }
-.notes-folder-row.selected .notes-folder-name i.notes-folder-sticky {
+.notes-rail-capture[data-active='true'] i.notes-folder-sticky {
   color: var(--accent);
 }
-/* SVG 没有文字的基线,靠 block 收掉行内底部的空隙,才不会把 28px 行撑高 */
-.notes-folder-name i.notes-folder-sticky svg {
+/* SVG 没有文字的基线,靠 block 收掉行内底部的空隙,避免把按钮撑高 */
+.notes-rail-capture i.notes-folder-sticky svg {
   display: block;
   margin-inline: auto;
 }
@@ -8830,15 +8832,39 @@ button.file-pdf-outline-item:hover {
   flex: none;
 }
 .sticky-wall-card-acts button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 22px;
   height: 22px;
+  padding: 0;
   border: 0;
   border-radius: 6px;
   background: transparent;
   color: var(--dim);
   cursor: pointer;
 }
+/* 两枚都是 14px 线框。删除落在按钮正中。图钉斜着，上下只是尖角，
+   看起来比删除矮，所以卡片上的图钉上移 1px。浮动小窗上的图钉不走这条 */
+.sticky-wall-card-acts button svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.sticky-wall-card-acts button svg.sticky-wall-card-pin {
+  transform: translateY(-1px);
+}
+.sticky-wall-card-acts button:hover {
+  color: var(--text);
+}
+.sticky-wall-card-acts button[data-sticky-delete]:hover {
+  color: var(--red);
+}
 .sticky-wall-card-acts button[aria-pressed='true'] {
+  color: var(--accent);
+}
+.sticky-wall-card-acts button[aria-pressed='true']:hover {
   color: var(--accent);
 }
 .sticky-wall-card-body {
@@ -9358,15 +9384,7 @@ button.file-pdf-outline-item:hover {
   }
 }
 
-/* ── 日记：左栏目录行 / 日期上下文条 / 待定的一天 ── */
-
-/* 日记目录像便签目录一样只有一行:不展开,点名字进日历 */
-.notes-folder-name i.notes-folder-daily {
-  color: var(--accent2);
-}
-.notes-folder-row.selected .notes-folder-name i.notes-folder-daily {
-  color: var(--accent);
-}
+/* ── 日记：日期上下文条 / 待定的一天 ── */
 
 /* 日期条是 .notes-main 的独立 flex 子项,不塞进 24px 的标题行 / 30px 的模式行 */
 .notes-daily-bar {

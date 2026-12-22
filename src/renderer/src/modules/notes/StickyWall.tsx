@@ -1,6 +1,6 @@
-// 便签目录的聚合页。卡片只读:标题加正文走主窗口的预览渲染,这一页只排序和置顶。
-// 改正文只有「钉到桌面」,打开置顶小窗。这一页的置顶是卡片顺序,记在本机,不写进文件,
-// 也不复用左栏的 note.pinned。小窗还在桌面上的那几张临时排到最前,并标成已钉,收起后回到原位。
+// 便签目录的聚合页。卡片只读:标题加正文走主窗口的预览渲染,这一页只排序。
+// 改正文只有「钉到桌面」,打开置顶小窗。墙上的顺序记在本机,不写进文件。
+// 小窗还在桌面上的那几张临时排到最前,图钉按下,收起后回到原位。
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { IPC_EVENTS, isQuickNoteId } from '@shared/ipc'
@@ -16,9 +16,9 @@ import {
   clampStickyViewport,
   orderStickyIds,
   packStickyColumns,
+  readStickyWallOrder,
   retainStickyMounted,
   stickySlotsInView,
-  toggleStickyPin,
   type StickyPack,
   type StickyWallOrder
 } from '../../lib/sticky-wall'
@@ -27,6 +27,8 @@ import { showToast } from '../../lib/utils'
 import { useNotesStore } from '../../state/notes-store'
 import { MathBlock } from './MathBlock'
 import { MermaidBlock } from './MermaidBlock'
+import { StickyPinIcon } from './StickyPinIcon'
+import { StickyTrashIcon } from './StickyTrashIcon'
 
 const ORDER_KEY = 'launcherStickyWallOrder'
 const DRAG_THRESHOLD = 4
@@ -93,12 +95,7 @@ function readOrders(): Record<string, StickyWallOrder> {
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {}
     const out: Record<string, StickyWallOrder> = {}
     for (const [dir, value] of Object.entries(parsed)) {
-      if (typeof value !== 'object' || value === null) continue
-      const row = value as { pinned?: unknown; rest?: unknown }
-      out[dir] = {
-        pinned: Array.isArray(row.pinned) ? row.pinned.filter((id): id is string => typeof id === 'string') : [],
-        rest: Array.isArray(row.rest) ? row.rest.filter((id): id is string => typeof id === 'string') : []
-      }
+      out[dir] = readStickyWallOrder(value)
     }
     return out
   } catch {
@@ -109,7 +106,7 @@ function readOrders(): Record<string, StickyWallOrder> {
 function writeOrder(dir: string, order: StickyWallOrder): void {
   try {
     const map = readOrders()
-    if (order.pinned.length === 0 && order.rest.length === 0) delete map[dir]
+    if (order.length === 0) delete map[dir]
     else map[dir] = order
     localStorage.setItem(ORDER_KEY, JSON.stringify(map))
   } catch {
@@ -387,11 +384,10 @@ export function StickyWall({ dir }: { dir: string }): React.JSX.Element {
     const startY = event.clientY
     const savedIds = ordered.map((note) => note.id)
     const origin = shown.map((note) => note.id)
-    const pinnedSet = new Set(order.pinned)
     const desktopSet = new Set(desktopIds)
     const visual = origin.slice()
-    const sameBand = (other: string): boolean =>
-      pinnedSet.has(other) === pinnedSet.has(id) && desktopSet.has(other) === desktopSet.has(id)
+    // 桌面上的只和桌面上的换序。收起后各自回到保存的位置,不能被这一下拖乱
+    const sameBand = (other: string): boolean => desktopSet.has(other) === desktopSet.has(id)
     let active = false
     let ghost: HTMLElement | null = null
 
@@ -489,18 +485,7 @@ export function StickyWall({ dir }: { dir: string }): React.JSX.Element {
         if (active && !sameIds(visual, origin)) {
           if (commitDrop) {
             const onDesktop = (item: string): boolean => desktopSet.has(item)
-            commit({
-              pinned: rewriteGroup(
-                savedIds.filter((item) => pinnedSet.has(item)),
-                visual,
-                onDesktop
-              ),
-              rest: rewriteGroup(
-                savedIds.filter((item) => !pinnedSet.has(item)),
-                visual,
-                onDesktop
-              )
-            })
+            commit(rewriteGroup(savedIds, visual, onDesktop))
           }
           setPreview(null)
           await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
@@ -581,7 +566,6 @@ export function StickyWall({ dir }: { dir: string }): React.JSX.Element {
         shown.map((note, index) => {
           if (!mounted.has(note.id)) return null
           const card = bodies.get(note.id)
-          const pinned = order.pinned.includes(note.id)
           const onDesktop = desktopIds.includes(note.id)
           const title = card?.title || quickNoteDisplayTitle(note.title) || note.title
           const slot = pack?.slots[index]
@@ -594,7 +578,6 @@ export function StickyWall({ dir }: { dir: string }): React.JSX.Element {
                 (leavingId === note.id ? ' leaving' : '')
               }
               data-sticky-card={note.id}
-              data-sticky-pinned={pinned ? 'true' : 'false'}
               data-sticky-desktop={onDesktop ? 'true' : 'false'}
               data-sticky-drop={drop?.id === note.id ? drop.place : undefined}
               style={
@@ -611,31 +594,13 @@ export function StickyWall({ dir }: { dir: string }): React.JSX.Element {
                 <span className="sticky-wall-card-acts">
                   <button
                     type="button"
-                    data-sticky-pin
-                    aria-pressed={pinned}
-                    title={pinned ? t('notes.stickyWall.unpin') : t('notes.stickyWall.pin')}
-                    onPointerDown={(event) => event.stopPropagation()}
-                    onClick={() =>
-                      commit(
-                        toggleStickyPin(
-                          stickies.map((item) => item.id),
-                          order,
-                          note.id
-                        )
-                      )
-                    }
-                  >
-                    <i className="fa-solid fa-thumbtack" />
-                  </button>
-                  <button
-                    type="button"
                     data-pin-desktop="true"
                     aria-pressed={onDesktop}
                     title={onDesktop ? t('notes.row.unpinDesktop') : t('notes.row.pinDesktop')}
                     onPointerDown={(event) => event.stopPropagation()}
                     onClick={() => (onDesktop ? unpinDesktop(note.id) : pinDesktop(note.id))}
                   >
-                    <i className="fa-solid fa-note-sticky" />
+                    <StickyPinIcon className="sticky-wall-card-pin" filled={onDesktop} />
                   </button>
                   <button
                     type="button"
@@ -644,7 +609,7 @@ export function StickyWall({ dir }: { dir: string }): React.JSX.Element {
                     onPointerDown={(event) => event.stopPropagation()}
                     onClick={() => onDelete(note.id, title)}
                   >
-                    <i className="fa-solid fa-trash-can" />
+                    <StickyTrashIcon />
                   </button>
                 </span>
               </header>

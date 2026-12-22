@@ -1,22 +1,40 @@
-// 便签目录在主区的排序。纯函数:置顶在前，同一组内按保存的顺序，新建的插到未置顶那一组最前。
-// 这一页的置顶只决定卡片谁在前面，不写进笔记文件，也不复用左栏那份 note.pinned。
+// 便签目录在主区的排序。纯函数:按保存的顺序排，新建的插到最前。
+// 这一页的顺序只记在本机，不写进笔记文件，也不复用左栏那份 note.pinned。
 
-export interface StickyWallOrder {
-  pinned: string[]
-  rest: string[]
+/** 一条保存顺序。旧数据是 { pinned, rest }，读的时候把原来的置顶接在前面 */
+export type StickyWallOrder = string[]
+
+export const EMPTY_STICKY_ORDER: StickyWallOrder = []
+
+function idList(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const id of value) {
+    if (typeof id !== 'string' || seen.has(id)) continue
+    seen.add(id)
+    out.push(id)
+  }
+  return out
 }
 
-export const EMPTY_STICKY_ORDER: StickyWallOrder = { pinned: [], rest: [] }
+/** 新格式是 id 数组。旧的 { pinned, rest } 把 pinned 接在 rest 前面，已经排过的卡片不跳位 */
+export function readStickyWallOrder(value: unknown): StickyWallOrder {
+  if (Array.isArray(value)) return idList(value)
+  if (typeof value !== 'object' || value === null) return []
+  const row = value as { pinned?: unknown; rest?: unknown }
+  const pinned = idList(row.pinned)
+  const seen = new Set(pinned)
+  return [...pinned, ...idList(row.rest).filter((id) => !seen.has(id))]
+}
 
-/** 置顶在前，其余按保存顺序。两边都没记过的 id 按列表顺序补到未置顶最前（新建的便签就落在这里）。已删掉的 id 丢弃 */
+/** 按保存顺序。没记过的 id 按列表顺序补到最前（新建的便签就落在这里）。已删掉的 id 丢弃 */
 export function orderStickyIds(ids: readonly string[], saved: StickyWallOrder): string[] {
   const have = new Set(ids)
-  const pinned = saved.pinned.filter((id) => have.has(id))
-  const pinnedSet = new Set(pinned)
-  const rest = saved.rest.filter((id) => have.has(id) && !pinnedSet.has(id))
-  const known = new Set([...pinned, ...rest])
-  const fresh = ids.filter((id) => !known.has(id))
-  return [...pinned, ...fresh, ...rest]
+  const known = saved.filter((id) => have.has(id))
+  const knownSet = new Set(known)
+  const fresh = ids.filter((id) => !knownSet.has(id))
+  return [...fresh, ...known]
 }
 
 /**
@@ -129,19 +147,9 @@ export function retainStickyMounted(
   return next
 }
 
-/** 置顶 / 取消。置顶拾到置顶组最前，取消后回到未置顶组最前 */
-export function toggleStickyPin(ids: readonly string[], saved: StickyWallOrder, id: string): StickyWallOrder {
-  if (!ids.includes(id)) return pruneStickyOrder(ids, saved)
-  const pinned = saved.pinned.includes(id)
-  return pruneStickyOrder(ids, {
-    pinned: pinned ? saved.pinned.filter((item) => item !== id) : [id, ...saved.pinned.filter((item) => item !== id)],
-    rest: pinned ? [id, ...saved.rest.filter((item) => item !== id)] : saved.rest.filter((item) => item !== id)
-  })
-}
-
 /**
- * 同一组内排序。from 拿走，to 是拿走之前那一列里的下标，等于该组长度表示组末。
- * 两张不在同一组时不动。
+ * 排序。from 拿走，to 是拿走之前那一列里的下标，等于长度表示末尾。
+ * 落回原位时不动。
  */
 export function moveSticky(
   ids: readonly string[],
@@ -151,30 +159,11 @@ export function moveSticky(
 ): StickyWallOrder {
   const order = orderStickyIds(ids, saved)
   const from = order.indexOf(fromId)
-  if (from < 0) return pruneStickyOrder(ids, saved)
-  const pinnedCount = saved.pinned.filter((id) => ids.includes(id)).length
-  const fromPinned = from < pinnedCount
-  const groupStart = fromPinned ? 0 : pinnedCount
-  const groupEnd = fromPinned ? pinnedCount : order.length
-  if (toIndex < groupStart || toIndex > groupEnd || toIndex === from || toIndex === from + 1) {
-    return pruneStickyOrder(ids, saved)
-  }
+  if (from < 0) return order
+  if (toIndex < 0 || toIndex > order.length || toIndex === from || toIndex === from + 1) return order
   const next = order.slice()
   const [moved] = next.splice(from, 1)
   const insertAt = toIndex > from ? toIndex - 1 : toIndex
   next.splice(insertAt, 0, moved)
-  return {
-    pinned: next.slice(0, pinnedCount),
-    rest: next.slice(pinnedCount)
-  }
-}
-
-function pruneStickyOrder(ids: readonly string[], saved: StickyWallOrder): StickyWallOrder {
-  const have = new Set(ids)
-  const pinned = saved.pinned.filter((id) => have.has(id))
-  const pinnedSet = new Set(pinned)
-  return {
-    pinned,
-    rest: saved.rest.filter((id) => have.has(id) && !pinnedSet.has(id))
-  }
+  return next
 }
