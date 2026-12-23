@@ -8857,25 +8857,16 @@ button.file-pdf-outline-item:hover {
   border-radius: 10px;
   overflow: hidden;
 }
-.sticky-wall-card[data-sticky-drop='before']::before,
-.sticky-wall-card[data-sticky-drop='after']::after {
-  content: '';
-  position: absolute;
-  top: 8px;
-  bottom: 8px;
-  width: 2px;
-  background: var(--accent);
-  border-radius: 1px;
-  z-index: 1;
+/* 拖走之后原位留下同尺寸的空卡片。它仍占这一格，其他卡滑开时它一起滑 */
+.sticky-wall-card.placeholder {
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+  border: 1px dashed var(--border2);
+  border-top-width: 2px;
+  box-shadow: none;
 }
-.sticky-wall-card[data-sticky-drop='before']::before {
-  left: 0;
-}
-.sticky-wall-card[data-sticky-drop='after']::after {
-  right: 0;
-}
-.sticky-wall-card.dragging {
-  opacity: 0;
+.sticky-wall-card.placeholder .sticky-wall-card-hd,
+.sticky-wall-card.placeholder .sticky-wall-card-body {
+  visibility: hidden;
 }
 .sticky-wall-card.leaving {
   animation: sticky-wall-leave 160ms ease forwards;
@@ -8977,14 +8968,17 @@ button.file-pdf-outline-item:hover {
   top: 0;
   z-index: 80;
   pointer-events: none;
-  opacity: 0.92;
+  opacity: 0.96;
   max-height: 220px;
   overflow: hidden;
-  box-shadow: 0 10px 24px rgb(0 0 0 / 28%);
+  box-shadow: 0 16px 36px rgb(0 0 0 / 32%);
 }
 @media (prefers-reduced-motion: reduce) {
   .sticky-wall-card.leaving {
     animation: none;
+  }
+  .sticky-wall-ghost {
+    transition: none !important;
   }
 }
 

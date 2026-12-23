@@ -124,7 +124,6 @@ export function StickyWall({ dir }: { dir: string }): React.JSX.Element {
   )
   const [order, setOrder] = useState<StickyWallOrder>(() => readOrders()[notesDir] ?? EMPTY_STICKY_ORDER)
   const [bodies, setBodies] = useState<Map<string, Card>>(new Map())
-  const [drop, setDrop] = useState<{ id: string; place: 'before' | 'after' } | null>(null)
   const [draggingId, setDraggingId] = useState<string | null>(null)
   const [leavingId, setLeavingId] = useState<string | null>(null)
   /** 拖拽过程中的预览顺序。松手才写进 order，Escape 丢掉 */
@@ -390,52 +389,47 @@ export function StickyWall({ dir }: { dir: string }): React.JSX.Element {
     const sameBand = (other: string): boolean => desktopSet.has(other) === desktopSet.has(id)
     let active = false
     let ghost: HTMLElement | null = null
+    /** 按下时那张卡的视口坐标。取消时跟手卡飞回这里，不量滑动中的矩形 */
+    let originBox: { left: number; top: number } | null = null
 
-    // 按矩形命中，不用 elementFromPoint。静默验收把窗口缩成 1×1，
-    // 点测只认那一个像素，卡片的布局坐标却还是原来的
-    const cardAt = (x: number, y: number): { el: HTMLElement; place: 'before' | 'after' } | null => {
+    // 每次移动都读卡片此刻的矩形，跳过被拖的那张。
+    // 不用 elementFromPoint：静默验收把窗口缩成 1×1，点测只认那一个像素。
+    const cardAt = (x: number, y: number): { id: string; place: 'before' | 'after' } | null => {
       const wall = wallRef.current
-      if (wall === null || pack === null) return null
-      const host = wall.closest('.sticky-wall-host')
-      if (!(host instanceof HTMLElement)) return null
-      const wallBox = wall.getBoundingClientRect()
-      const localX = x - wallBox.left + host.scrollLeft
-      const localY = y - wallBox.top + host.scrollTop
-      // 跟手克隆盖住原卡，elementFromPoint 和矩形都会点到它。按已经排好的格子算
-      let found = -1
-      shown.forEach((note, index) => {
-        if (note.id === id) return
-        const slot = pack.slots[index]
-        if (slot === undefined) return
-        const height = heights.get(note.id) ?? PLACEHOLDER_HEIGHT
-        if (
-          localX >= slot.left &&
-          localX <= slot.left + pack.cardWidth &&
-          localY >= slot.top &&
-          localY <= slot.top + height
-        ) {
-          found = index
-        }
-      })
-      if (found < 0) return null
-      const slot = pack.slots[found]
-      const el = wall.querySelector<HTMLElement>(`[data-sticky-card="${CSS.escape(shown[found].id)}"]`)
-      if (el === null || slot === undefined) return null
-      return { el, place: localX < slot.left + pack.cardWidth / 2 ? 'before' : 'after' }
+      if (wall === null) return null
+      let bestId = ''
+      let bestPlace: 'before' | 'after' = 'before'
+      let bestDist = Infinity
+      for (const el of wall.querySelectorAll<HTMLElement>('[data-sticky-card]')) {
+        const cardId = el.dataset.stickyCard ?? ''
+        if (cardId === '' || cardId === id) continue
+        const box = el.getBoundingClientRect()
+        if (x < box.left || x > box.right || y < box.top || y > box.bottom) continue
+        const dist = Math.hypot(x - (box.left + box.width / 2), y - (box.top + box.height / 2))
+        if (dist >= bestDist) continue
+        bestId = cardId
+        bestPlace = x < box.left + box.width / 2 ? 'before' : 'after'
+        bestDist = dist
+      }
+      return bestId === '' ? null : { id: bestId, place: bestPlace }
     }
 
-    const fly = (targetId: string): Promise<void> => {
-      const slot = wallRef.current?.querySelector<HTMLElement>(
-        `[data-sticky-card="${CSS.escape(targetId)}"]`
-      )
-      if (ghost === null || slot === undefined || slot === null || prefersReducedMotion()) return Promise.resolve()
-      const box = slot.getBoundingClientRect()
+    /** 布局位置，不含正在播放的滑动。left/top 为 0 的跟手卡直接平移到这里。 */
+    const layoutPoint = (cardId: string): { left: number; top: number } | null => {
+      const wall = wallRef.current
+      const el = wall?.querySelector<HTMLElement>(`[data-sticky-card="${CSS.escape(cardId)}"]`)
+      if (wall === null || el === undefined || el === null) return null
+      const wallBox = wall.getBoundingClientRect()
+      return { left: wallBox.left + el.offsetLeft, top: wallBox.top + el.offsetTop }
+    }
+
+    const flyTo = (point: { left: number; top: number }): Promise<void> => {
+      if (ghost === null || prefersReducedMotion()) return Promise.resolve()
       const node = ghost
-      const from = node.getBoundingClientRect()
       return new Promise((resolve) => {
         requestAnimationFrame(() => {
           node.style.transition = `transform ${MOVE_MS}ms ${EASE}`
-          node.style.transform = `translate3d(${box.left - from.left}px, ${box.top - from.top}px, 0)`
+          node.style.transform = `translate3d(${point.left}px, ${point.top}px, 0) scale(1)`
           window.setTimeout(resolve, MOVE_MS)
         })
       })
@@ -447,10 +441,12 @@ export function StickyWall({ dir }: { dir: string }): React.JSX.Element {
       if (!active) {
         if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < DRAG_THRESHOLD) return
         active = true
+        const box = article.getBoundingClientRect()
+        originBox = { left: box.left, top: box.top }
         setDraggingId(id)
         ghost = article.cloneNode(true) as HTMLElement
         ghost.classList.add('sticky-wall-ghost')
-        ghost.style.width = `${article.getBoundingClientRect().width}px`
+        ghost.style.width = `${box.width}px`
         // 原卡是绝对定位，克隆会把 left / top 带过来，跟手位移就偏了
         ghost.style.left = '0'
         ghost.style.top = '0'
@@ -459,19 +455,13 @@ export function StickyWall({ dir }: { dir: string }): React.JSX.Element {
       }
       if (ghost !== null) {
         ghost.style.transition = ''
-        ghost.style.transform = `translate3d(${ev.clientX + 12}px, ${ev.clientY + 8}px, 0)`
+        ghost.style.transform = `translate3d(${ev.clientX + 12}px, ${ev.clientY + 8}px, 0) scale(1.04)`
       }
       const hit = cardAt(ev.clientX, ev.clientY)
-      const targetId = hit?.el.dataset.stickyCard ?? ''
-      if (hit === null || !sameBand(targetId)) {
-        setDrop(null)
-        return
-      }
-      const place = hit.place
-      setDrop({ id: targetId, place })
-      const index = visual.indexOf(targetId)
+      if (hit === null || !sameBand(hit.id)) return
+      const index = visual.indexOf(hit.id)
       if (index < 0) return
-      const next = reorderIds(visual, id, place === 'before' ? index : index + 1)
+      const next = reorderIds(visual, id, hit.place === 'before' ? index : index + 1)
       if (next === null || sameIds(next, visual)) return
       visual.splice(0, visual.length, ...next)
       setPreview(next)
@@ -482,20 +472,19 @@ export function StickyWall({ dir }: { dir: string }): React.JSX.Element {
       window.removeEventListener('pointercancel', onCancel, true)
       window.removeEventListener('keydown', onKey, true)
       void (async () => {
-        if (active && !sameIds(visual, origin)) {
-          if (commitDrop) {
-            const onDesktop = (item: string): boolean => desktopSet.has(item)
-            commit(rewriteGroup(savedIds, visual, onDesktop))
-          }
-          setPreview(null)
+        const moved = active && !sameIds(visual, origin)
+        if (moved && commitDrop) {
+          const onDesktop = (item: string): boolean => desktopSet.has(item)
+          commit(rewriteGroup(savedIds, visual, onDesktop))
+        }
+        setPreview(null)
+        if (active && ghost !== null && !prefersReducedMotion()) {
           await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-          if (!prefersReducedMotion()) await fly(id)
-        } else {
-          setPreview(null)
+          const point = moved && commitDrop ? layoutPoint(id) : originBox
+          if (point !== null) await flyTo(point)
         }
         ghost?.remove()
         setDraggingId(null)
-        setDrop(null)
       })()
     }
     const onUp = (): void => finish(true)
@@ -574,12 +563,11 @@ export function StickyWall({ dir }: { dir: string }): React.JSX.Element {
               key={note.id}
               className={
                 'sticky-wall-card' +
-                (draggingId === note.id ? ' dragging' : '') +
+                (draggingId === note.id ? ' placeholder' : '') +
                 (leavingId === note.id ? ' leaving' : '')
               }
               data-sticky-card={note.id}
               data-sticky-desktop={onDesktop ? 'true' : 'false'}
-              data-sticky-drop={drop?.id === note.id ? drop.place : undefined}
               style={
                 slot === undefined || pack === null
                   ? undefined

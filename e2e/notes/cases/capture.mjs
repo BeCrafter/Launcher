@@ -1380,7 +1380,7 @@ export default [
   {
     id: 'capture/wall-drag',
     area: 'capture',
-    title: '按住卡片拖到另一张左侧会换序,拖动中有插入线,这一下不打开小窗;Escape 松开时顺序不变',
+    title: '按住卡片拖到另一张左侧会换序,原位留下同宽的虚线占位卡,这一下不打开小窗;Escape 松开时顺序不变',
     tags: ['capture'],
     fixture: BASIC,
     async run(ctx) {
@@ -1434,8 +1434,17 @@ export default [
         await sleep(30)
       }
       await ctx.cdp.waitFor(
-        `document.querySelector(${JSON.stringify(`[data-sticky-card="${onto}"]`)}).getAttribute('data-sticky-drop') === 'before'`,
-        { timeout: 2000, message: '目标卡左侧出现插入线' }
+        `(() => {
+          const slot = document.querySelector(${JSON.stringify(`[data-sticky-card="${from}"]`)})
+          const other = document.querySelector(${JSON.stringify(`[data-sticky-card="${onto}"]`)})
+          if (slot === null || other === null || !slot.classList.contains('placeholder')) return false
+          if (document.querySelector('.sticky-wall-ghost') === null) return false
+          const style = getComputedStyle(slot)
+          const a = slot.getBoundingClientRect()
+          const b = other.getBoundingClientRect()
+          return style.borderTopStyle === 'dashed' && Math.abs(a.width - b.width) <= 1 && a.height > 8
+        })()`,
+        { timeout: 2000, message: '原位留下同宽的虚线占位卡,跟手卡片还在' }
       )
       await ctx.cdp.eval(`window.__stickyDrag.fire('pointerup', window.__stickyDrag.end.x, window.__stickyDrag.end.y, 0)`)
       await ctx.cdp.waitFor(
