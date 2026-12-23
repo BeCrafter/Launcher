@@ -159,6 +159,7 @@ const api: LauncherApi = {
     removeFolder: (id) => ipcRenderer.invoke(IPC.notesRemoveFolder, id),
     renameFolder: (input) => ipcRenderer.invoke(IPC.notesRenameFolder, input),
     move: (input) => ipcRenderer.invoke(IPC.notesMove, input),
+    saveOrder: (folders) => ipcRenderer.invoke(IPC.notesSaveOrder, folders),
     import: (input) => ipcRenderer.invoke(IPC.notesImport, input),
     probeExternal: (input) => ipcRenderer.invoke(IPC.notesProbeExternal, input),
     removeFile: (path) => ipcRenderer.invoke(IPC.notesRemoveFile, path),

@@ -123,6 +123,8 @@ export const IPC = {
   notesRenameFolder: 'notes:renameFolder',
   /** 跨目录移动(笔记与目录共用) */
   notesMove: 'notes:move',
+  /** 保存目录树自定义顺序(整份替换,写进笔记库) */
+  notesSaveOrder: 'notes:saveOrder',
   /** 把 OS 文件/文件夹原样复制进目标目录 */
   notesImport: 'notes:import',
   /** 白板外部文件在这台电脑上还在不在(不读内容) */

@@ -1,9 +1,7 @@
 // 左侧目录树内部拖拽:把文件夹、文件、笔记拖到另一个目录,或拖回最外层。
 //
-// 必须用 CDP 真实按住名字再移过拖拽阈值。只派发 DragEvent 测不出来:
-// Chromium 不会从按钮开始父节点的 HTML5 拖拽,而名字本身就是按钮。
-// mouseMoved 能点着 dragstart,但不会把 dragover 送进页面,落点接着
-// 截住的那一份载荷(Input.dragIntercepted)继续派。
+// 目录树拖动已经改成指针拖拽,和置顶区一样。用例只用真实鼠标事件:
+// 按下、移过阈值、停在目标上,再松手。不再截原生 HTML5 拖拽载荷。
 //
 // 进度条出现不出现不在这里等。同盘 rename 通常不到 200ms,条可能一闪而过;
 // moving 的挂起与清理由 notes-store 单测保证。这里只断言结束后条不留下。
@@ -87,15 +85,9 @@ function center(rect) {
  * 按住名字,真实移过拖拽阈值,再把这次拖拽停在目标上但不松手。
  * 返回松手函数,调用方先断言 drop-target 再松。
  *
- * 只派发合成 DragEvent 测不出「按钮吞掉父节点拖拽」:dragstart 必须来自
- * 名字控件自己。CDP 的 mouseMoved 能点着这次 dragstart,但不会把后面的
- * dragover 送进页面,所以落点接着截住的那一份载荷继续派。
- *
- * 目标矩形在按下之前量好。按下之后再 scrollIntoView 会把正在进行的拖拽取消。
+ * 目标在拖起来之后再量:根层投放条这时才出现。按下之后不要再滚列表。
  */
 export async function dragHold(ctx, sourceSelector, targetSelector) {
-  // 先按住源再去找目标。两条不在同一屏时,先把目标滚进来会把源滚走,
-  // 按下的坐标就落到别的行上(前面用例展开的目录越高,越容易踩中)。
   const source = center(await rectOf(ctx, sourceSelector))
   const drag = await beginNameDrag(ctx, source)
   let target = null
@@ -116,12 +108,8 @@ export async function dragHold(ctx, sourceSelector, targetSelector) {
     throw error
   }
   return async () => {
-    // 落点色块是拖起来之后才盖到目标上的。盖上去时浏览器会清掉上一次
-    // dragover 认下的投放目标,不再发 dragover 就直接 drop 会被丢掉。
-    // 人按着不动时浏览器会持续发 dragover,这里补一次再松手。
     await drag.hover(target.x, target.y)
     await drag.drop(target.x, target.y)
-    await sleep(80)
   }
 }
 
@@ -150,25 +138,40 @@ export async function rectOf(ctx, selector) {
 
 /** 按下名字并移过阈值。没进入拖拽就松开,避免按钮一直按着漏到下一个用例。 */
 async function beginNameDrag(ctx, source) {
-  let drag = null
-  try {
-    drag = await ctx.cdp.captureDrag(async () => {
-      await ctx.cdp.mouse('mouseMoved', source.x, source.y)
-      await sleep(40)
-      await ctx.cdp.mouse('mousePressed', source.x, source.y, { buttons: 1, clickCount: 1 })
-      await sleep(30)
-      // 拖拽阈值在不同 Chromium 上不一样,一次走 40px,中间不再停顿。
-      await ctx.cdp.mouse('mouseMoved', source.x + 40, source.y + 6, { buttons: 1 })
-    })
-  } finally {
-    await ctx.cdp.mouse('mouseReleased', source.x + 40, source.y + 6, { buttons: 0 }).catch(() => {})
+  await ctx.cdp.mouse('mouseMoved', source.x, source.y)
+  await ctx.cdp.mouse('mousePressed', source.x, source.y, { buttons: 1, clickCount: 1 })
+  await sleep(40)
+  const held = { x: source.x + 24, y: source.y }
+  await ctx.cdp.mouse('mouseMoved', held.x, held.y, { buttons: 1 })
+  let released = false
+  const releaseAt = async (x, y) => {
+    if (released) return
+    released = true
+    await ctx.cdp.mouse('mouseReleased', x, y, { buttons: 0 })
   }
-  if (drag === null) throw new Error('按住名字并移开后没有开始拖拽')
-  await ctx.cdp.waitFor(`document.querySelector('.notes-rail-list')?.dataset.dragging === 'true'`, {
-    timeout: 3000,
-    message: '按住名字并移开后进入拖拽'
-  })
-  return drag
+  try {
+    await ctx.cdp.waitFor(`document.querySelector('.notes-rail-list')?.dataset.dragging === 'true'`, {
+      timeout: 3000,
+      message: '按住名字并移开后进入拖拽'
+    })
+  } catch (error) {
+    await releaseAt(held.x, held.y)
+    throw error
+  }
+  return {
+    async hover(x, y) {
+      await ctx.cdp.mouse('mouseMoved', x, y, { buttons: 1 })
+      await sleep(40)
+    },
+    async drop(x, y) {
+      await releaseAt(x, y)
+    },
+    async cancel() {
+      if (released) return
+      await ctx.press('Escape')
+      await releaseAt(held.x, held.y).catch(() => {})
+    }
+  }
 }
 
 export async function expectNoMoveProgress(ctx) {
@@ -423,8 +426,6 @@ export default [
           { message: '松手前根层投放条处于投放态' }
         )
         await expectDropCue(ctx, '.notes-rootdrop', '')
-        // 提示盖住投放条之后,要再 dragover 一次,drop 才会落到这条上。
-        await drag.hover(strip.x, strip.y)
         await drag.drop(strip.x, strip.y)
       } catch (error) {
         await drag.cancel()

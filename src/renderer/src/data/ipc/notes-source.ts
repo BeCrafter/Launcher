@@ -17,6 +17,7 @@ export function createIpcNotesRepo(): NotesRepository {
     removeFolder: (id) => window.launcher.notes.removeFolder(id),
     renameFolder: (input) => window.launcher.notes.renameFolder(input),
     move: (input) => window.launcher.notes.move(input),
+    saveOrder: (folders) => window.launcher.notes.saveOrder(folders),
     import: (input) => window.launcher.notes.import(input),
     probeExternal: (input) => window.launcher.notes.probeExternal(input),
     removeFile: (path) => window.launcher.notes.removeFile(path),

@@ -11,6 +11,7 @@ import fileImport from './cases/import.mjs'
 import files from './cases/files.mjs'
 import find from './cases/find.mjs'
 import railMove from './cases/rail-move.mjs'
+import railSort from './cases/rail-sort.mjs'
 import pin from './cases/pin.mjs'
 import canvas from './cases/canvas.mjs'
 import resize from './cases/resize.mjs'
@@ -51,6 +52,7 @@ export const CASES = [
   ...files,
   ...find,
   ...railMove,
+  ...railSort,
   ...pin,
   ...canvas,
   ...resize,
@@ -87,6 +89,7 @@ export const AREA_TITLES = {
   files: '文件查看与编辑:代码、HTML、CSV、图片、PDF/音视频、Office、压缩包、3D、占位与图标',
   find: '编辑器内查找替换、匹配导航、选项与撤销；预览与实时就地查找',
   'rail-move': '左侧目录树拖动移动文件夹、文件和笔记',
+  'rail-sort': '左侧目录树自定义排序:同层混排、跨目录插入、取消与搜索时禁用',
   pin: '置顶:置顶区与目录树双份呈现、交互与移动',
   canvas: '白板:Excalidraw 场景文件,文字、画笔、缩放、删除与嵌入',
   resize: '可缩放区块的角柄与描边:图片、音视频、网页、PDF、表格、图表',

@@ -270,6 +270,11 @@ interface NotesState {
   pinnedFiles: string[]
   /** 置顶区混排顺序(tokens):`n:<笔记 id>` / `f:<文件路径>`,笔记与各类文件可任意交错 */
   pinnedOrder: string[]
+  /**
+   * 目录树自定义顺序:父目录路径(根层 '') → 这一层的 token。
+   * 没有的层按默认顺序。写在笔记库的 `.launcher-notes-order.json` 里。
+   */
+  treeOrder: Record<string, string[]>
   /** 展开的目录(持久化:下次打开还在原来的位置) */
   expanded: Set<string>
   /** 当前选中的目录(「新建笔记」建在这里;'' = 根层) */
@@ -350,6 +355,8 @@ interface NotesState {
    * toIndex 按当前显示的混排顺序计,`order.length` 表示末尾。
    */
   reorderPinned(kind: PinnedKind, id: string, toIndex: number): void
+  /** 整份替换目录树顺序并写入笔记库。失败时重新加载,不留下只在内存里的顺序。 */
+  saveTreeOrder(folders: Record<string, string[]>): Promise<void>
   addRef(ref: NoteRef): void
   removeRef(ref: NoteRef): void
   toggleTask(line: number, next: boolean): void
@@ -530,6 +537,7 @@ export const useNotesStore = create<NotesState>((set, get) => {
       files: payload.files,
       pinnedFiles: filesFromOrder(pinnedOrder),
       pinnedOrder,
+      treeOrder: payload.order ?? {},
       dir: payload.dir,
       truncated: payload.truncated,
       truncatedFiles: payload.truncatedFiles,
@@ -571,6 +579,7 @@ export const useNotesStore = create<NotesState>((set, get) => {
     files: [],
     pinnedFiles: [],
     pinnedOrder: [],
+    treeOrder: {},
     expanded: readExpanded(),
     selectedFolder: '',
     calendarOpen: false,
@@ -1432,6 +1441,18 @@ export const useNotesStore = create<NotesState>((set, get) => {
     reorderPinned(kind, id, toIndex) {
       // 纯界面顺序,不写任何文件字节;条目已经不在顺序里就什么也不做。
       applyPinnedOrder(movePinnedFile(get().pinnedOrder, pinnedToken(kind, id), toIndex))
+    },
+
+    async saveTreeOrder(folders) {
+      // 先改内存,拖完立刻看到新顺序;写盘失败再整表重载,不留下只在这一次会话里的顺序。
+      set({ treeOrder: folders })
+      try {
+        const written = await dataSource().notes.saveOrder(folders)
+        set({ treeOrder: written })
+      } catch (err) {
+        showToast(cleanIpcErrorMessage(err), '#f87171', 'fa-circle-exclamation')
+        await reload()
+      }
     },
 
     scheduleSave() {

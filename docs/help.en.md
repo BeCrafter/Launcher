@@ -193,8 +193,8 @@ At the right end of the title row sit this note's actions:
 **Markdown** (a full `.md`, frontmatter included), **HTML**, or **PDF**. Export uses **what is currently in the
 editor** (unsaved edits included) and always opens the system save dialog. For other text files (`.txt`, code, CSV)
 the same button offers "original / HTML / PDF"; HTML files have no export — the in-app preview is already the final
-result, so just view it. The list shows names only and is always sorted by **creation time** — not by
-"last updated", which autosave keeps refreshing (the list would reorder every few seconds). Tags are no longer listed as a row of their own (they get
+result, so just view it. The list shows names only. Until you drag a level, notes stay sorted by **creation time** — not by
+"last updated", which autosave keeps refreshing (the list would reorder every few seconds). After a drag, that level keeps the order you set. Tags are no longer listed as a row of their own (they get
 numerous and unreadable). Instead they work **through the search box**: if what you type matches a tag, notes carrying
 that tag are **ranked first** and marked `#tag` at the end of the row so you can see why they matched. When nothing
 matches a tag, you get the ordinary content results in exactly the same order as before.
@@ -217,13 +217,15 @@ today's note, folder):
 
 So: use the row when you want it inside a folder, the bottom button when you want it at the outermost level.
 
-**Drag** a note or a folder to move it: drop it on a folder to move it inside, or on the empty area to move it back to
-the top level. A folder cannot be dropped into itself (that would detach the whole subtree) — the app refuses.
+**Drag** to move or to reorder. Drop on the upper or lower edge of a row to insert before or after it; folders, notes and other files on the same level can be interleaved.
+Drop on the middle of a folder row to move the item inside, as before. Drop on the empty area or the "move to top level" strip to move it back to the top level.
+A folder cannot be dropped into itself (that would detach the whole subtree) — the app refuses.
+After the first drag on a level, the order is stored in `.launcher-notes-order.json` inside the notes folder, so it travels with the vault.
+Items created later, or moved in from elsewhere, appear at the top of that level. Search and tag filters flatten the list, and dragging is off while they are active.
 
 Hover a **note or file** row and the buttons on the right are **rename / pin / delete** (sticky rows also offer
 "Pin to desktop"); a folder row shows **New here / rename / delete**. Deleting goes to the system Trash as well.
-Pinning is written to that note's frontmatter but **does not touch its "updated" time**; the tree is ordered by
-creation time, so pinning and unpinning never reshuffle its place there.
+Pinning is written to that note's frontmatter but **does not touch its "updated" time**, and pinning or unpinning never reshuffles its place in the tree.
 
 **Pinned notes / files always sit at the very top** of the list regardless of the sort order, and keep their original
 place in the folder tree as well — one copy in "Pinned" and one in the tree; both open, rename, drag and pin. Text,

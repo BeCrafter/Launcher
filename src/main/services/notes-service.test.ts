@@ -517,6 +517,48 @@ describe('remove / rename', () => {
   })
 })
 
+describe('目录树顺序', () => {
+  it('顺序文件不进列表;坏文件当作没有自定义顺序', async () => {
+    const svc = makeService()
+    await svc.create({ title: '周报' })
+    await svc.saveOrder({ '': ['n:周报'] })
+    expect(readdirSync(svc.dir())).toContain('.launcher-notes-order.json')
+    const listed = await svc.list()
+    expect(listed.notes.map((n) => n.id)).toEqual(['周报'])
+    expect(listed.order['']).toEqual(['n:周报'])
+
+    writeFileSync(join(svc.dir(), '.launcher-notes-order.json'), '{坏的')
+    const again = await svc.list()
+    expect(again.error).toBeNull()
+    expect(again.order).toEqual({})
+    expect(again.notes).toHaveLength(1)
+  })
+
+  it('改名和移动后,顺序里的路径跟着改', async () => {
+    const svc = makeService()
+    await svc.createFolder({ parent: '', name: '工作' })
+    const note = await svc.create({ title: '周会', parent: '工作' })
+    await svc.saveOrder({ 工作: ['n:工作/周会'] })
+    const renamed = await svc.rename({ id: note.id, title: '例会', expectedRevision: note.revision })
+    expect(renamed.ok).toBe(true)
+    expect((await svc.list()).order['工作']).toEqual(['n:工作/例会'])
+
+    const moved = await svc.move({ id: '工作/例会', parent: '', kind: 'note' })
+    expect(moved.ok).toBe(true)
+    const order = (await svc.list()).order
+    expect(order['工作'] ?? []).toEqual([])
+    // 换了层的条目不自动插进新层:显示时排在最上面
+    expect(order[''] ?? []).not.toContain('n:例会')
+  })
+
+  it('没拖过的库在改名时不会凭空写出顺序文件', async () => {
+    const svc = makeService()
+    const note = await svc.create({ title: '原稿' })
+    await svc.rename({ id: note.id, title: '定稿', expectedRevision: note.revision })
+    expect(existsSync(join(svc.dir(), '.launcher-notes-order.json'))).toBe(false)
+  })
+})
+
 describe('全文检索', () => {
   it('命中正文中段的词,不只标题', async () => {
     const svc = makeService()

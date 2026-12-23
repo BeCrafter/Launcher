@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { NoteFileMeta, NoteMeta } from '@shared/notes'
-import { ancestorsOf, buildNoteTree, findFolder, sortNotes } from './note-tree'
+import { ancestorsOf, buildNoteTree, findFolder, insertTreeToken, orderTreeLevel, sortNotes } from './note-tree'
 
 function note(id: string, patch: Partial<NoteMeta> = {}): NoteMeta {
   return {
@@ -164,5 +164,59 @@ describe('排序的确定性', () => {
     const one = sortNotes([note('b', { title: same }), note('a', { title: same })], 'title').map((n) => n.id)
     const two = sortNotes([note('a', { title: same }), note('b', { title: same })], 'title').map((n) => n.id)
     expect(one).toEqual(two)
+  })
+})
+
+describe('orderTreeLevel', () => {
+  const tree = () =>
+    buildNoteTree(
+      [note('周报'), note('日记')],
+      ['工作', '归档'],
+      [file('说明.txt')]
+    )
+
+  it('没有保存顺序时仍是目录、笔记、文件三段', () => {
+    expect(orderTreeLevel(tree(), undefined).map((e) => e.token)).toEqual([
+      'd:工作',
+      'd:归档',
+      'n:周报',
+      'n:日记',
+      'f:说明.txt'
+    ])
+  })
+
+  it('保存顺序可以让目录、笔记、文件交错', () => {
+    const saved = ['n:日记', 'd:归档', 'f:说明.txt', 'n:周报', 'd:工作']
+    expect(orderTreeLevel(tree(), saved).map((e) => e.token)).toEqual(saved)
+  })
+
+  it('不在顺序里的新条目排在最上面,失效条目丢掉', () => {
+    const saved = ['n:已经删了', 'd:工作', 'n:周报']
+    expect(orderTreeLevel(tree(), saved).map((e) => e.token)).toEqual([
+      'd:归档',
+      'n:日记',
+      'f:说明.txt',
+      'd:工作',
+      'n:周报'
+    ])
+  })
+
+  it('隐藏的目录和笔记不进入这一层', () => {
+    const tokens = orderTreeLevel(tree(), undefined, {
+      folder: (path) => path === '归档',
+      note: (id) => id === '日记'
+    }).map((e) => e.token)
+    expect(tokens).toEqual(['d:工作', 'n:周报', 'f:说明.txt'])
+  })
+})
+
+describe('insertTreeToken', () => {
+  it('插到指定 token 前面,原来在这一层就先拿掉', () => {
+    expect(insertTreeToken(['n:a', 'n:b', 'n:c'], 'n:c', 'n:a')).toEqual(['n:c', 'n:a', 'n:b'])
+  })
+
+  it('before 为 null 放到末尾;插到自己前面保持不动', () => {
+    expect(insertTreeToken(['n:a', 'n:b'], 'n:a', null)).toEqual(['n:b', 'n:a'])
+    expect(insertTreeToken(['n:a', 'n:b'], 'n:a', 'n:a')).toEqual(['n:a', 'n:b'])
   })
 })

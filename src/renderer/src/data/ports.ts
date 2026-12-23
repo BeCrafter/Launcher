@@ -203,6 +203,8 @@ export interface NotesRepository {
       }
     | { ok: false; message: string }
   >
+  /** 保存目录树自定义顺序(整份替换),返回实际写下去的顺序 */
+  saveOrder(folders: Record<string, string[]>): Promise<Record<string, string[]>>
   /** 把 OS 文件/文件夹原样复制进目标目录 */
   import(input: NoteImportInput): Promise<NoteImportResult>
   /** 白板外部文件在这台电脑上还在不在(不读内容) */

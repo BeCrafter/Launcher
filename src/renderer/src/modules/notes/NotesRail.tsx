@@ -1,7 +1,7 @@
 // 笔记列表栏:搜索(全文) / 标签筛选 / 置顶区 / 目录树 / 目录入口。
 //
 // 刻意**没有**排序与分组的内置 chip:那一行是应用自己的机关,不是用户的内容。
-// 排序固定为「最近更新」,分组交给目录树 —— 用户的标签只占一行,而且没有标签时那一行也不出现。
+// 分组交给目录树;同一层的顺序可以拖动,没拖过的层仍按默认顺序。用户的标签只占一行,没有标签时那一行也不出现。
 //
 // 行的形态也统一了:目录与笔记都是**单行**,列表里只有名字。摘要与标签属于正文,
 // 在列表里重复一遍既挤,又和目录的层级感打架(要扫的是「有哪些东西」,不是「它讲了什么」)。
@@ -19,7 +19,15 @@ import {
 import { EmptyState } from '../../components/ui/EmptyState'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { useT } from '../../hooks/useT'
-import { buildNoteTree, sortNotes, type NoteFolderNode } from '../../lib/note-tree'
+import {
+  buildNoteTree,
+  findFolder,
+  insertTreeToken,
+  orderTreeLevel,
+  sortNotes,
+  treeToken,
+  type NoteFolderNode
+} from '../../lib/note-tree'
 import {
   parsePinnedToken,
   pinnedToken,
@@ -97,12 +105,6 @@ type DragKind = 'note' | 'folder' | 'file'
  * 同一个 data-note-id 因此可能对应两个 DOM 节点 —— 按 id 找行时要说明想找哪一份。
  */
 type RailCopy = 'pinned' | 'tree'
-const DRAG_KIND_TYPE = 'application/x-launcher-notes-kind'
-
-function readDragKind(e: React.DragEvent): DragKind | null {
-  const raw = e.dataTransfer.getData(DRAG_KIND_TYPE)
-  return raw === 'note' || raw === 'folder' || raw === 'file' ? raw : null
-}
 
 function dragKindLabelKey(kind: DragKind): string {
   if (kind === 'folder') return 'notes.move.kind.folder'
@@ -144,21 +146,6 @@ function buildDragCard(source: HTMLElement | null, kindLabel: string): HTMLDivEl
   kind.textContent = kindLabel
   card.append(title, kind)
   return card
-}
-
-function mountDragCard(e: React.DragEvent, kindLabel: string): void {
-  const source = e.currentTarget instanceof HTMLElement ? e.currentTarget : null
-  const card = buildDragCard(source, kindLabel)
-  card.style.position = 'fixed'
-  card.style.left = '-1000px'
-  card.style.top = '0'
-  document.body.appendChild(card)
-  const hotY = Math.max(10, Math.round(card.offsetHeight / 2))
-  try {
-    e.dataTransfer.setDragImage(card, 16, hotY)
-  } finally {
-    requestAnimationFrame(() => card.remove())
-  }
 }
 
 /** 收起、飞行的时长。轮询间隔要短于它们,端到端才看得到中间态。 */
@@ -228,6 +215,39 @@ interface PinDragSession {
   scrollRaf: number | null
   detach: () => void
 }
+
+/** 目录树一行的指针拖拽。和置顶区一样:超过阈值才接管,落点自己算。 */
+interface TreeDragSession {
+  pointerId: number
+  id: string
+  kind: DragKind
+  source: HTMLElement
+  startX: number
+  startY: number
+  lastX: number
+  lastY: number
+  active: boolean
+  card: HTMLElement | null
+  /** sort = 插到某一层的某个位置;into = 移进目录;root = 移回根层 */
+  zone: 'sort' | 'into' | 'root' | null
+  /** zone === 'sort' 时的目标层 */
+  parent: string | null
+  /** zone === 'sort' 时插到这个 token 之前;null = 该层末尾 */
+  before: string | null
+  /** zone === 'into' 时的目标目录 */
+  into: string | null
+  scrollDir: -1 | 0 | 1
+  scrollRaf: number | null
+  expandTimer: ReturnType<typeof setTimeout> | null
+  expandPath: string | null
+  detach: () => void
+}
+
+/** 目录行中间这一段是「移进去」,上下边缘才是排序。 */
+const TREE_INTO_TOP = 0.28
+const TREE_INTO_BOTTOM = 0.72
+/** 指针停在折叠目录中间这么久,自动展开,方便继续往里拖 */
+const TREE_EXPAND_MS = 550
 
 /** 行相对列表内容的坐标。绝对定位的飞行层随内容一起滚,要用内容坐标。 */
 function contentBox(
@@ -615,6 +635,8 @@ export function NotesRail(): React.JSX.Element {
   const setPinned = useNotesStore((s) => s.setPinned)
   const pinnedFiles = useNotesStore((s) => s.pinnedFiles)
   const pinnedOrder = useNotesStore((s) => s.pinnedOrder)
+  const treeOrder = useNotesStore((s) => s.treeOrder)
+  const saveTreeOrder = useNotesStore((s) => s.saveTreeOrder)
   const setFilePinned = useNotesStore((s) => s.setFilePinned)
   const reorderPinned = useNotesStore((s) => s.reorderPinned)
   const renameNote = useNotesStore((s) => s.renameNote)
@@ -654,8 +676,11 @@ export function NotesRail(): React.JSX.Element {
    * 锚点是混排顺序里的 token(`n:<id>` / `f:<path>`),笔记和各类型文件共用一条顺序。
    */
   const [pinDrop, setPinDrop] = useState<{ anchor: string | null } | null>(null)
+  /** 目录树排序的插入线:画在哪一行的上沿或下沿 */
+  const [treeDrop, setTreeDrop] = useState<{ token: string; edge: 'before' | 'after' } | null>(null)
   /** 正在进行中的置顶行指针拖拽(笔记行/文件行;按下就开始记,超过阈值才算真正拖动) */
   const pinSessionRef = useRef<PinDragSession | null>(null)
+  const treeSessionRef = useRef<TreeDragSession | null>(null)
   /**
    * 拖过阈值之后松手,浏览器还会合成一次 click。它的 target 可能落在别的行、
    * 目录按钮甚至置顶区表头上,所以统一在 window 捕获阶段按时间窗吃掉。
@@ -1203,6 +1228,10 @@ export function NotesRail(): React.JSX.Element {
     if (session !== null && session.active) {
       retargetPinnedDrag(session, session.lastX, session.lastY)
     }
+    const treeSession = treeSessionRef.current
+    if (treeSession !== null && treeSession.active) {
+      retargetTreeDrag(treeSession, treeSession.lastX, treeSession.lastY)
+    }
     setScrolling(true)
     if (scrollTimer.current !== null) clearTimeout(scrollTimer.current)
     scrollTimer.current = setTimeout(() => setScrolling(false), 900)
@@ -1311,30 +1340,13 @@ export function NotesRail(): React.JSX.Element {
     return () => ro.disconnect()
   }, [syncThumb, visible, expanded, pinnedCollapsed, refFilter])
 
-  /** 名字才是拖拽源。行上的 draggable 从按钮开始不起作用:Chromium 不让按钮拖它的父节点。 */
-  const beginDrag = (e: React.DragEvent, id: string, kind: DragKind, copy: RailCopy | null = null): void => {
-    if (moving || flat || foldRef.current !== null) {
-      e.preventDefault()
-      return
-    }
-    cancelFlight()
-    e.dataTransfer.setData('text/plain', id)
-    e.dataTransfer.setData(DRAG_KIND_TYPE, kind)
-    e.dataTransfer.effectAllowed = 'move'
-    mountDragCard(e, t(dragKindLabelKey(kind)))
-    draggingRef.current = { id, kind, copy }
-    setDraggingId(id)
-    setDraggingCopy(copy)
-    setPinDrop(null)
-    hideRailHover()
-  }
-
   const endDrag = (): void => {
     draggingRef.current = null
     setDraggingId(null)
     setDraggingCopy(null)
     setDropTarget(null)
     setPinDrop(null)
+    setTreeDrop(null)
   }
 
   /** 记下松手时那一行的样子和位置。旧行拆掉之后,飞行层靠这份快照画。 */
@@ -1412,20 +1424,6 @@ export function NotesRail(): React.JSX.Element {
   const commitDropRef = useRef(commitDrop)
   commitDropRef.current = commitDrop
 
-  const finishDrop = (e: React.DragEvent, parent: string): void => {
-    if (hasFiles(e)) return
-    e.preventDefault()
-    e.stopPropagation()
-    const drag = draggingRef.current
-    const id = e.dataTransfer.getData('text/plain')
-    const kind = readDragKind(e) ?? drag?.kind ?? null
-    // endDrag 会清掉 draggingRef;起飞副本要先记下来,fold 分支延后到超时回调里才量
-    const copy = drag?.copy ?? null
-    endDrag()
-    if (id === '' || kind === null || id !== drag?.id) return
-    commitDrop(id, kind, copy, parent)
-  }
-
   const cancelFlight = (): void => {
     if (flightTimerRef.current !== null) {
       clearTimeout(flightTimerRef.current)
@@ -1469,27 +1467,6 @@ export function NotesRail(): React.JSX.Element {
 
   /** 拖进来的是不是 OS 文件(内部笔记拖拽只带 text/plain) */
   const hasFiles = (e: React.DragEvent): boolean => e.dataTransfer.types.includes('Files')
-
-  /**
-   * 列表级 dragover:合法文件夹或根条才留下落点,其余(笔记行、文件行、空白、
-   * 自己、子孙、当前父目录)把色块收掉。文件夹行自己不发 dragleave,不在这里清,
-   * 上一个目标的底色会粘着不走。
-   * OS 文件拖入不归这里管,留给 rail 根上的复制落点。
-   */
-  const onListDragOver = (e: React.DragEvent<HTMLDivElement>): void => {
-    if (hasFiles(e) || draggingRef.current === null) return
-    const el = e.target instanceof Element ? e.target : null
-    const folderRow = el?.closest<HTMLElement>('.notes-folder-row') ?? null
-    const onRoot = folderRow === null && el?.closest('.notes-rootdrop') !== null
-    const path = folderRow !== null ? (folderRow.dataset.folderPath ?? null) : onRoot ? '' : null
-    if (path !== null && canDropInto(path)) {
-      e.preventDefault()
-      e.dataTransfer.dropEffect = 'move'
-      setDropTarget((cur) => (cur === path ? cur : path))
-      return
-    }
-    setDropTarget((cur) => (cur === null ? cur : null))
-  }
 
   /**
    * 指针落在置顶区的哪条边界:返回要插到它之前的那一行的 token,全部在下半部则 null(末尾)。
@@ -1621,7 +1598,7 @@ export function NotesRail(): React.JSX.Element {
       session.lastX <= railBox.right &&
       session.lastY >= railBox.top &&
       session.lastY <= railBox.bottom
-    if (insideRail) suppressClickUntilRef.current = performance.now() + 250
+    if (insideRail) suppressClickUntilRef.current = performance.now() + 120
     // 落点用松手时的坐标现算,不依赖上一帧渲染出来的插入线 state
     if (commit) retargetPinnedDrag(session, session.lastX, session.lastY)
     const zone = commit ? session.zone : null
@@ -1743,6 +1720,427 @@ export function NotesRail(): React.JSX.Element {
     }
     const onBlur = (): void => {
       if (pinSessionRef.current === session) endPinPointerDrag(session, false)
+    }
+    session.detach = (): void => {
+      window.removeEventListener('pointermove', onMove, true)
+      window.removeEventListener('pointerup', onUp, true)
+      window.removeEventListener('pointercancel', onCancel, true)
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('blur', onBlur)
+    }
+    window.addEventListener('pointermove', onMove, true)
+    window.addEventListener('pointerup', onUp, true)
+    window.addEventListener('pointercancel', onCancel, true)
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('blur', onBlur)
+  }
+
+  const treeHide = {
+    folder: (path: string): boolean => isStickyFolder(path) || isDailyFolder(path),
+    note: (id: string): boolean => isDailyNote(id, dailyDir)
+  }
+
+  /** 某一层此刻显示出来的 token。没保存过顺序时就是默认顺序。 */
+  const levelTokensOf = (
+    root: NoteFolderNode,
+    order: Record<string, string[]>,
+    parent: string
+  ): string[] => {
+    const node = findFolder(root, parent)
+    if (node === null) return []
+    return orderTreeLevel(node, order[parent], treeHide).map((entry) => entry.token)
+  }
+
+  const isTreeRow = (row: HTMLElement): boolean => {
+    if (row.classList.contains('notes-folder-row')) return true
+    return row.classList.contains('notes-row') && row.dataset.railCopy === 'tree'
+  }
+
+  const treeRowToken = (row: HTMLElement): string | null => {
+    if (row.dataset.folderPath !== undefined) return treeToken('folder', row.dataset.folderPath)
+    if (row.dataset.noteId !== undefined) return treeToken('note', row.dataset.noteId)
+    if (row.dataset.filePath !== undefined) return treeToken('file', row.dataset.filePath)
+    return null
+  }
+
+  const treeRowParent = (row: HTMLElement): string => {
+    if (row.dataset.folderPath !== undefined) return parentOf(row.dataset.folderPath)
+    return row.dataset.dropFolder ?? ''
+  }
+
+  const treeRowId = (row: HTMLElement): string =>
+    row.dataset.folderPath ?? row.dataset.noteId ?? row.dataset.filePath ?? ''
+
+  /** 被拖的是目录时,它自己和子孙都不能当落点。 */
+  const insideDraggedFolder = (session: TreeDragSession, row: HTMLElement): boolean => {
+    if (session.kind !== 'folder') return false
+    const id = treeRowId(row)
+    return id === session.id || id.startsWith(`${session.id}/`)
+  }
+
+  const nextSiblingToken = (row: HTMLElement, parent: string, dragToken: string): string | null => {
+    let next = row.nextElementSibling
+    while (next instanceof HTMLElement) {
+      if (isTreeRow(next) && treeRowParent(next) === parent) {
+        const token = treeRowToken(next)
+        if (token !== null && token !== dragToken) return token
+      }
+      next = next.nextElementSibling
+    }
+    return null
+  }
+
+  const lastSiblingToken = (list: HTMLElement, parent: string, dragToken: string): string | null => {
+    const rows = [...list.querySelectorAll<HTMLElement>('.notes-folder-row, .notes-row[data-rail-copy="tree"]')]
+    for (let i = rows.length - 1; i >= 0; i -= 1) {
+      const row = rows[i]
+      if (treeRowParent(row) !== parent) continue
+      const token = treeRowToken(row)
+      if (token !== null && token !== dragToken) return token
+    }
+    return null
+  }
+
+  const clearTreeExpand = (session: TreeDragSession): void => {
+    if (session.expandTimer !== null) {
+      clearTimeout(session.expandTimer)
+      session.expandTimer = null
+    }
+    session.expandPath = null
+  }
+
+  const scheduleTreeExpand = (session: TreeDragSession, path: string): void => {
+    if (session.expandPath === path) return
+    clearTreeExpand(session)
+    if (useNotesStore.getState().expanded.has(path)) return
+    session.expandPath = path
+    session.expandTimer = setTimeout(() => {
+      session.expandTimer = null
+      if (treeSessionRef.current !== session || session.into !== path) return
+      useNotesStore.getState().setExpanded(path, true)
+    }, TREE_EXPAND_MS)
+  }
+
+  const paintTreeDrop = (parent: string, before: string | null, dragToken: string): void => {
+    const list = listRef.current
+    if (list === null) {
+      setTreeDrop(null)
+      return
+    }
+    if (before !== null) {
+      setTreeDrop((cur) =>
+        cur !== null && cur.token === before && cur.edge === 'before' ? cur : { token: before, edge: 'before' }
+      )
+      return
+    }
+    const last = lastSiblingToken(list, parent, dragToken)
+    if (last === null) {
+      setTreeDrop(null)
+      return
+    }
+    setTreeDrop((cur) =>
+      cur !== null && cur.token === last && cur.edge === 'after' ? cur : { token: last, edge: 'after' }
+    )
+  }
+
+  /** 目录树拖动的落点。目录行中间是移入,行的上下边缘和笔记/文件行是排序。 */
+  const retargetTreeDrag = (session: TreeDragSession, x: number, y: number): void => {
+    const clear = (): void => {
+      session.zone = null
+      session.parent = null
+      session.before = null
+      session.into = null
+      clearTreeExpand(session)
+      setTreeDrop((cur) => (cur === null ? cur : null))
+      setDropTarget((cur) => (cur === null ? cur : null))
+    }
+    const hit = document.elementFromPoint(x, y)
+    if (hit === null) {
+      clear()
+      return
+    }
+    const dragToken = treeToken(session.kind, session.id)
+    if (hit.closest('.notes-pinned') !== null) {
+      clear()
+      return
+    }
+    if (hit.closest('.notes-rootdrop') !== null && canDropInto('')) {
+      session.zone = 'root'
+      session.parent = null
+      session.before = null
+      session.into = null
+      clearTreeExpand(session)
+      setTreeDrop((cur) => (cur === null ? cur : null))
+      setDropTarget((cur) => (cur === '' ? cur : ''))
+      return
+    }
+    const row = hit.closest<HTMLElement>('.notes-folder-row, .notes-row')
+    if (row !== null && isTreeRow(row)) {
+      if (insideDraggedFolder(session, row) || treeRowToken(row) === dragToken) {
+        clear()
+        return
+      }
+      const box = row.getBoundingClientRect()
+      const ratio = box.height <= 0 ? 0.5 : (y - box.top) / box.height
+      const folderPath = row.dataset.folderPath
+      if (
+        folderPath !== undefined &&
+        ratio >= TREE_INTO_TOP &&
+        ratio <= TREE_INTO_BOTTOM &&
+        canDropInto(folderPath)
+      ) {
+        session.zone = 'into'
+        session.into = folderPath
+        session.parent = null
+        session.before = null
+        setTreeDrop((cur) => (cur === null ? cur : null))
+        setDropTarget((cur) => (cur === folderPath ? cur : folderPath))
+        scheduleTreeExpand(session, folderPath)
+        return
+      }
+      const parent = treeRowParent(row)
+      const token = treeRowToken(row)
+      if (token === null) {
+        clear()
+        return
+      }
+      // 目录行的中间若不能移入(已经在这个目录里,或拖的是它自己),不当成排序落点
+      if (
+        folderPath !== undefined &&
+        ratio >= TREE_INTO_TOP &&
+        ratio <= TREE_INTO_BOTTOM
+      ) {
+        clear()
+        return
+      }
+      const before = ratio < 0.5 ? token : nextSiblingToken(row, parent, dragToken)
+      session.zone = 'sort'
+      session.parent = parent
+      session.before = before
+      session.into = null
+      clearTreeExpand(session)
+      setDropTarget((cur) => (cur === null ? cur : null))
+      paintTreeDrop(parent, before, dragToken)
+      return
+    }
+    // 列表空白处仍是移回根层。投放条只在「还不在根层」时出现,空白处同一条规则。
+    const list = listRef.current
+    if (list !== null && list.contains(hit) && canDropInto('')) {
+      session.zone = 'root'
+      session.parent = null
+      session.before = null
+      session.into = null
+      clearTreeExpand(session)
+      setTreeDrop((cur) => (cur === null ? cur : null))
+      setDropTarget((cur) => (cur === '' ? cur : ''))
+      return
+    }
+    clear()
+  }
+
+  const scrollTreeDrag = (session: TreeDragSession): void => {
+    if (session.scrollRaf !== null) return
+    session.scrollRaf = requestAnimationFrame(() => {
+      session.scrollRaf = null
+      const list = listRef.current
+      if (list === null || treeSessionRef.current !== session || !session.active) return
+      if (session.scrollDir === 0) return
+      const before = list.scrollTop
+      list.scrollTop = before + session.scrollDir * PIN_SCROLL_STEP
+      if (list.scrollTop === before) {
+        session.scrollDir = 0
+        return
+      }
+      retargetTreeDrag(session, session.lastX, session.lastY)
+      scrollTreeDrag(session)
+    })
+  }
+
+  const updateTreeScrollDir = (session: TreeDragSession, x: number, y: number): void => {
+    const list = listRef.current
+    if (list === null) return
+    const box = list.getBoundingClientRect()
+    if (x < box.left || x > box.right) {
+      session.scrollDir = 0
+      return
+    }
+    if (y < box.top + PIN_SCROLL_EDGE) session.scrollDir = -1
+    else if (y > box.bottom - PIN_SCROLL_EDGE) session.scrollDir = 1
+    else session.scrollDir = 0
+    if (session.scrollDir !== 0) scrollTreeDrag(session)
+  }
+
+  /**
+   * 把一条放到某一层的指定位置。同层只改顺序;跨层先移动,再按新路径写入目标层顺序。
+   * 目标层若还没有自定义顺序,先把当前显示顺序整层记下来,再插入。
+   */
+  const placeTreeItem = async (
+    id: string,
+    kind: DragKind,
+    parent: string,
+    before: string | null
+  ): Promise<void> => {
+    const from = parentOf(id)
+    const token = treeToken(kind, id)
+    if (from === parent) {
+      const level = levelTokensOf(tree, treeOrder, parent)
+      const next = insertTreeToken(level, token, before)
+      if (next.length === level.length && next.every((item, i) => item === level[i])) return
+      await saveTreeOrder({ ...treeOrder, [parent]: next })
+      return
+    }
+    await moveNote(id, parent, kind)
+    const land = useNotesStore.getState().moveLand
+    if (land === null || land.fromId !== id) return
+    const state = useNotesStore.getState()
+    const rebuilt = buildNoteTree(sortNotes(state.notes, 'created'), state.folders, state.files)
+    const newToken = treeToken(kind, land.toId)
+    const shown = levelTokensOf(rebuilt, state.treeOrder, parent).filter((item) => item !== newToken)
+    const next = insertTreeToken(shown, newToken, before === token ? null : before)
+    await state.saveTreeOrder({ ...state.treeOrder, [parent]: next })
+  }
+  const placeTreeItemRef = useRef(placeTreeItem)
+  placeTreeItemRef.current = placeTreeItem
+
+  const endTreePointerDrag = (session: TreeDragSession, commit: boolean): void => {
+    if (treeSessionRef.current !== session) return
+    treeSessionRef.current = null
+    session.detach()
+    clearTreeExpand(session)
+    if (session.scrollRaf !== null) {
+      cancelAnimationFrame(session.scrollRaf)
+      session.scrollRaf = null
+    }
+    try {
+      session.source.releasePointerCapture(session.pointerId)
+    } catch {
+      /* 已经释放过了 */
+    }
+    session.card?.remove()
+    session.card = null
+    document.body.classList.remove('notes-tree-dragging')
+    if (!session.active) return
+    const railBox = railRef.current?.getBoundingClientRect()
+    const insideRail =
+      railBox !== undefined &&
+      session.lastX >= railBox.left &&
+      session.lastX <= railBox.right &&
+      session.lastY >= railBox.top &&
+      session.lastY <= railBox.bottom
+    if (insideRail) suppressClickUntilRef.current = performance.now() + 120
+    if (commit) retargetTreeDrag(session, session.lastX, session.lastY)
+    const zone = commit ? session.zone : null
+    const parent = session.parent
+    const before = session.before
+    const into = session.into
+    setTreeDrop(null)
+    endDrag()
+    if (zone === 'into' && into !== null) {
+      commitDropRef.current(session.id, session.kind, 'tree', into)
+      return
+    }
+    if (zone === 'root') {
+      commitDropRef.current(session.id, session.kind, 'tree', '')
+      return
+    }
+    if (zone === 'sort' && parent !== null) {
+      void placeTreeItemRef.current(session.id, session.kind, parent, before)
+    }
+  }
+
+  const beginTreePointerDrag = (
+    e: React.PointerEvent<HTMLElement>,
+    id: string,
+    kind: DragKind
+  ): void => {
+    if (e.button !== 0 || !e.isPrimary || e.pointerType === 'touch') return
+    if (moving || flat || foldRef.current !== null || edit !== null) return
+    if (pinSessionRef.current !== null || treeSessionRef.current !== null) return
+    const source = e.currentTarget
+    const session: TreeDragSession = {
+      pointerId: e.pointerId,
+      id,
+      kind,
+      source,
+      startX: e.clientX,
+      startY: e.clientY,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      active: false,
+      card: null,
+      zone: null,
+      parent: null,
+      before: null,
+      into: null,
+      scrollDir: 0,
+      scrollRaf: null,
+      expandTimer: null,
+      expandPath: null,
+      detach: () => {}
+    }
+    treeSessionRef.current = session
+    try {
+      source.setPointerCapture(e.pointerId)
+    } catch {
+      /* 捕获失败不影响主流程 */
+    }
+
+    const activate = (): void => {
+      session.active = true
+      cancelFlight()
+      draggingRef.current = { id: session.id, kind: session.kind, copy: 'tree' }
+      setDraggingId(session.id)
+      setDraggingCopy('tree')
+      setPinDrop(null)
+      setTreeDrop(null)
+      setDropTarget(null)
+      hideRailHover()
+      window.getSelection()?.removeAllRanges()
+      const card = buildDragCard(source, t(dragKindLabelKey(session.kind)))
+      card.classList.add('notes-tree-drag-card')
+      document.body.appendChild(card)
+      session.card = card
+      document.body.classList.add('notes-tree-dragging')
+    }
+
+    const moveCard = (): void => {
+      if (session.card === null) return
+      session.card.style.transform = `translate3d(${session.lastX + 14}px, ${session.lastY + 8}px, 0)`
+    }
+
+    const onMove = (ev: PointerEvent): void => {
+      if (treeSessionRef.current !== session) return
+      if (ev.buttons === 0) return
+      session.lastX = ev.clientX
+      session.lastY = ev.clientY
+      if (!session.active) {
+        const dx = ev.clientX - session.startX
+        const dy = ev.clientY - session.startY
+        if (Math.hypot(dx, dy) < PIN_DRAG_THRESHOLD) return
+        activate()
+      }
+      moveCard()
+      retargetTreeDrag(session, ev.clientX, ev.clientY)
+      updateTreeScrollDir(session, ev.clientX, ev.clientY)
+    }
+    const onUp = (ev: PointerEvent): void => {
+      if (treeSessionRef.current !== session || ev.pointerId !== session.pointerId) return
+      session.lastX = ev.clientX
+      session.lastY = ev.clientY
+      endTreePointerDrag(session, true)
+    }
+    const onCancel = (ev: PointerEvent): void => {
+      if (treeSessionRef.current !== session || ev.pointerId !== session.pointerId) return
+      endTreePointerDrag(session, false)
+    }
+    const onKey = (ev: KeyboardEvent): void => {
+      if (ev.key !== 'Escape' || treeSessionRef.current !== session) return
+      ev.preventDefault()
+      ev.stopPropagation()
+      endTreePointerDrag(session, false)
+    }
+    const onBlur = (): void => {
+      if (treeSessionRef.current === session) endTreePointerDrag(session, false)
     }
     session.detach = (): void => {
       window.removeEventListener('pointermove', onMove, true)
@@ -1996,7 +2394,8 @@ export function NotesRail(): React.JSX.Element {
     n: NoteMeta,
     depth: number,
     lane: RailCopy,
-    pinDrop?: 'before' | 'after'
+    pinDrop?: 'before' | 'after',
+    sortDrop?: 'before' | 'after'
   ): React.JSX.Element => {
     const renaming =
       edit !== null &&
@@ -2023,11 +2422,12 @@ export function NotesRail(): React.JSX.Element {
       data-note-id={n.id}
       data-rail-copy={lane}
       data-pin-drop={pinDrop}
+      data-tree-drop={sortDrop}
       data-drop-folder={parentOf(n.id)}
       // 点击热区放在整行:标题按钮只占内容区 16px,行的上下留白、左侧缩进、
       // 右侧留白和悬停动作浮层的背景都在按钮之外 —— 只挂在按钮上会「点了没反应」。
       // 改名时点别处只该失焦/提交,不能把笔记切走。
-      // 拖拽源是名字按钮本身:行上的 draggable 从按钮开始不起作用。
+      // 拖拽源是名字按钮本身。目录树和置顶区都走指针拖拽,不再用原生 HTML5 拖拽。
       onClick={() => {
         if (renaming) return
         setSelectionTarget({ key: `note:${n.id}`, copy: lane })
@@ -2041,21 +2441,13 @@ export function NotesRail(): React.JSX.Element {
         <button
           type="button"
           className="notes-row-main"
-          // 置顶副本走 pointer 排序(和文件行一致),不再同时当原生拖拽源;目录树副本保持原生 DnD
-          draggable={lane === 'pinned' ? false : !flat && !moving}
+          draggable={false}
           title={opening ? t('notes.opening') : `${n.id} · ${relTime(n.updated, t)}`}
           aria-busy={opening || undefined}
-          onDragStart={
-            lane === 'pinned'
-              ? undefined
-              : (e) => {
-                  e.stopPropagation()
-                  beginDrag(e, n.id, 'note', lane)
-                }
-          }
-          onDragEnd={endDrag}
           onPointerDown={
-            lane === 'pinned' ? (e) => beginPinPointerDrag(e, n.id, 'note') : undefined
+            lane === 'pinned'
+              ? (e) => beginPinPointerDrag(e, n.id, 'note')
+              : (e) => beginTreePointerDrag(e, n.id, 'note')
           }
         >
           <RowIconSlot opening={opening} icon="fa-file-lines" kind="markdown" />
@@ -2141,7 +2533,8 @@ export function NotesRail(): React.JSX.Element {
     f: NoteFileMeta,
     depth: number,
     lane: RailCopy = 'tree',
-    pinDrop?: 'before' | 'after'
+    pinDrop?: 'before' | 'after',
+    sortDrop?: 'before' | 'after'
   ): React.JSX.Element => {
     const active = f.path === activeFilePath
     const opening = f.path === openingFilePath
@@ -2168,6 +2561,7 @@ export function NotesRail(): React.JSX.Element {
         data-file-kind={kind}
         data-rail-copy={lane}
         data-pin-drop={pinDrop}
+        data-tree-drop={sortDrop}
         data-drop-folder={parentOf(f.path)}
         title={f.path}
         // 整行热区(与笔记行一致):行的留白、缩进与悬停浮层都算点击范围
@@ -2187,21 +2581,13 @@ export function NotesRail(): React.JSX.Element {
             className="notes-row-main notes-file-main"
             role="button"
             tabIndex={0}
-            // 置顶副本走 pointer 排序,不再同时当原生拖拽源;目录树副本保持原生 DnD
-            draggable={lane === 'pinned' ? false : !flat && !moving}
+            draggable={false}
             title={t('notes.file.open')}
             aria-busy={opening || undefined}
-            onDragStart={
-              lane === 'pinned'
-                ? undefined
-                : (e) => {
-                    e.stopPropagation()
-                    beginDrag(e, f.path, 'file', lane)
-                  }
-            }
-            onDragEnd={endDrag}
             onPointerDown={
-              lane === 'pinned' ? (e) => beginPinPointerDrag(e, f.path, 'file') : undefined
+              lane === 'pinned'
+                ? (e) => beginPinPointerDrag(e, f.path, 'file')
+                : (e) => beginTreePointerDrag(e, f.path, 'file')
             }
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
@@ -2270,11 +2656,24 @@ export function NotesRail(): React.JSX.Element {
    * 递归铺目录。**刻意用命令式的 if + push,不写 `{isOpen && out.push(...)}`** ——
    * `Array.push` 返回的是新长度,那个表达式会算出一个数字并被 React 当文本渲染出来。
    */
+  const sortDropOf = (token: string): 'before' | 'after' | undefined => {
+    if (treeDrop === null || treeDrop.token !== token) return undefined
+    return treeDrop.edge
+  }
+
   const folderBranch = (node: NoteFolderNode, depth: number): React.JSX.Element[] => {
     const out: React.JSX.Element[] = []
-    for (const f of node.folders) {
-      // 便签、日记是功能入口,不进文件树。目录本身还在磁盘上,只是不在这里当文件夹画。
-      if (isStickyFolder(f.path) || isDailyFolder(f.path)) continue
+    const entries = orderTreeLevel(node, treeOrder[node.path], treeHide)
+    for (const entry of entries) {
+      if (entry.kind === 'note') {
+        out.push(noteRow(entry.note, depth, 'tree', undefined, sortDropOf(entry.token)))
+        continue
+      }
+      if (entry.kind === 'file') {
+        out.push(fileRow(entry.file, depth, 'tree', undefined, sortDropOf(entry.token)))
+        continue
+      }
+      const f = entry.folder
       const folding = foldingId === f.path
       const isOpen = expanded.has(f.path) || folding
       const selected = selectedFolder === f.path
@@ -2293,14 +2692,7 @@ export function NotesRail(): React.JSX.Element {
           data-landing={landingOf(flight, f.path, 'folder') ? 'true' : undefined}
           data-folder-path={f.path}
           data-drop-folder={f.path}
-          onDragOver={(e) => {
-            // OS 文件拖入由 rail 根节点统一处理(要借用 data-drop-folder 取落点)
-            if (hasFiles(e) || !canDropInto(f.path)) return
-            e.preventDefault()
-            e.dataTransfer.dropEffect = 'move'
-            setDropTarget(f.path)
-          }}
-          onDrop={(e) => finishDrop(e, f.path)}
+          data-tree-drop={sortDropOf(entry.token)}
         >
           <IndentGuides depth={depth} />
           {renaming ? (
@@ -2309,18 +2701,14 @@ export function NotesRail(): React.JSX.Element {
             <button
               type="button"
               className="notes-folder-name"
-              draggable={!flat && !moving}
+              draggable={false}
               aria-expanded={isOpen}
               onClick={() => {
                 setSelectedFolder(f.path)
                 toggleFolder(f.path)
               }}
               title={f.path}
-              onDragStart={(e) => {
-                e.stopPropagation()
-                beginDrag(e, f.path, 'folder')
-              }}
-              onDragEnd={endDrag}
+              onPointerDown={(e) => beginTreePointerDrag(e, f.path, 'folder')}
             >
               <i
                 className={isOpen && !folding ? 'fa-regular fa-folder-open' : 'fa-regular fa-folder'}
@@ -2392,14 +2780,6 @@ export function NotesRail(): React.JSX.Element {
         out.push(...folderBranch(f, depth + 1))
       }
     }
-    if (!isStickyFolder(node.path)) {
-      for (const n of node.notes) {
-        // 根层日记(dailyNoteDir = '')没有目录行可挂,同样不逐篇铺开
-        if (isDailyNote(n.id, dailyDir)) continue
-        out.push(noteRow(n, depth, 'tree'))
-      }
-    }
-    for (const f of node.files) out.push(fileRow(f, depth))
     return out
   }
 
@@ -2524,7 +2904,6 @@ export function NotesRail(): React.JSX.Element {
         onScroll={onListScroll}
         onPointerMove={onListPointerMove}
         onPointerLeave={onListPointerLeave}
-        onDragOver={onListDragOver}
       >
         <div ref={hoverPillRef} className="notes-rail-hover" aria-hidden="true" />
         <div ref={selectionPillRef} className="notes-rail-selection" aria-hidden="true" />
@@ -2627,15 +3006,7 @@ export function NotesRail(): React.JSX.Element {
             子目录从目录行 hover 出来的按钮建,不需要再占一个常驻入口。 */}
         {/* 根层投放条:只在拖拽时出现,并明确写着「移到最外层」 */}
         {draggingId !== null && canDropInto('') && (
-          <div
-            className={'notes-rootdrop' + (dropTarget === '' ? ' active' : '')}
-            onDragOver={(e) => {
-              e.preventDefault()
-              e.dataTransfer.dropEffect = 'move'
-              setDropTarget('')
-            }}
-            onDrop={(e) => finishDrop(e, '')}
-          >
+          <div className={'notes-rootdrop' + (dropTarget === '' ? ' active' : '')}>
             <i className="fa-solid fa-arrow-turn-up" />
             <span>{t('notes.move.toRoot')}</span>
           </div>

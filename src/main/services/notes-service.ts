@@ -20,6 +20,15 @@ import {
 } from 'node:fs'
 import { extname, join } from 'node:path'
 import { resolveAssetRel } from '../domains/note-asset'
+import {
+  dropNotesOrder,
+  notesOrderSig,
+  readNotesOrder,
+  repathNotesOrder,
+  sanitizeNotesOrder,
+  writeNotesOrder,
+  type NotesTreeOrder
+} from './notes-order'
 import { resolveExternalPath } from './notes-protocol'
 import {
   MAX_ASSET_BYTES,
@@ -172,6 +181,11 @@ export interface NotesService {
   importPaths(input: NoteImportInput): Promise<NoteImportResult>
   /** 白板外部文件在这台电脑上还在不在。不读内容,不跟随符号链接。 */
   probeExternal(input: NoteExternalProbeInput): NoteExternalProbeResult
+  /**
+   * 保存目录树的自定义顺序(整份替换)。返回实际写下去的顺序。
+   * 输入不合法时抛错;顺序文件坏了不影响列表,这里只负责写。
+   */
+  saveOrder(folders: unknown): Promise<NotesTreeOrder>
   /** 文件相对路径 → 绝对路径;越界 / 根层 assets / 非普通文件返回 null */
   resolveNoteFile(rel: string): string | null
   /** 文件元信息与类型(不读内容);不存在/越界 → null */
@@ -265,6 +279,26 @@ export function createNotesService(opts: {
   let lastFolders: string[] = []
   /** 上一次扫描看到的文件签名(path:mtime:size);文件行没有正文可比对,靠它发现变化 */
   let lastFilesSig = ''
+  /** 上一次扫描看到的顺序文件签名;null = 还没扫过。外部改了顺序文件也要刷新界面 */
+  let lastOrderSig: string | null = null
+
+  /**
+   * 改名 / 移动 / 删除之后改写顺序文件里的路径。
+   * 没有顺序文件、或改写后没变化时不写 —— 没拖过的库里不该凭空多出一个文件。
+   */
+  function updateOrder(fn: (order: NotesTreeOrder) => NotesTreeOrder): void {
+    const dir = opts.getDir()
+    if (notesOrderSig(dir) === '') return
+    try {
+      const before = readNotesOrder(dir)
+      const after = fn(before)
+      if (JSON.stringify(before) === JSON.stringify(after)) return
+      writeNotesOrder(dir, after)
+      lastOrderSig = notesOrderSig(dir)
+    } catch (err) {
+      log(`顺序文件更新失败:${String(err)}`)
+    }
+  }
 
   let watcher: DebouncedDirWatcher | null = null
 
@@ -504,6 +538,7 @@ export function createNotesService(opts: {
     changed: string[]
     foldersChanged: boolean
     filesChanged: boolean
+    orderChanged: boolean
   } {
     const dir = opts.getDir()
     const changed: string[] = []
@@ -523,11 +558,13 @@ export function createNotesService(opts: {
           dir,
           truncated: 0,
           truncatedFiles: 0,
+          order: {},
           error: `无法创建笔记目录:${String(err)}`
         },
         changed,
         foldersChanged: false,
-        filesChanged: false
+        filesChanged: false,
+        orderChanged: false
       }
     }
 
@@ -550,11 +587,13 @@ export function createNotesService(opts: {
           dir,
           truncated: 0,
           truncatedFiles: 0,
+          order: {},
           error: `无法读取笔记目录:${String(err)}`
         },
         changed,
         foldersChanged: false,
-        filesChanged: false
+        filesChanged: false,
+        orderChanged: false
       }
     }
 
@@ -644,6 +683,10 @@ export function createNotesService(opts: {
     const filesChanged = filesSig !== lastFilesSig
     lastFilesSig = filesSig
 
+    const orderSig = notesOrderSig(dir)
+    const orderChanged = lastOrderSig !== null && orderSig !== lastOrderSig
+    lastOrderSig = orderSig
+
     const all = [...index.values()].map((e) => e.meta)
     all.sort((a, b) => b.mtimeMs - a.mtimeMs)
     const notes = all.slice(0, MAX_NOTES)
@@ -655,11 +698,13 @@ export function createNotesService(opts: {
         dir,
         truncated: all.length - notes.length,
         truncatedFiles: extraFiles,
+        order: readNotesOrder(dir),
         error: null
       },
       changed,
       foldersChanged,
-      filesChanged
+      filesChanged,
+      orderChanged
     }
   }
 
@@ -705,6 +750,17 @@ export function createNotesService(opts: {
 
     async list() {
       return scan().payload
+    },
+
+    async saveOrder(folders) {
+      const clean = sanitizeNotesOrder(folders)
+      if (clean === null) throw new Error('顺序格式不对')
+      const dir = opts.getDir()
+      mkdirSync(dir, { recursive: true })
+      const written = writeNotesOrder(dir, clean)
+      // 自己写的不算外部改动
+      lastOrderSig = notesOrderSig(dir)
+      return written
     },
 
     async read(id) {
@@ -935,6 +991,7 @@ export function createNotesService(opts: {
         index.delete(id)
         lastKnownRevision.delete(id)
         const parsed = readFresh(finalId)!
+        updateOrder((order) => repathNotesOrder(order, 'note', id, finalId))
         const retargeted = retargetBoards([{ from: `${id}.md`, to: `${finalId}.md` }])
         log(`renamed ${id}.md → ${finalId}.md${bumped ? '(撞名,已加序号)' : ''}`)
         return {
@@ -982,6 +1039,7 @@ export function createNotesService(opts: {
           lastKnownRevision.delete(key)
         }
       }
+      updateOrder((order) => dropNotesOrder(order, 'folder', id))
       log(`removed folder ${id}/`)
       return { ok: true, removed: true }
     },
@@ -1004,6 +1062,7 @@ export function createNotesService(opts: {
       renameSync(abs, join(dir, next))
 
       reprefixIndex(id, next)
+      updateOrder((order) => repathNotesOrder(order, 'folder', id, next))
       const retargeted = retargetBoards([{ from: id, to: next, prefix: true }])
       log(`renamed folder ${id}/ → ${next}/`)
       return { id: next, ...(retargeted.length > 0 ? { retargeted } : {}) }
@@ -1076,6 +1135,7 @@ export function createNotesService(opts: {
         return { ok: false, message: `移动失败:${String(err)}` }
       }
       if (kind !== 'file') reprefixIndex(id, next)
+      updateOrder((order) => repathNotesOrder(order, kind, id, next))
 
       // ⚠ 因撞名而改名时,必须把 frontmatter 的 title 一起改掉。
       // 不改的话 title 与文件名就不一致了 —— 而渲染层在标题失焦时会调用 syncFileName,
@@ -1248,6 +1308,12 @@ export function createNotesService(opts: {
         return { ok: false, kind: 'io', message: `重命名失败:${String(err)}` }
       }
       log(`renamed file ${oldRel} -> ${newRel}`)
+      // 改成 .md 之后它在列表里是笔记,旧的文件 token 不再对应任何行
+      updateOrder((order) =>
+        newRel.toLowerCase().endsWith('.md')
+          ? dropNotesOrder(order, 'file', oldRel)
+          : repathNotesOrder(order, 'file', oldRel, newRel)
+      )
       const retargeted = retargetBoards([{ from: oldRel, to: newRel }])
       try {
         return {
@@ -1422,6 +1488,7 @@ export function createNotesService(opts: {
           mkdirSync(trashDir, { recursive: true })
           renameSync(abs, join(trashDir, `${compactStamp(now())}-${baseNameOf(abs)}`))
         }
+        updateOrder((order) => dropNotesOrder(order, 'file', String(rel)))
         log(`removed file ${rel}`)
         return { ok: true }
       } catch (err) {
@@ -1450,6 +1517,7 @@ export function createNotesService(opts: {
       }
       index.delete(id)
       lastKnownRevision.delete(id)
+      updateOrder((order) => dropNotesOrder(order, 'note', id))
       log(`removed ${id}.md`)
       return { ok: true, removed: true }
     },
@@ -1543,10 +1611,12 @@ export function createNotesService(opts: {
         recursive: true,
         onChange: () => {
           for (const cb of dirListeners) cb()
-          const { changed, foldersChanged, filesChanged } = scan()
+          const { changed, foldersChanged, filesChanged, orderChanged } = scan()
           // 目录 / 文件变化也要上报:新建一个空目录、丢进一个 PDF 时没有任何笔记 id 可带,
-          // 但界面必须刷新出它
-          if (changed.length > 0 || foldersChanged || filesChanged) opts.onExternalChange?.(changed)
+          // 但界面必须刷新出它。顺序文件被外部改了(同步、手改)同样要刷新。
+          if (changed.length > 0 || foldersChanged || filesChanged || orderChanged) {
+            opts.onExternalChange?.(changed)
+          }
         },
         log
       })

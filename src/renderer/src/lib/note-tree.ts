@@ -81,6 +81,64 @@ export function buildNoteTree(
   return root
 }
 
+/** 目录树一层里的一项:子目录、笔记、文件混在同一条顺序里 */
+export type TreeLevelEntry =
+  | { kind: 'folder'; token: string; folder: NoteFolderNode }
+  | { kind: 'note'; token: string; note: NoteMeta }
+  | { kind: 'file'; token: string; file: NoteFileMeta }
+
+export function treeToken(kind: 'folder' | 'note' | 'file', id: string): string {
+  return `${kind === 'folder' ? 'd' : kind === 'note' ? 'n' : 'f'}:${id}`
+}
+
+/**
+ * 一层的显示顺序。
+ *
+ * 没有保存顺序:目录(按名称)、笔记(按传入顺序,调用方已按创建时间排好)、文件(按名称),和以前一样。
+ * 有保存顺序:不在顺序里的条目排在最上面(它们之间仍按默认顺序),其余按保存的顺序;
+ * 顺序里已经不存在的条目丢掉。便签、日记这类不在树里显示的条目由调用方先过滤掉。
+ */
+export function orderTreeLevel(
+  node: NoteFolderNode,
+  saved: readonly string[] | undefined,
+  hide: { folder?: (path: string) => boolean; note?: (id: string) => boolean } = {}
+): TreeLevelEntry[] {
+  const defaults: TreeLevelEntry[] = [
+    ...node.folders
+      .filter((f) => hide.folder?.(f.path) !== true)
+      .map((folder): TreeLevelEntry => ({ kind: 'folder', token: treeToken('folder', folder.path), folder })),
+    ...node.notes
+      .filter((n) => hide.note?.(n.id) !== true)
+      .map((note): TreeLevelEntry => ({ kind: 'note', token: treeToken('note', note.id), note })),
+    ...node.files.map((file): TreeLevelEntry => ({ kind: 'file', token: treeToken('file', file.path), file }))
+  ]
+  if (saved === undefined) return defaults
+  const byToken = new Map(defaults.map((e) => [e.token, e]))
+  const placed = new Set<string>()
+  const ordered: TreeLevelEntry[] = []
+  for (const token of saved) {
+    const hit = byToken.get(token)
+    if (hit === undefined || placed.has(token)) continue
+    placed.add(token)
+    ordered.push(hit)
+  }
+  return [...defaults.filter((e) => !placed.has(e.token)), ...ordered]
+}
+
+/**
+ * 把 token 插到某一层顺序的指定位置。
+ * `before` 是要插到它前面的 token;null = 放到末尾。token 原来在这一层里就先拿掉再插。
+ */
+export function insertTreeToken(level: readonly string[], token: string, before: string | null): string[] {
+  const rest = level.filter((t) => t !== token)
+  // 插到自己前面等于没动:不要把它甩到末尾
+  if (before === token) return [...level]
+  if (before === null) return [...rest, token]
+  const at = rest.indexOf(before)
+  if (at < 0) return [...rest, token]
+  return [...rest.slice(0, at), token, ...rest.slice(at)]
+}
+
 /** 某个 id 的所有祖先目录(不含自身):`a/b/c` → `['a', 'a/b']` */
 export function ancestorsOf(id: string): string[] {
   const out: string[] = []

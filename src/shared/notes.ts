@@ -810,6 +810,11 @@ export interface NotesListPayload {
   truncated: number
   /** 因上限未列出的文件数 */
   truncatedFiles: number
+  /**
+   * 目录树自定义顺序:父目录路径(根层 '') → 这一层的 token(`d:` 目录 / `n:` 笔记 / `f:` 文件)。
+   * 没有的层按默认顺序显示。来自笔记库里的 `.launcher-notes-order.json`。
+   */
+  order: Record<string, string[]>
   /** 扫描失败原因 —— 「扫描挂了」与「真的没有笔记」不能长得一样 */
   error: string | null
 }

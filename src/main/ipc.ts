@@ -452,6 +452,7 @@ export function registerIpc(deps: IpcDeps): void {
         kind: input?.kind as 'note' | 'folder' | 'file'
       })
   )
+  ipcMain.handle(IPC.notesSaveOrder, (_e, folders: unknown) => deps.notes.saveOrder(folders))
   ipcMain.handle(IPC.notesImport, (_e, input: NoteImportInput) =>
     deps.notes.importPaths({
       target: String(input?.target ?? ''),
