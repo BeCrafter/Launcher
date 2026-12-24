@@ -2,7 +2,9 @@
 // 空闲时轨道不动，火箭沿箭身往右上前探，尾焰沿焰身略加长、略加粗后再收回。
 // 空闲时轨道降到大约一半透明度，尾焰从根部过渡到焰尖最亮，避免和轨道糊成一块。
 // 空闲时再按当前尾焰外扩一圈，挖掉贴着尾焰的轨道，缝跟着尾焰变长变粗。
-// 轨道转动、点击和减少动态效果的固定姿势里，轨道回到全亮，并且保持整圈，不挖。
+// 轨道转动、点击和减少动态效果的固定姿势里，按前后关系上色：
+// 靠近尾焰的一段压在尾焰前面并保持高亮，靠近箭尖的一段退到箭体后面并变暗，中间沿轨道渐变。
+// 轨道不画到箭身上。箭尖和轨道交接处留出更宽一点的缝，轨道末端渐隐，不硬切。
 // 忙碌时缺口绕火箭转。轨道粗细跟模板图一致。
 // 菜单栏按 20pt 出图（40px @2x）。四周留透明边：
 // 空闲前探到顶、尾焰放到最长时，箭尖和焰尖都留在画布里面，焰尖仍收成尖。
@@ -35,6 +37,15 @@ const IDLE_THICK = 20
 // 模板图只能改透明度。空闲轨道大约一半，焰根略暗，焰尖保持最亮。
 const IDLE_ORBIT_OPACITY = 0.48
 const FLAME_ROOT_OPACITY = 0.58
+// 转动时模板图只能改透明度。尾焰一侧保持全亮，箭尖一侧收到还能看见的暗度。
+const ORBIT_BACK_OPACITY = 0.4
+// 箭尖这一段才挖缝。再往后会挖到箭身侧面，轨道会断得太开。
+const NOSE_SPAN = 0.38
+// 比上一版略宽。缩到 40px 后，箭尖和轨道之间大约空出两个像素。
+// 再宽，箭尖旁边的弧会断得太开。
+const NOSE_GAP = 72
+// 缝外再留一段渐隐。轨道靠近箭尖时先变淡，再进入空隙，末端不硬切。
+const NOSE_FADE = 28
 // 裁切后的内容约 853px，缩到 32px 时约 27 个源图像素合 1px。
 // 空闲静止时尾焰和轨道本来就隔着约 30px，缩完仍会贴在一起。
 // 间隙按大约 2px（32px 图）取，缩到 16px 后还能看出缝。再宽，左下那段弧容易被挖断。
@@ -435,7 +446,81 @@ function dilateMask(mask, w, h, radius) {
   return out
 }
 
-function renderCrop(orbit, hull, flame, w, h, cx, cy, box, rotDeg, orbitOpacity, gap) {
+function smoothstep(edge0, edge1, x) {
+  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)))
+  return t * t * (3 - 2 * t)
+}
+
+function axisSpan(mask, w, h, axis) {
+  let min = Infinity
+  let max = -Infinity
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (mask[y * w + x] < 16) continue
+      const along = (x - axis.nose.x) * axis.ux + (y - axis.nose.y) * axis.uy
+      if (along < min) min = along
+      if (along > max) max = along
+    }
+  }
+  return { min, max }
+}
+
+function orbitFront(x, y, axis, span) {
+  // 0 在箭尖，1 在尾焰。轨道绕火箭转，前后关系跟火箭走，不跟着缺口转。
+  const along = (x - axis.nose.x) * axis.ux + (y - axis.nose.y) * axis.uy
+  const t = (along - span.min) / Math.max(1, span.max - span.min)
+  return smoothstep(0.08, 0.92, t)
+}
+
+function noseMask(hull, w, h, axis, span) {
+  const out = new Uint8Array(w * h)
+  const limit = span.min + (span.max - span.min) * NOSE_SPAN
+  // 只取箭尖这一头。箭身和尾翼不进这张蒙版，免得侧面的轨道也被挖开。
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x
+      if (hull[i] < 80) continue
+      const along = (x - axis.nose.x) * axis.ux + (y - axis.nose.y) * axis.uy
+      if (along > limit) continue
+      out[i] = 255
+    }
+  }
+  return out
+}
+
+function noseCut(hull, w, h, axis, span) {
+  const nose = noseMask(hull, w, h, axis, span)
+  const reach = NOSE_GAP + NOSE_FADE
+  const r = Math.ceil(reach)
+  const dist = new Float32Array(w * h).fill(reach + 1)
+  // 只从箭尖往外量距离。缝里面挖空，缝外一小段把轨道收淡。
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (nose[y * w + x] < 80) continue
+      const y0 = Math.max(0, y - r)
+      const y1 = Math.min(h - 1, y + r)
+      const x0 = Math.max(0, x - r)
+      const x1 = Math.min(w - 1, x + r)
+      for (let yy = y0; yy <= y1; yy++) {
+        const dy = yy - y
+        for (let xx = x0; xx <= x1; xx++) {
+          const d = Math.hypot(xx - x, dy)
+          const i = yy * w + xx
+          if (d < dist[i]) dist[i] = d
+        }
+      }
+    }
+  }
+  const out = new Uint8Array(w * h)
+  for (let i = 0; i < out.length; i++) {
+    if (dist[i] <= NOSE_GAP) out[i] = 0
+    else if (dist[i] >= reach) out[i] = 255
+    else out[i] = Math.round((255 * (dist[i] - NOSE_GAP)) / NOSE_FADE)
+  }
+  return out
+}
+
+function renderCrop(orbit, hull, flame, w, h, cx, cy, box, rotDeg, orbitOpacity, gap, depth) {
   const rot = (-rotDeg * Math.PI) / 180
   const cos = Math.cos(rot)
   const sin = Math.sin(rot)
@@ -451,11 +536,24 @@ function renderCrop(orbit, hull, flame, w, h, cx, cy, box, rotDeg, orbitOpacity,
       let oa = sampleAlpha(orbit, w, h, sx, sy) * orbitOpacity
       // 空闲时轨道不转。挖在目标像素上，缝就跟着这一帧的尾焰走。
       if (gap && gap[y * w + x]) oa = 0
+      // 转动时箭尖外的缝是软的：里面挖空，边上把轨道收淡。
+      if (depth?.cut) oa *= depth.cut[y * w + x] / 255
       const fa = flame[y * w + x]
       const ha = hull[y * w + x]
-      // 箭体压在尾焰上，尾焰压在剩下的轨道上。
-      const a = Math.round(over(ha, over(fa, oa)))
-      rgba[((y - box.y0) * cw + (x - box.x0)) * 4 + 3] = Math.min(255, a)
+      let a
+      if (depth) {
+        const front = orbitFront(x, y, depth.axis, depth.span)
+        oa *= ORBIT_BACK_OPACITY + (1 - ORBIT_BACK_OPACITY) * front
+        // 后面：箭体和尾焰盖住轨道。前面：轨道压过尾焰，箭体仍盖住轨道。
+        // 箭体始终盖住轨道，重叠处不把轨道画到箭身上。
+        const behind = over(ha, over(fa, oa))
+        const ahead = over(ha, over(oa, fa))
+        a = behind + (ahead - behind) * front
+      } else {
+        // 箭体压在尾焰上，尾焰压在剩下的轨道上。
+        a = over(ha, over(fa, oa))
+      }
+      rgba[((y - box.y0) * cw + (x - box.x0)) * 4 + 3] = Math.min(255, Math.round(a))
     }
   }
   return { cw, ch, rgba }
@@ -696,12 +794,13 @@ function emitFrame(
   base,
   pose = { launch: 0, flame: 0, thick: 0 },
   orbitOpacity = 1,
-  cutOrbit = false
+  cutOrbit = false,
+  depth = null
 ) {
   const { hull, placed, shaded } = placeLayers(rocket, flame, w, h, axis, flameShift, pose)
   // 轮廓用降亮前的尾焰。焰根被压暗后，按透明度取边会少挖一圈。
   const gap = cutOrbit ? dilateMask(placed, w, h, IDLE_GAP) : null
-  const crop = renderCrop(orbit, hull, shaded, w, h, cx, cy, box, rotDeg, orbitOpacity, gap)
+  const crop = renderCrop(orbit, hull, shaded, w, h, cx, cy, box, rotDeg, orbitOpacity, gap, depth)
   const cropPath = join(work, `${base}-crop.png`)
   writeFileSync(cropPath, encodePng(crop.cw, crop.ch, crop.rgba))
   writeTemplate(work, cropPath, TRAY_PT, join(TRAY_DIR, `${base}.png`))
@@ -734,6 +833,15 @@ try {
   box = includeBounds(box, layerBounds(peak.hull, peak.shaded, big.w, big.h))
   box = includeBounds(box, layerBounds(stretched.hull, stretched.shaded, big.w, big.h))
   box = padBox(box, big.w, big.h)
+  // 前后跨度按静止箭身和尾焰取。转动时火箭不挪，跨度不用每帧重算。
+  const depthSpan = axisSpan(rocket, big.w, big.h, axis)
+  // 转动时火箭不挪，箭尖外的缝可以只算一次。
+  const restHull = placeLayers(rocket, flame, big.w, big.h, axis, 0, {
+    launch: 0,
+    flame: 0,
+    thick: 0
+  }).hull
+  const depth = { axis, span: depthSpan, cut: noseCut(restHull, big.w, big.h, axis, depthSpan) }
 
   for (let i = 0; i < IDLE_FRAMES; i++) {
     emitFrame(
@@ -755,16 +863,52 @@ try {
       true
     )
   }
-  emitFrame(work, orbit, rocket, flame, big.w, big.h, cx, cy, box, 0, 0, axis, 'loop-00')
+  emitFrame(work, orbit, rocket, flame, big.w, big.h, cx, cy, box, 0, 0, axis, 'loop-00', undefined, 1, false, depth)
   for (let i = 1; i < LOOP_FRAMES; i++) {
     const flameShift = i >= 6 ? -FLAME_SHIFT : 0
-    emitFrame(work, orbit, rocket, flame, big.w, big.h, cx, cy, box, (360 * i) / LOOP_FRAMES, flameShift, axis, `loop-${String(i).padStart(2, '0')}`)
+    emitFrame(
+      work,
+      orbit,
+      rocket,
+      flame,
+      big.w,
+      big.h,
+      cx,
+      cy,
+      box,
+      (360 * i) / LOOP_FRAMES,
+      flameShift,
+      axis,
+      `loop-${String(i).padStart(2, '0')}`,
+      undefined,
+      1,
+      false,
+      depth
+    )
   }
   for (let i = 0; i < CLICK_FRAMES; i++) {
     const flameShift = i < 4 ? FLAME_SHIFT : 0
-    emitFrame(work, orbit, rocket, flame, big.w, big.h, cx, cy, box, (360 * i) / CLICK_FRAMES, flameShift, axis, `click-${String(i).padStart(2, '0')}`)
+    emitFrame(
+      work,
+      orbit,
+      rocket,
+      flame,
+      big.w,
+      big.h,
+      cx,
+      cy,
+      box,
+      (360 * i) / CLICK_FRAMES,
+      flameShift,
+      axis,
+      `click-${String(i).padStart(2, '0')}`,
+      undefined,
+      1,
+      false,
+      depth
+    )
   }
-  emitFrame(work, orbit, rocket, flame, big.w, big.h, cx, cy, box, 180, FLAME_SHIFT, axis, 'held')
+  emitFrame(work, orbit, rocket, flame, big.w, big.h, cx, cy, box, 180, FLAME_SHIFT, axis, 'held', undefined, 1, false, depth)
   console.log(`tray frames → ${TRAY_DIR}`)
 } finally {
   rmSync(work, { recursive: true, force: true })

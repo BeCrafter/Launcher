@@ -57,12 +57,36 @@ describe('tray animation frames', () => {
       for (let x = 0; x < 20; x++) tip = Math.max(tip, idle[y * 40 + x])
     }
     expect(tip).toBeGreaterThan(idleOrbit + 40)
-    // 转动和点击时轨道回到全亮，减少动态效果的固定姿势也一样。
+    // 转动和点击时，尾焰一侧的轨道回到全亮。箭尖一侧变暗，中间比两侧过渡。
     const held = alphaOf(join(tray, 'held@2x.png'), 40)
     const click = alphaOf(join(tray, 'click-00@2x.png'), 40)
-    // 固定姿势转了半圈，左侧中段是缺口，改看上沿。
-    expect(held[7 * 40 + 10]).toBeGreaterThan(180)
     expect(click[20 * 40 + 6]).toBeGreaterThan(180)
+    expect(click[6 * 40 + 18]).toBeLessThan(click[20 * 40 + 6] - 40)
+    expect(click[32 * 40 + 24]).toBeGreaterThan(click[20 * 40 + 6])
+    // 固定姿势转了半圈。上沿是轨道，靠近箭尖，所以比尾焰一侧暗。
+    expect(held[7 * 40 + 10]).toBeGreaterThan(80)
+    expect(held[7 * 40 + 10]).toBeLessThan(held[32 * 40 + 22] - 40)
+    // 箭尖保持完整，轨道不再盖到箭身上。
+    expect(held[10 * 40 + 31]).toBeGreaterThan(200)
+    // 箭尖和轨道交接处留缝：轨道在左，缝接近透明，箭尖在右。
+    expect(held[6 * 40 + 22]).toBeGreaterThan(60)
+    expect(held[6 * 40 + 25]).toBeLessThan(24)
+    expect(held[6 * 40 + 26]).toBeLessThan(24)
+    expect(held[6 * 40 + 29]).toBeGreaterThan(200)
+  })
+
+  it('转动时轨道从箭尖一侧渐亮到尾焰一侧，左侧弧也跟着过渡', () => {
+    const loop = alphaOf(join(tray, 'loop-00@2x.png'), 40)
+    const top = loop[6 * 40 + 18]
+    const upper = loop[12 * 40 + 6]
+    const mid = loop[20 * 40 + 6]
+    const lower = loop[26 * 40 + 6]
+    expect(top).toBeLessThan(upper)
+    expect(upper).toBeLessThan(mid)
+    expect(mid).toBeLessThanOrEqual(lower)
+    expect(lower).toBeGreaterThan(220)
+    // 尾焰和轨道相接的地方保持高亮，没有被一起压暗。
+    expect(loop[32 * 40 + 15]).toBeGreaterThan(220)
   })
 
   it('空闲时尾焰和轨道之间留缝，缝跟着尾焰外移；转动时轨道仍连着', () => {
