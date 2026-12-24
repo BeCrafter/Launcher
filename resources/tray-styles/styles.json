@@ -1,7 +1,8 @@
 {
-  "active": "orbit-depth",
+  "active": "orbit-ellipse",
   "styles": {
     "orbit-flat": "转动时轨道整圈全亮，不按前后明暗，箭尖也不留缝",
-    "orbit-depth": "转动时轨道按前后明暗，箭尖交接处留缝并渐隐"
+    "orbit-depth": "转动时轨道按前后明暗，箭尖交接处留缝并渐隐",
+    "orbit-ellipse": "外围后仰椭圆轨道，火箭穿环探出，按前后透视明暗与箭尖留缝"
   }
 }

@@ -2,13 +2,15 @@
 // 空闲时轨道不动，火箭沿箭身往右上前探，尾焰沿焰身略加长、略加粗后再收回。
 // 空闲时轨道降到大约一半透明度，尾焰从根部过渡到焰尖最亮，避免和轨道糊成一块。
 // 空闲时再按当前尾焰外扩一圈，挖掉贴着尾焰的轨道，缝跟着尾焰变长变粗。
-// 轨道转动、点击和减少动态效果的固定姿势里，有两套样式，用标识区分：
-// orbit-flat：轨道整圈全亮，不按前后明暗，箭尖也不留缝。
-// orbit-depth：靠近尾焰的一段保持高亮，靠近箭尖的一段变暗，中间沿轨道渐变。
+// 轨道有三套样式，用标识区分：
+// orbit-flat：正圆轨道，转动时整圈全亮，不按前后明暗，箭尖也不留缝。
+// orbit-depth：正圆轨道，转动时靠近尾焰的一段保持高亮、靠近箭尖的一段变暗，箭尖交接处留缝渐隐。
+// orbit-ellipse：外围后仰椭圆轨道（方案 A），火箭从环中穿出，沿 3D 斜环巡航，按前后透视明暗与箭尖留缝。
 // 轨道不画到箭身上。箭尖和轨道交接处留出更宽一点的缝，轨道末端渐隐，不硬切。
-// 两套帧都留在 resources/tray-styles/<标识>/。菜单栏实际读取的是 tray/。
-// 切换：node scripts/gen-tray-frames.mjs --use orbit-flat
-// 重出某一套：node scripts/gen-tray-frames.mjs --style orbit-depth
+// 所有样式帧都留在 resources/tray-styles/<标识>/。菜单栏实际读取的是 tray/。
+// 切换：node scripts/gen-tray-frames.mjs --use orbit-ellipse
+// 重出某一套：node scripts/gen-tray-frames.mjs --style orbit-ellipse
+// 交互对比与调参页：docs/research/tray-orbit-styles.html
 // 忙碌时缺口绕火箭转。轨道粗细跟模板图一致。
 // 菜单栏按 20pt 出图（40px @2x）。四周留透明边：
 // 空闲前探到顶、尾焰放到最长时，箭尖和焰尖都留在画布里面，焰尖仍收成尖。
@@ -27,10 +29,11 @@ const OUT_DIR = join(ROOT, '../resources/logo/rocketOrbit2')
 const APP_TRAY = join(OUT_DIR, 'tray')
 const STYLE_ROOT = join(ROOT, '../resources/tray-styles')
 const STYLE_FILE = join(STYLE_ROOT, 'styles.json')
-// 转动时的两套样式。空闲帧两套相同，差别只在 loop、click 和 held。
+// 三套样式：两套正圆（orbit-flat / orbit-depth）和一套外围后仰椭圆（orbit-ellipse）。
 const STYLES = {
   'orbit-flat': '转动时轨道整圈全亮，不按前后明暗，箭尖也不留缝',
-  'orbit-depth': '转动时轨道按前后明暗，箭尖交接处留缝并渐隐'
+  'orbit-depth': '转动时轨道按前后明暗，箭尖交接处留缝并渐隐',
+  'orbit-ellipse': '外围后仰椭圆轨道，火箭穿环探出，按前后透视明暗与箭尖留缝'
 }
 
 function argValue(flag) {
@@ -53,9 +56,9 @@ function readActiveStyle() {
     const active = JSON.parse(readFileSync(STYLE_FILE, 'utf8')).active
     if (STYLES[active]) return active
   } catch {
-    // 还没写下当前样式时，菜单栏继续用 orbit-depth。
+    // 还没写下当前样式时，菜单栏默认用 orbit-ellipse。
   }
-  return 'orbit-depth'
+  return 'orbit-ellipse'
 }
 
 function writeActiveStyle(active) {
@@ -120,6 +123,29 @@ const FLAME_EDGE = 24
 const TRAY_PT = 20
 const TRAY_PX = TRAY_PT * 2
 const TRAY_MARGIN = 2
+// orbit-ellipse（方案 A：外围后仰椭圆）在 160×160 正方形参考系里的参数。
+// 在最终正方形输出坐标系里做距离场光栅化，再按 crop 比例映射回 1024px 超采样画布，
+// 缩到 20pt / 40px 后扁率和倾角保持严格一致，不受原图非正方形裁切框拉伸影响。
+const ELLIPSE_REF = 160
+const ELLIPSE_REF_MARGIN = (TRAY_MARGIN / TRAY_PX) * ELLIPSE_REF
+const ELLIPSE_REF_INNER = ELLIPSE_REF - ELLIPSE_REF_MARGIN * 2
+const ELLIPSE_CX = 79.5
+const ELLIPSE_CY = 78
+const ELLIPSE_RX = 65.5
+const ELLIPSE_ASPECT = 0.72
+const ELLIPSE_TILT_DEG = 40
+const ELLIPSE_HEAD_BASE_DEG = 230
+const ELLIPSE_ARC_DEG = 298
+const ELLIPSE_STROKE = 10.5
+const ELLIPSE_PERSP_SCALE = 0.12
+const ELLIPSE_FRONT_OPACITY = 1
+const ELLIPSE_BACK_OPACITY = 0.36
+const ELLIPSE_IDLE_FRONT_OPACITY = 0.56
+const ELLIPSE_IDLE_BACK_OPACITY = 0.26
+// 椭圆短轴比正圆更贴近箭身。箭尖留缝收到约 1.3px 空隙 + 0.9px 渐隐（40px 图），
+// 既让后弧与箭尖干净分开，又不会在箭头转到右侧（loop-03 / click-02）时把箭头和弧身剪断。
+const ELLIPSE_NOSE_GAP = 30
+const ELLIPSE_NOSE_FADE = 18
 
 function sips(...args) {
   execFileSync('sips', args, { stdio: 'pipe' })
@@ -552,9 +578,9 @@ function noseMask(hull, w, h, axis, span) {
   return out
 }
 
-function noseCut(hull, w, h, axis, span) {
+function noseCut(hull, w, h, axis, span, gap = NOSE_GAP, fade = NOSE_FADE) {
   const nose = noseMask(hull, w, h, axis, span)
-  const reach = NOSE_GAP + NOSE_FADE
+  const reach = gap + fade
   const r = Math.ceil(reach)
   const dist = new Float32Array(w * h).fill(reach + 1)
   // 只从箭尖往外量距离。缝里面挖空，缝外一小段把轨道收淡。
@@ -577,11 +603,195 @@ function noseCut(hull, w, h, axis, span) {
   }
   const out = new Uint8Array(w * h)
   for (let i = 0; i < out.length; i++) {
-    if (dist[i] <= NOSE_GAP) out[i] = 0
+    if (dist[i] <= gap) out[i] = 0
     else if (dist[i] >= reach) out[i] = 255
-    else out[i] = Math.round((255 * (dist[i] - NOSE_GAP)) / NOSE_FADE)
+    else out[i] = Math.round((255 * (dist[i] - gap)) / fade)
   }
   return out
+}
+
+function ellipsePoint(cx, cy, rx, ry, cosT, sinT, theta) {
+  const ct = Math.cos(theta)
+  const st = Math.sin(theta)
+  const lx = rx * ct
+  const ly = ry * st
+  return {
+    x: cx + lx * cosT - ly * sinT,
+    y: cy + lx * sinT + ly * cosT,
+    tx: -rx * st * cosT - ry * ct * sinT,
+    ty: -rx * st * sinT + ry * ct * cosT,
+    z: st
+  }
+}
+
+function pointToSegmentDist(px, py, ax, ay, bx, by) {
+  const abx = bx - ax
+  const aby = by - ay
+  const len2 = abx * abx + aby * aby
+  const h = len2 > 0 ? Math.min(1, Math.max(0, ((px - ax) * abx + (py - ay) * aby) / len2)) : 0
+  return Math.hypot(px - (ax + abx * h), py - (ay + aby * h))
+}
+
+function sdTriangle(px, py, ax, ay, bx, by, cx, cy) {
+  const d = Math.min(
+    pointToSegmentDist(px, py, ax, ay, bx, by),
+    pointToSegmentDist(px, py, bx, by, cx, cy),
+    pointToSegmentDist(px, py, cx, cy, ax, ay)
+  )
+  const c1 = (bx - ax) * (py - ay) - (by - ay) * (px - ax)
+  const c2 = (cx - bx) * (py - by) - (cy - by) * (px - bx)
+  const c3 = (ax - cx) * (py - cy) - (ay - cy) * (px - cx)
+  const inside = (c1 >= 0 && c2 >= 0 && c3 >= 0) || (c1 <= 0 && c2 <= 0 && c3 <= 0)
+  return inside ? -d : d
+}
+
+/**
+ * 在 crop 像素栅格上光栅化方案 A（外围后仰椭圆弧 + 顺时针箭头）的实心轮廓蒙版。
+ * 所有线段与箭头按最大覆盖度合并，零段间叠黑，抗锯齿直接在 1024px 超采样画布完成。
+ */
+function rasterizeEllipseOrbit(box, rotDeg) {
+  const cw = box.x1 - box.x0 + 1
+  const ch = box.y1 - box.y0 + 1
+  const mask = new Uint8Array(cw * ch)
+  const radTilt = (ELLIPSE_TILT_DEG * Math.PI) / 180
+  const cosT = Math.cos(radTilt)
+  const sinT = Math.sin(radTilt)
+  const ry = ELLIPSE_RX * ELLIPSE_ASPECT
+  const headRad = ((ELLIPSE_HEAD_BASE_DEG + rotDeg) * Math.PI) / 180
+  const arcRad = (ELLIPSE_ARC_DEG * Math.PI) / 180
+  const tailRad = headRad - arcRad
+  const aa = 0.25
+
+  const toLx = (u) => ((u - ELLIPSE_REF_MARGIN) / ELLIPSE_REF_INNER) * cw - 0.5
+  const toLy = (v) => ((v - ELLIPSE_REF_MARGIN) / ELLIPSE_REF_INNER) * ch - 0.5
+  const toU = (lx) => ELLIPSE_REF_MARGIN + ((lx + 0.5) / cw) * ELLIPSE_REF_INNER
+  const toV = (ly) => ELLIPSE_REF_MARGIN + ((ly + 0.5) / ch) * ELLIPSE_REF_INNER
+
+  const steps = 128
+  const dTheta = arcRad / steps
+  const radiusAt = (theta, frac) => {
+    const taper = frac < 0.08 ? 0.65 + 0.35 * (frac / 0.08) : 1
+    return 0.5 * ELLIPSE_STROKE * (1 + ELLIPSE_PERSP_SCALE * Math.sin(theta)) * taper
+  }
+
+  let prev = ellipsePoint(ELLIPSE_CX, ELLIPSE_CY, ELLIPSE_RX, ry, cosT, sinT, tailRad)
+  let prevR = radiusAt(tailRad, 0)
+  for (let s = 1; s <= steps; s++) {
+    const theta = tailRad + s * dTheta
+    const cur = ellipsePoint(ELLIPSE_CX, ELLIPSE_CY, ELLIPSE_RX, ry, cosT, sinT, theta)
+    const curR = radiusAt(theta, s / steps)
+    const pad = Math.max(prevR, curR) + aa + 0.5
+    const x0 = Math.max(0, Math.floor(toLx(Math.min(prev.x, cur.x) - pad)))
+    const x1 = Math.min(cw - 1, Math.ceil(toLx(Math.max(prev.x, cur.x) + pad)))
+    const y0 = Math.max(0, Math.floor(toLy(Math.min(prev.y, cur.y) - pad)))
+    const y1 = Math.min(ch - 1, Math.ceil(toLy(Math.max(prev.y, cur.y) + pad)))
+    const abx = cur.x - prev.x
+    const aby = cur.y - prev.y
+    const len2 = abx * abx + aby * aby
+    for (let ly = y0; ly <= y1; ly++) {
+      const v = toV(ly)
+      const row = ly * cw
+      for (let lx = x0; lx <= x1; lx++) {
+        const u = toU(lx)
+        const h = len2 > 0 ? Math.min(1, Math.max(0, ((u - prev.x) * abx + (v - prev.y) * aby) / len2)) : 0
+        const d = Math.hypot(u - (prev.x + abx * h), v - (prev.y + aby * h))
+        const r = prevR + (curR - prevR) * h
+        const sdf = d - r
+        if (sdf >= aa) continue
+        const cov = sdf <= -aa ? 255 : Math.round((0.5 - sdf / (2 * aa)) * 255)
+        if (cov > mask[row + lx]) mask[row + lx] = cov
+      }
+    }
+    prev = cur
+    prevR = curR
+  }
+
+  // 顺时针燕尾箭头，与椭圆弧实心合并，零接缝。
+  const head = ellipsePoint(ELLIPSE_CX, ELLIPSE_CY, ELLIPSE_RX, ry, cosT, sinT, headRad)
+  const tLen = Math.hypot(head.tx, head.ty) || 1
+  const ux = head.tx / tLen
+  const uy = head.ty / tLen
+  const nx = -uy
+  const ny = ux
+  const scale = 1 + ELLIPSE_PERSP_SCALE * head.z
+  const tipLen = ELLIPSE_STROKE * 1.52 * scale
+  const backLen = ELLIPSE_STROKE * 0.58 * scale
+  const halfWing = ELLIPSE_STROKE * 1.15 * scale
+  const tipX = head.x + ux * tipLen
+  const tipY = head.y + uy * tipLen
+  const baseX = head.x - ux * backLen
+  const baseY = head.y - uy * backLen
+  const wingLX = baseX + nx * halfWing
+  const wingLY = baseY + ny * halfWing
+  const wingRX = baseX - nx * halfWing
+  const wingRY = baseY - ny * halfWing
+  const notchX = head.x - ux * (backLen * 0.18)
+  const notchY = head.y - uy * (backLen * 0.18)
+
+  const minU = Math.min(tipX, wingLX, wingRX, notchX) - aa - 0.5
+  const maxU = Math.max(tipX, wingLX, wingRX, notchX) + aa + 0.5
+  const minV = Math.min(tipY, wingLY, wingRY, notchY) - aa - 0.5
+  const maxV = Math.max(tipY, wingLY, wingRY, notchY) + aa + 0.5
+  const ax0 = Math.max(0, Math.floor(toLx(minU)))
+  const ax1 = Math.min(cw - 1, Math.ceil(toLx(maxU)))
+  const ay0 = Math.max(0, Math.floor(toLy(minV)))
+  const ay1 = Math.min(ch - 1, Math.ceil(toLy(maxV)))
+  for (let ly = ay0; ly <= ay1; ly++) {
+    const v = toV(ly)
+    const row = ly * cw
+    for (let lx = ax0; lx <= ax1; lx++) {
+      const u = toU(lx)
+      const sdf = Math.min(
+        sdTriangle(u, v, tipX, tipY, wingLX, wingLY, notchX, notchY),
+        sdTriangle(u, v, tipX, tipY, notchX, notchY, wingRX, wingRY)
+      )
+      if (sdf >= aa) continue
+      const cov = sdf <= -aa ? 255 : Math.round((0.5 - sdf / (2 * aa)) * 255)
+      if (cov > mask[row + lx]) mask[row + lx] = cov
+    }
+  }
+  return mask
+}
+
+function renderEllipseCrop(ellipseMask, hull, flame, w, box, gap, cut, isIdle) {
+  const cw = box.x1 - box.x0 + 1
+  const ch = box.y1 - box.y0 + 1
+  const rgba = Buffer.alloc(cw * ch * 4)
+  const radTilt = (ELLIPSE_TILT_DEG * Math.PI) / 180
+  const dnx = -Math.sin(radTilt)
+  const dny = Math.cos(radTilt)
+  const span = ELLIPSE_RX * ELLIPSE_ASPECT * 1.06
+  const frontAlpha = isIdle ? ELLIPSE_IDLE_FRONT_OPACITY : ELLIPSE_FRONT_OPACITY
+  const backAlpha = isIdle ? ELLIPSE_IDLE_BACK_OPACITY : ELLIPSE_BACK_OPACITY
+
+  for (let ly = 0; ly < ch; ly++) {
+    const y = box.y0 + ly
+    const v = ELLIPSE_REF_MARGIN + ((ly + 0.5) / ch) * ELLIPSE_REF_INNER
+    const row = ly * cw
+    const fullRow = y * w
+    for (let lx = 0; lx < cw; lx++) {
+      const x = box.x0 + lx
+      const u = ELLIPSE_REF_MARGIN + ((lx + 0.5) / cw) * ELLIPSE_REF_INNER
+      const proj = ((u - ELLIPSE_CX) * dnx + (v - ELLIPSE_CY) * dny) / span
+      const front = Math.min(1, Math.max(0, (proj + 1) * 0.5))
+      let oa = ellipseMask[row + lx] * (backAlpha + (frontAlpha - backAlpha) * front)
+      const fi = fullRow + x
+      if (gap && gap[fi]) oa = 0
+      if (cut) oa *= cut[fi] / 255
+      const fa = flame[fi]
+      const ha = hull[fi]
+      let a
+      if (isIdle) {
+        a = over(ha, over(fa, oa))
+      } else {
+        const behind = over(ha, over(fa, oa))
+        const ahead = over(ha, over(oa, fa))
+        a = behind + (ahead - behind) * front
+      }
+      rgba[(row + lx) * 4 + 3] = Math.min(255, Math.round(a))
+    }
+  }
+  return { cw, ch, rgba }
 }
 
 function renderCrop(orbit, hull, flame, w, h, cx, cy, box, rotDeg, orbitOpacity, gap, depth) {
@@ -859,12 +1069,15 @@ function emitFrame(
   pose = { launch: 0, flame: 0, thick: 0 },
   orbitOpacity = 1,
   cutOrbit = false,
-  depth = null
+  depth = null,
+  ellipseMask = null
 ) {
   const { hull, placed, shaded } = placeLayers(rocket, flame, w, h, axis, flameShift, pose)
   // 轮廓用降亮前的尾焰。焰根被压暗后，按透明度取边会少挖一圈。
   const gap = cutOrbit ? dilateMask(placed, w, h, IDLE_GAP) : null
-  const crop = renderCrop(orbit, hull, shaded, w, h, cx, cy, box, rotDeg, orbitOpacity, gap, depth)
+  const crop = ellipseMask
+    ? renderEllipseCrop(ellipseMask, hull, shaded, w, box, gap, cutOrbit ? null : depth?.cut ?? null, cutOrbit)
+    : renderCrop(orbit, hull, shaded, w, h, cx, cy, box, rotDeg, orbitOpacity, gap, depth)
   const cropPath = join(work, `${base}-crop.png`)
   writeFileSync(cropPath, encodePng(crop.cw, crop.ch, crop.rgba))
   writeTemplate(work, cropPath, TRAY_PT, join(TRAY_DIR, `${base}.png`))
@@ -906,10 +1119,25 @@ try {
     thick: 0
   }).hull
   // orbit-flat 不传 depth，转动时仍走整圈全亮、不挖箭尖缝的画法。
+  const isEllipse = STYLE === 'orbit-ellipse'
   const depth =
     STYLE === 'orbit-depth'
       ? { axis, span: depthSpan, cut: noseCut(restHull, big.w, big.h, axis, depthSpan) }
-      : null
+      : isEllipse
+        ? {
+            axis,
+            span: depthSpan,
+            cut: noseCut(restHull, big.w, big.h, axis, depthSpan, ELLIPSE_NOSE_GAP, ELLIPSE_NOSE_FADE)
+          }
+        : null
+  // orbit-ellipse 在同一旋转角下椭圆蒙版不变，按角度缓存复用（idle 8 帧与 loop-00 / click-00 共享 0°）。
+  const ellipseCache = new Map()
+  const ellipseFor = (deg) => {
+    if (!isEllipse) return null
+    const key = ((deg % 360) + 360) % 360
+    if (!ellipseCache.has(key)) ellipseCache.set(key, rasterizeEllipseOrbit(box, key))
+    return ellipseCache.get(key)
+  }
 
   for (let i = 0; i < IDLE_FRAMES; i++) {
     emitFrame(
@@ -928,12 +1156,34 @@ try {
       `idle-${String(i).padStart(2, '0')}`,
       idlePose(i),
       IDLE_ORBIT_OPACITY,
-      true
+      true,
+      null,
+      ellipseFor(0)
     )
   }
-  emitFrame(work, orbit, rocket, flame, big.w, big.h, cx, cy, box, 0, 0, axis, 'loop-00', undefined, 1, false, depth)
+  emitFrame(
+    work,
+    orbit,
+    rocket,
+    flame,
+    big.w,
+    big.h,
+    cx,
+    cy,
+    box,
+    0,
+    0,
+    axis,
+    'loop-00',
+    undefined,
+    1,
+    false,
+    depth,
+    ellipseFor(0)
+  )
   for (let i = 1; i < LOOP_FRAMES; i++) {
     const flameShift = i >= 6 ? -FLAME_SHIFT : 0
+    const deg = (360 * i) / LOOP_FRAMES
     emitFrame(
       work,
       orbit,
@@ -944,18 +1194,20 @@ try {
       cx,
       cy,
       box,
-      (360 * i) / LOOP_FRAMES,
+      deg,
       flameShift,
       axis,
       `loop-${String(i).padStart(2, '0')}`,
       undefined,
       1,
       false,
-      depth
+      depth,
+      ellipseFor(deg)
     )
   }
   for (let i = 0; i < CLICK_FRAMES; i++) {
     const flameShift = i < 4 ? FLAME_SHIFT : 0
+    const deg = (360 * i) / CLICK_FRAMES
     emitFrame(
       work,
       orbit,
@@ -966,17 +1218,37 @@ try {
       cx,
       cy,
       box,
-      (360 * i) / CLICK_FRAMES,
+      deg,
       flameShift,
       axis,
       `click-${String(i).padStart(2, '0')}`,
       undefined,
       1,
       false,
-      depth
+      depth,
+      ellipseFor(deg)
     )
   }
-  emitFrame(work, orbit, rocket, flame, big.w, big.h, cx, cy, box, 180, FLAME_SHIFT, axis, 'held', undefined, 1, false, depth)
+  emitFrame(
+    work,
+    orbit,
+    rocket,
+    flame,
+    big.w,
+    big.h,
+    cx,
+    cy,
+    box,
+    180,
+    FLAME_SHIFT,
+    axis,
+    'held',
+    undefined,
+    1,
+    false,
+    depth,
+    ellipseFor(180)
+  )
   // 当前样式才写进菜单栏读取的 tray/。另一套只留在自己的目录里，方便以后切回去。
   if (STYLE === readActiveStyle()) copyFrames(TRAY_DIR, APP_TRAY)
   writeActiveStyle(readActiveStyle())
