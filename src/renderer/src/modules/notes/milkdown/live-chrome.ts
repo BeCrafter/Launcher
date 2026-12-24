@@ -155,6 +155,8 @@ class LiveChrome {
   private readonly view: EditorView
   private readonly options: LiveChromeOptions
   private readonly chrome: HTMLDivElement
+  /** 悬停底色层：独立于 z-index:1000 的浮条层，画在正文和语言菜单等控件下方。 */
+  private readonly washLayer: HTMLDivElement
   private readonly handle: HTMLDivElement
   private pill!: HTMLDivElement
   private badge!: HTMLSpanElement
@@ -188,6 +190,10 @@ class LiveChrome {
     this.view = view
     this.options = options
     this.t = makeT(getCurrentLang())
+
+    this.washLayer = document.createElement('div')
+    this.washLayer.className = 'notes-live-wash'
+    options.root.prepend(this.washLayer)
 
     this.chrome = document.createElement('div')
     this.chrome.className = 'notes-live-chrome'
@@ -310,7 +316,13 @@ class LiveChrome {
     const onMove = (event: PointerEvent): void => {
       if (this.destroyed || this.dragging) return
       const target = event.target as Element | null
-      if (target?.closest('.cm-block-handle, .cm-selection-bubble, .live-link-tip, .live-link-edit') !== null) return
+      if (
+        target?.closest(
+          '.cm-block-handle, .cm-selection-bubble, .live-link-tip, .live-link-edit, .language-picker, .live-callout-menu'
+        ) !== null
+      ) {
+        return
+      }
       this.lastPoint = { x: event.clientX, y: event.clientY }
       this.pointerMove(event)
     }
@@ -611,7 +623,7 @@ class LiveChrome {
     wash.style.top = `${top - rootRect.top - padY}px`
     wash.style.width = `${right - left + padLeft + padRight}px`
     wash.style.height = `${bottom - top + padY * 2}px`
-    this.chrome.append(wash)
+    this.washLayer.append(wash)
     this.wash.push(wash)
   }
 
@@ -629,7 +641,7 @@ class LiveChrome {
     wash.style.top = `${rect.top - rootRect.top - pad}px`
     wash.style.width = `${rect.width + pad * 2}px`
     wash.style.height = `${rect.height + pad * 2}px`
-    this.chrome.append(wash)
+    this.washLayer.append(wash)
     this.wash.push(wash)
   }
 
@@ -1190,6 +1202,7 @@ class LiveChrome {
     this.cleanupPress()
     for (const off of this.unlisten) off()
     this.unlisten.length = 0
+    this.washLayer.remove()
     this.chrome.remove()
     document.body.classList.remove('cm-block-dragging')
   }

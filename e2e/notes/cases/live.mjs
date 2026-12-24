@@ -5884,7 +5884,7 @@ export default [
         { message: '块手柄显形并带上类型图标' }
       )
       ok(
-        (await ctx.cdp.eval(`document.querySelectorAll('.notes-live-chrome .md-block-wash').length`)) > 0,
+        (await ctx.cdp.eval(`document.querySelectorAll('.notes-live-wash .md-block-wash').length`)) > 0,
         '悬停的那一块铺了一层底色'
       )
 
@@ -5909,14 +5909,15 @@ export default [
       await ctx.cdp.waitFor(
         `(() => {
           const h = document.querySelector('.notes-milk .ProseMirror h1')
-          const w = document.querySelector('.notes-live-chrome .md-block-wash')
-          if (h === null || w === null) return false
+          const w = document.querySelector('.notes-live-wash .md-block-wash')
+          const c = document.querySelector('.notes-live-chrome .cm-block-caret')
+          if (h === null || w === null || c === null) return false
           return Math.abs(w.getBoundingClientRect().top - (h.getBoundingClientRect().top - 8)) <= 2
         })()`,
-        { message: '标题整节铺上底色，并比字高出一圈' }
+        { message: '标题整节铺上底色并出现折叠标，且底色比字高出一圈' }
       )
       const wash = await ctx.cdp.json(`(() => {
-        const list = [...document.querySelectorAll('.notes-live-chrome .md-block-wash')]
+        const list = [...document.querySelectorAll('.notes-live-wash .md-block-wash')]
         const pm = document.querySelector('.notes-milk .ProseMirror')
         if (list.length === 0 || pm === null) return null
         const w = list[0].getBoundingClientRect()
@@ -5935,7 +5936,7 @@ export default [
       ok(Math.abs(wash.width - (wash.pmWidth + 16)) <= 2, '底色比正文宽 16px，左留 4px、右留 12px')
       ok(wash.height > 150, '底色覆盖整节的纵向范围')
       eq(wash.radius, '6px', '整节底色是略圆的角，不是直角')
-      ok(wash.caretGap !== null && wash.caretGap >= 1, '折叠标在底色左边，不泡在底色里')
+      ok(wash.caretGap !== null && wash.caretGap >= 1, `折叠标在底色左边，不泡在底色里（实际间距 ${wash.caretGap}）`)
 
       // 指针离开正文（这里移到窗口左上角）时手柄不收起，而是停在最后那一块上。
       // 先等 200ms 的位移动画停稳，不然量到的是上一次的高度。
@@ -6111,7 +6112,7 @@ export default [
         { message: '引用上仍出现块手柄' }
       )
       eq(
-        await ctx.cdp.eval(`document.querySelectorAll('.notes-live-chrome .md-block-wash').length`),
+        await ctx.cdp.eval(`document.querySelectorAll('.notes-live-wash .md-block-wash').length`),
         0,
         '引用不再另铺一层悬停底色'
       )
@@ -6124,7 +6125,7 @@ export default [
         `(() => {
           const p = [...document.querySelectorAll('.notes-milk .ProseMirror > p')]
             .find((node) => (node.textContent ?? '').includes('上面一段。'))
-          const w = document.querySelector('.notes-live-chrome .md-block-wash')
+          const w = document.querySelector('.notes-live-wash .md-block-wash')
           if (p === null || w === null) return false
           const a = p.getBoundingClientRect()
           const b = w.getBoundingClientRect()
@@ -6150,7 +6151,7 @@ export default [
           const text = first?.querySelector('p')
           const bullet = first?.querySelector('.md-list-bullet')
           const next = second?.querySelector('p')
-          const w = document.querySelector('.notes-live-chrome .md-block-wash')
+          const w = document.querySelector('.notes-live-wash .md-block-wash')
           if (text === null || text === undefined || bullet === null || bullet === undefined ||
               next === null || next === undefined || w === null) return false
           const a = text.getBoundingClientRect()
@@ -6175,7 +6176,7 @@ export default [
           const text = first?.querySelector('p')
           const box = first?.querySelector('.md-task-box')
           const next = second?.querySelector('p')
-          const w = document.querySelector('.notes-live-chrome .md-block-wash')
+          const w = document.querySelector('.notes-live-wash .md-block-wash')
           if (text === null || text === undefined || box === null || box === undefined ||
               next === null || next === undefined || w === null) return false
           const a = text.getBoundingClientRect()
@@ -6223,7 +6224,7 @@ export default [
           { message: `${label}上仍出现块手柄` }
         )
         eq(
-          await ctx.cdp.eval(`document.querySelectorAll('.notes-live-chrome .md-block-wash').length`),
+          await ctx.cdp.eval(`document.querySelectorAll('.notes-live-wash .md-block-wash').length`),
           0,
           `${label}不再往卡片下面多涂一条悬停底色`
         )
@@ -6335,7 +6336,7 @@ export default [
             ...document.querySelectorAll('.notes-milk h2, .notes-milk p, .notes-milk li')
           ].filter((node) => /图片与媒体|不该被涂上|后面这段|不写尺寸/.test(node.textContent ?? ''))
           if (box === undefined || texts.length < 3) return null
-          const washes = [...document.querySelectorAll('.notes-live-chrome .md-block-wash')]
+          const washes = [...document.querySelectorAll('.notes-live-wash .md-block-wash')]
           const spilled = texts.filter((text) => washes.some((wash) => covers(wash, text))).map((text) => text.textContent)
           const b = box.getBoundingClientRect()
           const fitted =
@@ -7651,6 +7652,8 @@ export default [
         '预览栏自成层叠上下文,正文里的 z-index 只在内部比较'
       )
       const chromeZ = await z('.notes-live-chrome')
+      const washZ = await z('.notes-live-wash')
+      ok(washZ < 0, `悬停底色层(${washZ})落在正文和所有控件下方，不盖到菜单`)
       ok(chromeZ > (await z('.live-module-layer')), `浮条层(${chromeZ})压过模块外框层`)
       ok(chromeZ > (await z('.live-callout-layer')), `浮条层(${chromeZ})压过提示块菜单层`)
       // 正文里除浮层自己之外最高的定位元素：缩放角柄 11、表格手柄 50、

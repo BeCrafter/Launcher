@@ -2559,11 +2559,19 @@ body.notes-tree-dragging {
 
 /* 块手柄指着的那一块铺一层极淡底色。一整片、盖住这一块的范围，圆角和块手柄
    胶囊一样（6px），字和底边之间留一点空隙靠画的时候外扩，不靠这里加 padding。
-   画在浮层里，不碰 ProseMirror 的节点 —— 给正文节点加 class 会被它当成文档改动。
-   源码档仍是逐行铺色：那边加圆角会变成一叠胶囊，所以不跟着改。 */
-.notes-live-chrome .md-block-wash {
+   画在独立的底层 `.notes-live-wash` 里，不碰 ProseMirror 的节点（给正文节点加
+   class 会被 DOMObserver 当成文档改动），也不放进 `z-index: 1000` 的
+   `.notes-live-chrome` —— 放在浮条层里会把半透明灰盖到正文、代码块和语言菜单上面。
+   `.notes-preview` 已经 `isolation: isolate`，这里的 `-1` 刚好落在预览底色之上、
+   所有正文和浮层控件之下。源码档仍是逐行铺色，不跟着加圆角。 */
+.notes-live-wash {
   position: absolute;
-  z-index: 0;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.notes-live-wash .md-block-wash {
+  position: absolute;
   border-radius: 6px;
   background: var(--hover);
   pointer-events: none;
