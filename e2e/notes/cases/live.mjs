@@ -6,6 +6,7 @@ import { readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { eq, includes, ok } from '../lib/assert.mjs'
 import { sleep } from '../lib/cdp.mjs'
+import { rgbDiff } from '../lib/png.mjs'
 import { BASIC, LINK_NOTE, MAIN_NOTE, PARITY } from '../lib/fixtures.mjs'
 import { CORPUS } from '../lib/corpus.mjs'
 import { compareSnapshots, snapshotScript } from '../lib/parity.mjs'
@@ -2639,6 +2640,472 @@ export default [
       includes(body, '```text', '语言标记还在')
       includes(body, 'echo copied', '代码原文还在')
       includes(body, '块外的一段。', '块外的段落还在')
+    }
+  },
+
+  {
+    id: 'live/code-language',
+    area: 'live',
+    // Crepe 的语言列表固定 410px，主题色又没接上，底是透明的。
+    // 为什么期望变了：此前短代码块会把菜单整块挪到代码块底边下面，导致菜单离右上角
+    // 语言按钮隔出一大截空白、还会落在下一块代码上像从下一块弹出来。现在统一紧贴语言按钮
+    // 正下方展开、右缘与按钮对齐（不挡旁边的复制按钮），下方可视区放不下才翻到按钮正上方；
+    // 面板带实色底和更高层级（z-index:80），可直接压过代码框底边、选中框与悬停底色。
+    title: '实时档:代码块语言菜单紧贴语言按钮展开，压过选中框与悬停底色，搜 text 可选纯文本，选中后写回围栏',
+    tags: ['live', 'code', 'regression'],
+    fixture: [
+      '# 语言',
+      '',
+      '```markdown',
+      '第一行',
+      '第二行',
+      '第三行',
+      '第四行',
+      '```',
+      '',
+      '块外的一段。'
+    ].join('\n'),
+    async run(ctx) {
+      await ctx.setMode('live')
+      await ctx.cdp.waitFor(`document.querySelector('.milkdown-code-block .language-button') !== null`, {
+        message: '代码块语言按钮出现'
+      })
+      const open = async (index = 0) => {
+        const point = await ctx.cdp.json(`(() => {
+          const btn = document.querySelectorAll('.milkdown-code-block .language-button')[${index}]
+          if (btn === undefined) return null
+          const r = btn.getBoundingClientRect()
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+        })()`)
+        ok(point !== null, '语言按钮有位置')
+        // 上一块的选中框可能还在。先把指针移到按钮上，删除角标才不会挡住这一下。
+        await ctx.cdp.mouse('mouseMoved', point.x, point.y, { buttons: 0 })
+        await ctx.cdp.click(point.x, point.y)
+        await ctx.cdp.waitFor(`document.querySelector('.milkdown-code-block .language-list') !== null`, {
+          message: '语言菜单打开'
+        })
+        // 菜单先按 Crepe 的位置展开，下一帧再由 fitLanguageMenu 贴齐语言按钮并收高度。
+        await ctx.cdp.waitFor(`(() => {
+          const panel = document.querySelector('.milkdown-code-block .list-wrapper')
+          const list = document.querySelector('.milkdown-code-block .language-list')
+          if (panel === null || list === null) return false
+          const box = panel.getBoundingClientRect()
+          return box.height > 40 && list.clientHeight > 0 && list.style.maxHeight !== ''
+        })()`, { message: '语言菜单按可用高度收好' })
+      }
+      const menuBox = () =>
+        ctx.cdp.json(`(() => {
+          const panel = document.querySelector('.milkdown-code-block .list-wrapper')
+          const blockEl = panel?.closest('.milkdown-code-block') ?? document.querySelector('.milkdown-code-block')
+          const block = blockEl?.querySelector('.cm-editor') ?? null
+          const button = blockEl?.querySelector('.language-button') ?? null
+          const copyBtn = blockEl?.querySelector('.copy-button') ?? null
+          const list = blockEl?.querySelector('.language-list') ?? null
+          const ring = document.querySelector('.live-module-ring')
+          const tools = blockEl?.querySelector('.tools') ?? null
+          const scroller = panel?.closest('.notes-preview') ?? null
+          if (block === null || button === null || panel === null || list === null || tools === null) return null
+          const blockBox = block.getBoundingClientRect()
+          const buttonBox = button.getBoundingClientRect()
+          const copyBox = copyBtn === null ? null : copyBtn.getBoundingClientRect()
+          const panelBox = panel.getBoundingClientRect()
+          const scrollerBox = scroller === null ? null : scroller.getBoundingClientRect()
+          const ringBox = ring === null || ring.hidden ? null : ring.getBoundingClientRect()
+          const ringShown = ringBox !== null && ringBox.width > 0 && ringBox.height > 0
+          const ringCrosses = ringShown &&
+            ringBox.left < panelBox.right - 1 && ringBox.right > panelBox.left + 1 &&
+            ringBox.top < panelBox.bottom - 1 && ringBox.bottom > panelBox.top + 1 &&
+            Number(getComputedStyle(tools).zIndex) <= Number(getComputedStyle(ring.parentElement).zIndex)
+          const bg = getComputedStyle(panel).backgroundColor
+          const alpha = (() => {
+            const m = bg.match(/rgba?\\(([^)]+)\\)/)
+            if (m === null) return 0
+            const parts = m[1].split(',').map((part) => Number(part.trim()))
+            return parts.length < 4 ? 1 : parts[3]
+          })()
+          return {
+            alpha,
+            panelTop: Math.round(panelBox.top),
+            panelBottom: Math.round(panelBox.bottom),
+            panelLeft: Math.round(panelBox.left),
+            panelRight: Math.round(panelBox.right),
+            buttonTop: Math.round(buttonBox.top),
+            buttonBottom: Math.round(buttonBox.bottom),
+            buttonLeft: Math.round(buttonBox.left),
+            buttonRight: Math.round(buttonBox.right),
+            copyLeft: copyBox === null ? null : Math.round(copyBox.left),
+            blockTop: Math.round(blockBox.top),
+            blockBottom: Math.round(blockBox.bottom),
+            viewTop: Math.round(Math.max(0, scrollerBox?.top ?? 0)),
+            viewBottom: Math.round(Math.min(window.innerHeight, scrollerBox?.bottom ?? window.innerHeight)),
+            viewLeft: Math.round(Math.max(0, scrollerBox?.left ?? 0)),
+            viewRight: Math.round(Math.min(window.innerWidth, scrollerBox?.right ?? window.innerWidth)),
+            listScroll: list.scrollHeight > list.clientHeight + 1,
+            ringShown,
+            ringCrosses,
+            toolsZ: Number(getComputedStyle(tools).zIndex)
+          }
+        })()`)
+
+      const waitAnchored = async (side = 'below') => {
+        await ctx.cdp.waitFor(`(() => {
+          const panel = document.querySelector('.milkdown-code-block .list-wrapper')
+          const btn = panel?.closest('.milkdown-code-block')?.querySelector('.language-button')
+          if (panel === null || btn === null || btn === undefined) return false
+          const p = panel.getBoundingClientRect()
+          const b = btn.getBoundingClientRect()
+          const rightOk = Math.abs(p.right - b.right) <= 2
+          const vertOk = ${side === 'below'}
+            ? Math.abs(p.top - (b.bottom + 4)) <= 2
+            : Math.abs(p.bottom - (b.top - 4)) <= 2
+          return rightOk && vertOk
+        })()`, { message: side === 'below' ? '语言菜单紧贴语言按钮正下方且右缘对齐' : '语言菜单翻到语言按钮正上方且右缘对齐' })
+      }
+
+      const assertAnchored = (box, label, side = 'below') => {
+        ok(box !== null, `量到${label}的语言菜单`)
+        ok(box.alpha >= 0.95, `${label}的菜单有实底，实际透明度 ${box.alpha}`)
+        if (side === 'below') {
+          ok(
+            Math.abs(box.panelTop - (box.buttonBottom + 4)) <= 2,
+            `${label}的菜单顶(${box.panelTop})紧贴语言按钮底(${box.buttonBottom})下方 4px`
+          )
+        } else {
+          ok(
+            Math.abs(box.panelBottom - (box.buttonTop - 4)) <= 2,
+            `${label}的菜单底(${box.panelBottom})紧贴语言按钮顶(${box.buttonTop})上方 4px`
+          )
+        }
+        ok(
+          Math.abs(box.panelRight - box.buttonRight) <= 2,
+          `${label}的菜单右缘(${box.panelRight})与语言按钮右缘(${box.buttonRight})对齐`
+        )
+        if (box.copyLeft !== null) {
+          ok(
+            box.panelRight <= box.copyLeft + 1,
+            `${label}的菜单右缘(${box.panelRight})不遮挡复制按钮(${box.copyLeft})`
+          )
+        }
+        ok(
+          box.panelTop >= box.viewTop - 1 &&
+            box.panelBottom <= box.viewBottom + 1 &&
+            box.panelLeft >= box.viewLeft - 1 &&
+            box.panelRight <= box.viewRight + 1,
+          `${label}的菜单(${box.panelLeft}-${box.panelRight}, ${box.panelTop}-${box.panelBottom})留在可视预览区内(${box.viewLeft}-${box.viewRight}, ${box.viewTop}-${box.viewBottom})`
+        )
+      }
+
+      // 选中框只在指针停在代码块上时出现。点开菜单后把指针移回块里，再看框会不会穿进菜单。
+      const showRing = async () => {
+        const spot = await ctx.cdp.json(`(() => {
+          const block = document.querySelector('.milkdown-code-block .cm-editor')
+          if (block === null) return null
+          const r = block.getBoundingClientRect()
+          return { x: r.left + 28, y: r.top + Math.min(28, r.height / 2) }
+        })()`)
+        ok(spot !== null, '代码块有位置，可以把指针移回去')
+        await ctx.cdp.mouse('mouseMoved', spot.x, spot.y, { buttons: 0 })
+        await ctx.cdp.waitFor(`(() => {
+          const ring = document.querySelector('.live-module-ring')
+          return ring !== null && !ring.hidden && ring.getBoundingClientRect().width > 0
+        })()`, { message: '指针回到代码块后选中框出现' })
+      }
+      const closeMenu = async () => {
+        const openNow = await ctx.cdp.eval(`document.querySelector('.milkdown-code-block .language-list') !== null`)
+        if (openNow !== true) return
+        const point = await ctx.cdp.json(`(() => {
+          const panel = document.querySelector('.milkdown-code-block .list-wrapper')
+          const btn = panel?.closest('.milkdown-code-block')?.querySelector('.language-button')
+            ?? document.querySelector('.milkdown-code-block .language-button')
+          if (btn === null) return null
+          const r = btn.getBoundingClientRect()
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+        })()`)
+        ok(point !== null, '收起菜单时语言按钮还在')
+        await ctx.cdp.click(point.x, point.y)
+        await ctx.cdp.waitFor(`document.querySelector('.milkdown-code-block .language-list') === null`, {
+          message: '再点一次语言按钮后菜单收起'
+        })
+      }
+
+      await open()
+      await waitAnchored('below')
+      await showRing()
+      const four = await menuBox()
+      assertAnchored(four, '四行代码块', 'below')
+      ok(four.listScroll, '语言很多时列表在菜单里滚动')
+      ok(four.ringShown, '打开语言菜单时代码块处于选中，选中框在')
+      ok(four.toolsZ > 50, `语言菜单所在的工具条高于选中框与表格手柄，实际层级 ${four.toolsZ}`)
+      ok(four.ringCrosses !== true, `选中框没有从语言菜单上穿过去，工具条层级 ${four.toolsZ}`)
+
+      const search = await ctx.cdp.json(`(() => {
+        const input = document.querySelector('.milkdown-code-block .search-input')
+        if (input === null) return null
+        const r = input.getBoundingClientRect()
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+      })()`)
+      ok(search !== null, '搜索框有位置')
+      await ctx.cdp.click(search.x, search.y)
+      await ctx.typeText('sql')
+      await ctx.cdp.waitFor(
+        `[...document.querySelectorAll('.milkdown-code-block .language-list-item')].some((item) => (item.textContent ?? '').trim() === 'sql')`,
+        { message: '搜索后出现 sql' }
+      )
+      const sql = await ctx.cdp.json(`(() => {
+        const item = [...document.querySelectorAll('.milkdown-code-block .language-list-item')]
+          .find((node) => (node.textContent ?? '').trim() === 'sql')
+        if (!item) return null
+        const r = item.getBoundingClientRect()
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+      })()`)
+      ok(sql !== null, 'sql 这一项有位置')
+      await ctx.cdp.click(sql.x, sql.y)
+      await ctx.cdp.waitFor(`document.querySelector('.milkdown-code-block .language-list') === null`, {
+        message: '选中后菜单收起'
+      })
+      const body = await untilBody(ctx, '```sql')
+      includes(body, '```sql', '选中的语言写回围栏')
+      includes(body, '第一行', '代码正文还在')
+      includes(body, '块外的一段。', '块外的段落还在')
+
+      // 一行代码的短块：菜单同样紧贴语言按钮正下方浮起，不跳到远处；搜索 text 可选回纯文本。
+      await closeMenu()
+      await ctx.replaceBody(['```js', 'const a = 1', '```', '', '短块后面。'].join('\n'))
+      await ctx.setMode('live')
+      await ctx.cdp.waitFor(`document.querySelector('.milkdown-code-block .language-button') !== null`, {
+        message: '短代码块的语言按钮出现'
+      })
+      await open()
+      await waitAnchored('below')
+      await showRing()
+      const short = await menuBox()
+      assertAnchored(short, '短代码块', 'below')
+      ok(short.ringCrosses !== true, `短块的选中框没有从语言菜单上穿过去，工具条层级 ${short.toolsZ}`)
+      const shortList = await ctx.cdp.eval(
+        `document.querySelector('.milkdown-code-block .language-list')?.getBoundingClientRect().height ?? 0`
+      )
+      ok(shortList >= 72, `短块上的列表仍能看见几项，实际高度 ${shortList}`)
+
+      const shortSearch = await ctx.cdp.json(`(() => {
+        const input = document.querySelector('.milkdown-code-block .search-input')
+        if (input === null) return null
+        const r = input.getBoundingClientRect()
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+      })()`)
+      ok(shortSearch !== null, '短块菜单的搜索框有位置')
+      await ctx.cdp.click(shortSearch.x, shortSearch.y)
+      await ctx.typeText('text')
+      await ctx.cdp.waitFor(`(() => {
+        const items = [...document.querySelectorAll('.milkdown-code-block .language-list-item')]
+        return items.length > 0 && items.every((item) => (item.textContent ?? '').trim() !== '')
+      })()`, { message: '搜索 text 后列表收成结果' })
+      await waitAnchored('below')
+      const searched = await menuBox()
+      assertAnchored(searched, '搜索后缩矮的短块', 'below')
+      const textHit = await ctx.cdp.json(`(() => {
+        const items = [...document.querySelectorAll('.milkdown-code-block .language-list-item')]
+          .map((item) => (item.textContent ?? '').trim())
+        const row = document.querySelector('.milkdown-code-block .language-list-item')
+        const panel = document.querySelector('.milkdown-code-block .list-wrapper')
+        const input = document.querySelector('.milkdown-code-block .search-input')
+        if (row === null || panel === null || input === null) return null
+        const rowBox = row.getBoundingClientRect()
+        const panelBox = panel.getBoundingClientRect()
+        const inputStyle = getComputedStyle(input)
+        const rowStyle = getComputedStyle(row)
+        return {
+          items,
+          panelWidth: Math.round(panelBox.width),
+          rowAlign: rowStyle.textAlign,
+          rowJustify: rowStyle.justifyContent,
+          inputAlign: inputStyle.textAlign,
+          rowLeft: Math.round(rowBox.left - panelBox.left)
+        }
+      })()`)
+      ok(textHit !== null, '量到搜索 text 后的菜单')
+      ok(textHit.items.includes('text'), `搜索 text 能找到纯文本，实际结果 ${textHit.items.join(', ')}`)
+      ok(textHit.panelWidth <= 176, `语言菜单收窄到搜索框够用的宽度，实际 ${textHit.panelWidth}`)
+      const placeholderFits = await ctx.cdp.eval(`(() => {
+        const input = document.querySelector('.milkdown-code-block .search-input')
+        if (!(input instanceof HTMLInputElement)) return false
+        const style = getComputedStyle(input)
+        const canvas = document.createElement('canvas')
+        const ctx2d = canvas.getContext('2d')
+        if (ctx2d === null) return false
+        ctx2d.font = style.font
+        return ctx2d.measureText(input.placeholder).width <= input.clientWidth + 1
+      })()`)
+      ok(placeholderFits === true, '收窄后的搜索框仍放得下占位文字')
+      ok(
+        textHit.inputAlign === 'left' || textHit.inputAlign === 'start',
+        `搜索文字居左，实际 ${textHit.inputAlign}`
+      )
+      ok(
+        (textHit.rowAlign === 'left' || textHit.rowAlign === 'start') &&
+          (textHit.rowJustify === 'normal' || textHit.rowJustify === 'flex-start' || textHit.rowJustify === 'start'),
+        `语言名和搜索文字同一侧居左，实际对齐 ${textHit.rowAlign} / ${textHit.rowJustify}`
+      )
+      ok(textHit.rowLeft <= 16, `语言名靠菜单左侧，左边距 ${textHit.rowLeft}`)
+      const textItem = await ctx.cdp.json(`(() => {
+        const item = [...document.querySelectorAll('.milkdown-code-block .language-list-item')]
+          .find((node) => (node.textContent ?? '').trim() === 'text')
+        if (!item) return null
+        const r = item.getBoundingClientRect()
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+      })()`)
+      ok(textItem !== null, 'text 这一项有位置')
+      await ctx.cdp.click(textItem.x, textItem.y)
+      await ctx.cdp.waitFor(`document.querySelector('.milkdown-code-block .language-list') === null`, {
+        message: '选中 text 后菜单收起'
+      })
+      const plain = await untilBody(ctx, '```text')
+      includes(plain, '```text', '选中纯文本写回围栏')
+      includes(plain, 'const a = 1', '改成纯文本后代码还在')
+
+      // 按钮靠近预览底缘放不下时，整块翻到语言按钮正上方，搜索缩矮后底缘仍紧贴按钮上方。
+      await closeMenu()
+      await ctx.replaceBody([
+        ...Array.from({ length: 24 }, (_, idx) => `第 ${idx + 1} 段占位正文。`),
+        '```js',
+        'const bottom = true',
+        '```'
+      ].join('\n\n'))
+      await ctx.setMode('live')
+      await ctx.cdp.waitFor(`document.querySelector('.milkdown-code-block .language-button') !== null`, {
+        message: '底部代码块出现'
+      })
+      await ctx.cdp.eval(`(() => {
+        const scroller = document.querySelector('.notes-preview')
+        const btn = document.querySelector('.milkdown-code-block .language-button')
+        if (scroller === null || btn === null) return
+        const s = scroller.getBoundingClientRect()
+        const b = btn.getBoundingClientRect()
+        // 把语言按钮滚到离预览底缘约 48px，下方放不下菜单，必须翻到按钮正上方
+        scroller.scrollTop += b.bottom - (s.bottom - 48)
+      })()`)
+      await open()
+      await waitAnchored('above')
+      const flipped = await menuBox()
+      assertAnchored(flipped, '靠近底缘的代码块', 'above')
+      ok(flipped.listScroll, '翻到上方时列表仍在菜单里滚动')
+      const flipSearch = await ctx.cdp.json(`(() => {
+        const input = document.querySelector('.milkdown-code-block .search-input')
+        if (input === null) return null
+        const r = input.getBoundingClientRect()
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+      })()`)
+      await ctx.cdp.click(flipSearch.x, flipSearch.y)
+      await ctx.typeText('text')
+      await ctx.cdp.waitFor(
+        `document.querySelectorAll('.milkdown-code-block .language-list-item').length <= 3`,
+        { message: '上方菜单搜索后收成少量项' }
+      )
+      await waitAnchored('above')
+      const flippedShort = await menuBox()
+      assertAnchored(flippedShort, '上方菜单搜索缩矮后', 'above')
+      await closeMenu()
+
+      // 回归：代码块的语言菜单跨过悬停区块底色（.md-block-wash）下沿，同时下方紧接第二块代码时，
+      // 菜单紧贴第一块的语言按钮正下方展开，压在底色里的上半截和底色外的下半截必须保持同一种实色底，
+      // 且指针在菜单内移动不扰动底层悬停底色。
+      await ctx.replaceBody([
+        '## 悬停底色回归',
+        '',
+        '```text',
+        '第一行',
+        '第二行',
+        '第三行',
+        '第四行',
+        '```',
+        '',
+        '```text',
+        '第二块代码',
+        '```'
+      ].join('\n'))
+      await ctx.setMode('live')
+      await ctx.cdp.waitFor(`document.querySelectorAll('.milkdown-code-block .language-button').length === 2`, {
+        message: '连续两块代码块出现'
+      })
+      await open(0)
+      await waitAnchored('below')
+
+      const headingPt = await ctx.cdp.json(clickScript('h2', '悬停底色回归'))
+      ok(headingPt !== null, '量到标题坐标')
+      await ctx.cdp.mouse('mouseMoved', headingPt.x, headingPt.y)
+      await ctx.cdp.waitFor(
+        `document.querySelector('.notes-live-wash .md-block-wash') !== null`,
+        { message: '悬停标题后整节铺上底色' }
+      )
+
+      const hadLight = await ctx.cdp.eval(`document.body.classList.contains('light-theme')`)
+      try {
+        for (const theme of ['dark', 'light']) {
+          await ctx.cdp.eval(`document.body.classList.toggle('light-theme', ${theme === 'light'})`)
+          await sleep(60)
+          const pts = await ctx.cdp.json(`(() => {
+            const wash = document.querySelector('.notes-live-wash .md-block-wash')
+            const list = document.querySelector('.milkdown-code-block .language-list')
+            const panel = document.querySelector('.milkdown-code-block .list-wrapper')
+            if (wash === null || list === null || panel === null) return null
+            const w = wash.getBoundingClientRect()
+            const l = list.getBoundingClientRect()
+            const p = panel.getBoundingClientRect()
+            const menuX = p.right - 16
+            const pageX = Math.max(w.left + 16, p.left - 80)
+            return {
+              washBottom: w.bottom,
+              listTop: l.top,
+              listBottom: l.bottom,
+              menuOverWash: { x: menuX, y: Math.min(w.bottom - 8, l.top + 14) },
+              menuBelowWash: { x: menuX, y: Math.min(l.bottom - 10, w.bottom + 24) },
+              pageInWash: { x: pageX, y: w.bottom - 8 },
+              pageBelowWash: { x: pageX, y: w.bottom + 24 }
+            }
+          })()`)
+          ok(pts !== null, `${theme} 主题下量到菜单和底色区域`)
+          ok(
+            pts.menuOverWash.y > pts.listTop &&
+              pts.menuOverWash.y < pts.washBottom - 2 &&
+              pts.menuBelowWash.y > pts.washBottom + 6 &&
+              pts.menuBelowWash.y < pts.listBottom,
+            `${theme} 主题下语言菜单确实跨过悬停底色下沿（list ${pts.listTop.toFixed(0)}-${pts.listBottom.toFixed(0)}，wash 底 ${pts.washBottom.toFixed(0)}）`
+          )
+          const px = await ctx.cdp.samplePixels({
+            menuOver: pts.menuOverWash,
+            menuBelow: pts.menuBelowWash,
+            pageIn: pts.pageInWash,
+            pageBelow: pts.pageBelowWash
+          })
+          ok(
+            rgbDiff(px.pageIn, px.pageBelow) >= 4,
+            `${theme} 主题下悬停底色在正文背景上仍然可见（底色内 ${px.pageIn.join(',')}，底色外 ${px.pageBelow.join(',')}）`
+          )
+          ok(
+            rgbDiff(px.menuOver, px.menuBelow) <= 2,
+            `${theme} 主题下语言菜单不受悬停底色影响（压在底色上 ${px.menuOver.join(',')}，底色外 ${px.menuBelow.join(',')}）`
+          )
+        }
+
+        // 指针在打开的语言菜单里移动时，不能把下面的悬停底色 / 块手柄带走。
+        const washBefore = await ctx.cdp.eval(`document.querySelectorAll('.notes-live-wash .md-block-wash').length`)
+        const menuItemPt = await ctx.cdp.json(`(() => {
+          const item = document.querySelector('.milkdown-code-block .language-list-item')
+          if (item === null) return null
+          const r = item.getBoundingClientRect()
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+        })()`)
+        ok(menuItemPt !== null, '量到语言菜单里的列表项')
+        await ctx.cdp.mouse('mouseMoved', menuItemPt.x, menuItemPt.y)
+        await sleep(80)
+        eq(
+          await ctx.cdp.eval(`document.querySelectorAll('.notes-live-wash .md-block-wash').length`),
+          washBefore,
+          '指针滑进语言菜单时不扰动底层悬停底色'
+        )
+      } finally {
+        await ctx.cdp.eval(`document.body.classList.toggle('light-theme', ${hadLight === true})`)
+      }
+      await closeMenu()
     }
   },
 

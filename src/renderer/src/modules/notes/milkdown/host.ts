@@ -139,11 +139,115 @@ function trackCodeCopy(root: HTMLElement): { mark: () => void; stop: () => void 
 }
 
 /**
+ * Crepe 的语言菜单固定 410px 且只用 `bottom-start` 定位，容易顶出可视区。
+ * 这里把它紧贴语言按钮正下方展开、右缘与按钮对齐（不遮住旁边的复制按钮）；
+ * 按钮靠近预览区底缘放不下时翻到按钮正上方，并按剩余高度限制列表在菜单内滚动。
+ */
+function fitLanguageMenu(picker: HTMLElement): void {
+  const block = picker.closest('.milkdown-code-block')
+  const button = block?.querySelector('.language-button')
+  const panel = picker.querySelector('.list-wrapper')
+  const list = picker.querySelector('.language-list')
+  if (
+    !(block instanceof HTMLElement) ||
+    !(button instanceof HTMLElement) ||
+    !(panel instanceof HTMLElement) ||
+    !(list instanceof HTMLElement)
+  ) {
+    return
+  }
+
+  // 搜索框和内边距的高度不随列表上限变。已经收过的菜单也能直接量，不必先把上限清掉再量。
+  const chrome = panel.getBoundingClientRect().height - list.getBoundingClientRect().height
+  const buttonBox = button.getBoundingClientRect()
+  if (buttonBox.height < 1) return
+
+  const gap = 4
+  const inset = 8
+  const minList = 72
+  const maxMenu = 280
+
+  // 按 `.notes-preview` 滚动容器与视口的交集算边界，菜单不会伸到底部工具条下面被裁掉。
+  const scroller = picker.closest('.notes-preview')
+  const scrollerBox = scroller instanceof HTMLElement ? scroller.getBoundingClientRect() : null
+  const viewTop = Math.max(0, scrollerBox?.top ?? 0) + inset
+  const viewBottom = Math.min(window.innerHeight, scrollerBox?.bottom ?? window.innerHeight) - inset
+  const viewLeft = Math.max(0, scrollerBox?.left ?? 0) + inset
+  const viewRight = Math.min(window.innerWidth, scrollerBox?.right ?? window.innerWidth) - inset
+
+  const roomBelow = viewBottom - (buttonBox.bottom + gap)
+  const roomAbove = buttonBox.top - gap - viewTop
+  const placeBelow = roomBelow >= chrome + minList || roomBelow >= roomAbove
+  const room = Math.min(Math.max(placeBelow ? roomBelow : roomAbove, chrome + minList), maxMenu)
+  const listMax = Math.max(minList, Math.round(room - chrome))
+  const nextMax = `${listMax}px`
+  if (list.style.maxHeight !== nextMax) list.style.maxHeight = nextMax
+
+  const panelBox = panel.getBoundingClientRect()
+  const pickerBox = picker.getBoundingClientRect()
+  const panelOffset = panelBox.top - pickerBox.top
+  const panelHeight = panelBox.height
+  let panelTop = placeBelow ? buttonBox.bottom + gap : buttonBox.top - gap - panelHeight
+  if (panelTop + panelHeight > viewBottom) panelTop = viewBottom - panelHeight
+  if (panelTop < viewTop) panelTop = viewTop
+  const pickerTop = panelTop - panelOffset
+
+  // 按钮在代码块右上角。菜单右缘和按钮右缘对齐，不盖到右侧复制按钮，再夹进可视区。
+  let panelLeft = buttonBox.right - panelBox.width
+  if (panelLeft + panelBox.width > viewRight) panelLeft = viewRight - panelBox.width
+  if (panelLeft < viewLeft) panelLeft = viewLeft
+  const pickerLeft = pickerBox.left + (panelLeft - panelBox.left)
+
+  const shift = (prop: 'left' | 'top', delta: number): void => {
+    if (Math.abs(delta) < 0.5) return
+    const current = Number.parseFloat(picker.style[prop] || '0')
+    picker.style[prop] = `${(Number.isFinite(current) ? current : 0) + delta}px`
+  }
+  shift('top', pickerTop - pickerBox.top)
+  shift('left', pickerLeft - pickerBox.left)
+}
+
+function trackLanguageMenu(root: HTMLElement): () => void {
+  let frame = 0
+  const fitOpen = (): void => {
+    const picker = root.querySelector('.milkdown-code-block .language-picker')
+    if (!(picker instanceof HTMLElement)) return
+    if (picker.querySelector('.list-wrapper') === null) return
+    fitLanguageMenu(picker)
+  }
+  const schedule = (): void => {
+    // 不在观察回调里同步改样式：改完又会触发观察，页面会停住。
+    // Crepe 的定位也是异步的，下一帧再按落点收一次。
+    if (frame !== 0) return
+    frame = window.requestAnimationFrame(() => {
+      frame = 0
+      fitOpen()
+    })
+  }
+  const observer = new MutationObserver(schedule)
+  observer.observe(root, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['style', 'data-expanded']
+  })
+  root.addEventListener('scroll', schedule, true)
+  window.addEventListener('resize', schedule)
+  return () => {
+    observer.disconnect()
+    root.removeEventListener('scroll', schedule, true)
+    window.removeEventListener('resize', schedule)
+    if (frame !== 0) window.cancelAnimationFrame(frame)
+  }
+}
+
+/**
  * 挂上 Crepe。自带的工具栏、块手柄、顶栏和链接浮层关掉，
  * 这些位置留给现有的底栏和块菜单。历史快捷键也关掉，撤销走源码档。
  */
 export async function mountMilkdown(options: MilkdownHostOptions): Promise<MilkdownHost> {
   const codeCopy = trackCodeCopy(options.root)
+  const stopLanguageMenu = trackLanguageMenu(options.root)
   const crepe = new Crepe({
     root: options.root,
     // 初始内容在 create 时解析，那时 parser 还没包上占位（wrapSourceCodec 要等
@@ -418,6 +522,7 @@ export async function mountMilkdown(options: MilkdownHostOptions): Promise<Milkd
       ready = false
       releaseIdle()
       codeCopy.stop()
+      stopLanguageMenu()
       return crepe.destroy().then(() => undefined)
     }
   }

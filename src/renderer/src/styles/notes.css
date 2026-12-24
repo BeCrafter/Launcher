@@ -3883,6 +3883,13 @@ body.cm-block-dragging {
   opacity: 0.5;
 }
 .notes-milk .milkdown .milkdown-code-block:hover .tools { opacity: 1; }
+/* 语言菜单长在工具条里。工具条自己是一层（z-index 2），菜单的 999 出不了这一层。
+   模块选中框在编辑器外面（z-index 9）、表格手柄是 50，打开菜单时会从菜单中间穿过去。
+   菜单打开时把工具条抬到选中框、缩放柄和表格手柄上面，但仍低于实时档浮条（1000）。 */
+.notes-milk .milkdown .milkdown-code-block .tools:has(.language-button[data-expanded='true']) {
+  z-index: 80;
+  opacity: 1;
+}
 /* Crepe 默认把角标和复制按钮透明到悬停才出现。预览是常驻的，这里提回来。 */
 .notes-milk .milkdown .milkdown-code-block .tools .language-button,
 .notes-milk .milkdown .milkdown-code-block .tools .tools-button-group > button {
@@ -3963,6 +3970,69 @@ body.cm-block-dragging {
   opacity: 1;
 }
 .notes-milk .milkdown .milkdown-code-block:hover .language-button { color: var(--muted); }
+/* Crepe 没加载主题色，语言菜单的底和阴影是空的，列表会直接画在代码上。
+   列表默认固定 410px，比常见代码块高，底下几项会穿出圆角边框。
+   打开后由编辑器按块内剩余高度再收一次，这里先给上限，避免刚展开时闪出一整列。 */
+.notes-milk .milkdown .milkdown-code-block .language-picker {
+  padding-top: 4px;
+}
+.notes-milk .milkdown .milkdown-code-block .list-wrapper {
+  /* 最长的语言名比搜索框短。宽度只够放下 Search language 和清除按钮，不再留出一大块空白。 */
+  width: 168px;
+  padding: 6px 0 4px;
+  border: 1px solid var(--border2);
+  border-radius: 8px;
+  background: var(--menu-bg);
+  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.32);
+  color: var(--text);
+  text-align: left;
+}
+.notes-milk .milkdown .milkdown-code-block .language-list {
+  height: auto;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.notes-milk .milkdown .milkdown-code-block .language-list-item {
+  padding: 4px 12px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  /* 搜索框是从左往右写的，语言名和「没有结果」跟它同一侧，不居右。 */
+  justify-content: flex-start;
+  text-align: left;
+}
+.notes-milk .milkdown .milkdown-code-block .language-list-item:hover,
+.notes-milk .milkdown .milkdown-code-block .language-list-item:focus-visible {
+  background: var(--hover);
+  color: var(--text);
+}
+.notes-milk .milkdown .milkdown-code-block .search-box {
+  margin: 0 8px 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  outline: none;
+  background: var(--surface2);
+}
+.notes-milk .milkdown .milkdown-code-block .search-box:has(input:focus) {
+  outline: none;
+  border-color: var(--accent);
+}
+.notes-milk .milkdown .milkdown-code-block .search-box .search-input,
+.notes-milk .milkdown .milkdown-code-block .search-box input {
+  color: var(--text);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: left;
+}
+.notes-milk .milkdown .milkdown-code-block .search-box input::placeholder {
+  color: var(--dim);
+}
+.notes-milk .milkdown .milkdown-code-block .search-box .clear-icon svg {
+  color: var(--muted);
+  fill: var(--muted);
+}
 .notes-milk .ProseMirror .milkdown-list-item-block {
   /* 行距交给 li 自己的 3px，和预览的 `.md-list > li` 对齐。
      外层再叠一圈 4px 会让每个列表项多出 2px。 */

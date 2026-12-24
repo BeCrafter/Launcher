@@ -4,7 +4,7 @@
 // `c++` 不能被截成 `c`。指错了不会报错,只会把整段配置染成另一个语言的配色。
 
 import { describe, expect, it } from 'vitest'
-import { languageFor, languageForFile, normalizeLang, parserFor } from './code-langs'
+import { languageDescriptions, languageFor, languageForFile, normalizeLang, parserFor } from './code-langs'
 
 describe('normalizeLang', () => {
   it('取第一个词,后面的属性丢掉', () => {
@@ -135,5 +135,15 @@ describe('languageForFile', () => {
 
   it('大小写不敏感', () => {
     expect(languageForFile('JS')).toBe(languageFor('javascript'))
+  })
+})
+
+describe('languageDescriptions', () => {
+  it('菜单里有纯文本 text，预览仍不把它当成一种语法', () => {
+    const text = languageDescriptions().find((item) => item.name === 'text')
+    expect(text).toBeTruthy()
+    expect(text!.alias).toEqual(expect.arrayContaining(['text', 'plaintext', 'txt']))
+    expect(languageFor('text')).toBeNull()
+    expect(parserFor('text')).toBeNull()
   })
 })

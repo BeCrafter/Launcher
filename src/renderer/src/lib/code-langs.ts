@@ -224,8 +224,20 @@ export function parserFor(lang: string): Parser | null {
 let descriptions: LanguageDescription[] | null = null
 
 /**
+ * 没有语法的纯文本。语言菜单要能选回 text，但预览仍把不认识的围栏当纯文本，
+ * 所以它不进 LANGS：languageFor('text') 继续返回 null。
+ */
+const plainText = StreamLanguage.define({
+  token(stream) {
+    stream.skipToEnd()
+    return null
+  }
+})
+
+/**
  * 实时档代码围栏用的语言表：规范名 + 它的全部别名。
  * 和预览查的是同一张 LANGS / ALIASES，于是两边认得的语言一致。
+ * 末尾多一项 text：角标在没有语言时就显示 text，菜单里也要能搜到并选回去。
  */
 export function languageDescriptions(): LanguageDescription[] {
   if (descriptions !== null) return descriptions
@@ -241,6 +253,13 @@ export function languageDescriptions(): LanguageDescription[] {
       alias: [name, ...(aliasesOf.get(name) ?? [])],
       // Language 只是语法本身；编辑器 reconfigure 要的是带 supporting extensions 的 LanguageSupport。
       support: new LanguageSupport(language)
+    })
+  )
+  descriptions.push(
+    LanguageDescription.of({
+      name: 'text',
+      alias: ['text', 'plaintext', 'plain', 'txt'],
+      support: new LanguageSupport(plainText)
     })
   )
   return descriptions
