@@ -1,11 +1,15 @@
 // 菜单栏图标动画的状态机。不读时钟、不碰 Electron,由调用方把当前时间传进来。
-// 空闲时不要求唤醒;有任务时按圈推进;点击另播一段,播完回到当时该显示的那一帧。
+// 空闲时轨道不动，尾焰慢慢伸缩。有进行中的事情时轨道才转。点击另播一段。
 
 export const TRAY_SHOW_DELAY_MS = 300
 export const TRAY_HOLD_MS = 2000
 export const TRAY_LOOP_FRAMES = 12
 export const TRAY_CLICK_FRAMES = 8
 export const TRAY_CLICK_FRAME_MS = 60
+export const TRAY_IDLE_FRAMES = 8
+export const TRAY_IDLE_FRAME_MS = 320
+/** 减少动态效果时没有帧可播，隔这么久再看一次系统设置有没有改回来。 */
+export const TRAY_REDUCED_RECHECK_MS = 1000
 
 export function trayPaceMs(activity: number): number {
   // 12 帧一圈。一个任务约 2 秒；再多也别快过 1.2 秒，菜单栏里转太快会抢眼。
@@ -15,7 +19,8 @@ export function trayPaceMs(activity: number): number {
 }
 
 export type TrayPose =
-  | { image: 'idle' }
+  | { image: 'still' }
+  | { image: 'idle'; index: number }
   | { image: 'loop'; index: number }
   | { image: 'click'; index: number }
   | { image: 'held' }
@@ -48,6 +53,8 @@ export function createTrayMotion(): TrayMotion {
   let loopIndex = 0
   let loopPace = trayPaceMs(1)
   let loopAt = 0
+  let idleIndex = 0
+  let idleAt = 0
   let clickIndex: number | null = null
   let clickAt = 0
 
@@ -65,11 +72,21 @@ export function createTrayMotion(): TrayMotion {
     loopAt = now
   }
 
-  function goIdle(): void {
+  function goIdle(now: number): void {
     mode = 'idle'
     quietAt = null
     finishing = false
     loopIndex = 0
+    idleIndex = 0
+    idleAt = now
+  }
+
+  function advanceIdle(now: number): void {
+    if (reducedWanted || mode === 'spin' || mode === 'held') return
+    while (now - idleAt >= TRAY_IDLE_FRAME_MS) {
+      idleAt += TRAY_IDLE_FRAME_MS
+      idleIndex = (idleIndex + 1) % TRAY_IDLE_FRAMES
+    }
   }
 
   function advance(now: number): void {
@@ -82,11 +99,10 @@ export function createTrayMotion(): TrayMotion {
         loopAt += loopPace
         loopIndex = (loopIndex + 1) % TRAY_LOOP_FRAMES
         if (loopIndex !== 0) continue
-        // 一圈结束。节奏和「减少动态效果」只在这里重取。
         reducedActive = reducedWanted
         if (activity <= 0 && quietAt !== null && now - quietAt >= TRAY_HOLD_MS) finishing = true
         if (finishing && activity <= 0) {
-          goIdle()
+          goIdle(now)
           break
         }
         if (reducedActive) {
@@ -100,8 +116,10 @@ export function createTrayMotion(): TrayMotion {
     if (mode === 'held') {
       reducedActive = reducedWanted
       if (!reducedActive && activity > 0) beginBusy(now)
-      else if (activity <= 0 && quietAt !== null && now - quietAt >= TRAY_HOLD_MS) goIdle()
+      else if (activity <= 0 && quietAt !== null && now - quietAt >= TRAY_HOLD_MS) goIdle(now)
     }
+
+    if (mode === 'idle' || mode === 'pending') advanceIdle(now)
 
     if (clickIndex !== null) {
       while (clickIndex !== null && now - clickAt >= TRAY_CLICK_FRAME_MS) {
@@ -113,11 +131,12 @@ export function createTrayMotion(): TrayMotion {
   }
 
   function pose(): TrayPose {
-    if (!enabled) return { image: 'idle' }
+    if (!enabled) return { image: 'still' }
     if (clickIndex !== null) return { image: 'click', index: clickIndex }
     if (mode === 'held') return { image: 'held' }
     if (mode === 'spin') return { image: 'loop', index: loopIndex }
-    return { image: 'idle' }
+    if (reducedWanted) return { image: 'still' }
+    return { image: 'idle', index: idleIndex }
   }
 
   function wakeIn(now: number): number | null {
@@ -128,6 +147,10 @@ export function createTrayMotion(): TrayMotion {
     if ((mode === 'spin' || mode === 'held') && activity <= 0 && quietAt !== null && !finishing) {
       waits.push(TRAY_HOLD_MS - (now - quietAt))
     }
+    if ((mode === 'idle' || mode === 'pending') && !reducedWanted) {
+      waits.push(TRAY_IDLE_FRAME_MS - (now - idleAt))
+    }
+    if (reducedWanted && (mode === 'idle' || mode === 'held')) waits.push(TRAY_REDUCED_RECHECK_MS)
     if (clickIndex !== null) waits.push(TRAY_CLICK_FRAME_MS - (now - clickAt))
     if (waits.length === 0) return null
     return Math.max(0, Math.min(...waits))
@@ -137,12 +160,16 @@ export function createTrayMotion(): TrayMotion {
     setEnabled(on, now) {
       enabled = on
       if (!on) {
-        goIdle()
+        goIdle(now)
         clickIndex = null
         activity = 0
-      } else if (activity > 0 && mode === 'idle') {
-        mode = 'pending'
-        pendingAt = now
+      } else {
+        idleIndex = 0
+        idleAt = now
+        if (activity > 0 && mode === 'idle') {
+          mode = 'pending'
+          pendingAt = now
+        }
       }
     },
     setReduced(on) {
@@ -156,7 +183,6 @@ export function createTrayMotion(): TrayMotion {
       if (next > 0) {
         quietAt = null
         finishing = false
-        // 固定姿势还在时，任务又回来了，不必再等 300ms，也不闪回静止图。
         if (mode === 'held') return
         if (was <= 0 && mode === 'idle') {
           mode = 'pending'
@@ -166,6 +192,11 @@ export function createTrayMotion(): TrayMotion {
       }
       if (mode === 'pending') {
         mode = 'idle'
+        // 启动、停止经常不到 300ms。循环还没开始，但这一下仍要让人看见轨道转过。
+        if (!reducedWanted) {
+          clickIndex = 0
+          clickAt = now
+        }
         return
       }
       if ((mode === 'spin' || mode === 'held') && quietAt === null) quietAt = now

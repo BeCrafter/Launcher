@@ -45,7 +45,6 @@ import {
 } from './domains/note-sample'
 import { createAiStack } from './ai'
 import type { ApplyCtx, TrayController } from './settings/types'
-import type { AgentService } from './services/agent-service'
 import type { PortForwardService } from './services/port-forward-service'
 import { registerIpc } from './ipc'
 
@@ -53,15 +52,15 @@ let mainWindow: BrowserWindow | null = null
 let store: SettingsStore
 /** 运行态轮询。只在 Electron 主进程里起,MCP 进程没有窗口也不该扫 launchctl。 */
 let agentRuntime: AgentRuntimeWatch | null = null
-/** 菜单栏动画的活动数。窗口不在前台时也要准，所以不走渲染层角标。 */
+/** 菜单栏只统计进行中的事情，不统计已经在跑的 Agent 或已经连上的转发。 */
 let trayCtlRef: TrayController | null = null
-let trayAgentsService: AgentService | null = null
 let trayForwardsService: PortForwardService | null = null
-let trayAgents = 0
+let trayAgentOps = 0
 let trayForwards = 0
+let trayForwardStops = 0
 let trayAi = false
-let trayAgentTimer: ReturnType<typeof setInterval> | null = null
-let trayAgentBusy = false
+let traySync = false
+let trayUpdate = false
 /** 窗口显示门控(每个窗口一份;见 services/boot-gate.ts 的说明) */
 let bootGate: BootGate | null = null
 /** 新版本 ready 标记的门控:启动序完成 + 渲染层进入正常应用树后,才解除助手的回滚看门狗 */
@@ -248,53 +247,22 @@ nativeTheme.on('updated', () => {
 })
 
 function pushTrayActivity(): void {
-  trayCtlRef?.setActivity(trayAgents + trayForwards + (trayAi ? 1 : 0))
+  const n =
+    trayAgentOps + trayForwards + trayForwardStops + (trayAi ? 1 : 0) + (traySync ? 1 : 0) + (trayUpdate ? 1 : 0)
+  trayCtlRef?.setActivity(n)
 }
 
 function countTrayForwards(): number {
   if (!trayForwardsService) return 0
+  // 已经连上的隧道是常驻状态，不算进行中。只有正在连、或断线重连才转。
   return trayForwardsService
     .snapshot()
-    .states.filter((state) => state.status === 'starting' || state.status === 'running' || state.status === 'reconnecting')
+    .states.filter((state) => state.status === 'starting' || state.status === 'reconnecting')
     .length
 }
 
-function windowForeground(): boolean {
-  return !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && mainWindow.isFocused()
-}
-
-async function refreshTrayAgents(): Promise<void> {
-  if (!trayAgentsService || trayAgentBusy) return
-  trayAgentBusy = true
-  try {
-    trayAgents = await trayAgentsService.countRunning()
-    pushTrayActivity()
-  } catch (err) {
-    console.error('[tray] agent count failed', err)
-  } finally {
-    trayAgentBusy = false
-  }
-}
-
-function stopTrayAgentPoll(): void {
-  if (!trayAgentTimer) return
-  clearInterval(trayAgentTimer)
-  trayAgentTimer = null
-}
-
-/**
- * 窗口在前台且现有运行态轮询正在跑时，用它的快照。
- * 否则菜单栏自己每 4 秒数一次。窗口开着但没在看 Agents 页时，现有轮询是停的，也走这条。
- */
-function syncTrayAgentPoll(): void {
-  const reuse = !!trayCtlRef?.motionActive() && windowForeground() && !!agentRuntime?.polling()
-  if (!trayCtlRef?.motionActive() || reuse) {
-    stopTrayAgentPoll()
-    return
-  }
-  if (trayAgentTimer) return
-  void refreshTrayAgents()
-  trayAgentTimer = setInterval(() => void refreshTrayAgents(), 4000)
+function updateTrayBusy(phase: string): boolean {
+  return phase === 'downloading' || phase === 'verifying' || phase === 'applying' || phase === 'restarting'
 }
 
 function createWindow(): void {
@@ -383,10 +351,6 @@ function createWindow(): void {
   mainWindow.on('blur', syncRuntimeVisible)
   mainWindow.on('show', syncRuntimeVisible)
   mainWindow.on('hide', syncRuntimeVisible)
-  mainWindow.on('focus', syncTrayAgentPoll)
-  mainWindow.on('blur', syncTrayAgentPoll)
-  mainWindow.on('show', syncTrayAgentPoll)
-  mainWindow.on('hide', syncTrayAgentPoll)
 
   // 显示门控:窗口何时可以露出来,由渲染层的真实进度决定(rAF → 过渡页已上屏;应用 commit → 直接显示)
   bootGate = createBootGate({
@@ -540,8 +504,7 @@ async function startApp(): Promise<void> {
     getWindow: () => mainWindow,
     revealWindow: showMainWindow,
     openQuickNote: () => quickNote.open(),
-    language: () => store.get().language,
-    onMotionActive: () => syncTrayAgentPoll()
+    language: () => store.get().language
   })
   trayCtlRef = trayCtl
   const ctx: ApplyCtx = {
@@ -589,7 +552,22 @@ async function startApp(): Promise<void> {
       trashNote: (path) => shell.trashItem(path),
       log: (m) => console.log(`[notes] ${m}`)
     })
-  trayAgentsService = agents
+  // 菜单栏只在启停还没结束时转。已经在跑的 Agent 不算。界面和 AI 工具走的是同一个 agents 对象。
+  const agentOps = agents.ops.bind(agents)
+  const agentBrew = agents.brewAction.bind(agents)
+  const trackAgentOp = async <T>(work: () => Promise<T>): Promise<T> => {
+    trayAgentOps += 1
+    pushTrayActivity()
+    try {
+      return await work()
+    } finally {
+      trayAgentOps = Math.max(0, trayAgentOps - 1)
+      pushTrayActivity()
+    }
+  }
+  // 启用、停用也是一次有始有终的操作，和启动、停止一样计入。
+  agents.ops = (id, action) => trackAgentOp(() => agentOps(id, action))
+  agents.brewAction = (kind, id) => trackAgentOp(() => agentBrew(kind, id))
   // 建窗前只需要主题先落位:窗口底色与过渡页配色都读 nativeTheme.themeSource(见 appearance.ts)
   applyThemeSource(store.get())
 
@@ -620,7 +598,12 @@ async function startApp(): Promise<void> {
     getChannel: getInstallChannel,
     fetchImpl: ((input: RequestInfo | URL, init?: RequestInit) =>
       net.fetch(input as never, init as never)) as typeof fetch,
-    broadcast: (state) => broadcast(IPC_EVENTS.appUpdateChanged, state),
+    broadcast: (state) => {
+      broadcast(IPC_EVENTS.appUpdateChanged, state)
+      // 检查更新是后台动作，不转。下载、校验、安装才算进行中。
+      trayUpdate = updateTrayBusy(state.phase)
+      pushTrayActivity()
+    },
     quit: () => app.quit(),
     // E2E 测试缝:e2e 跑的是未打包的 out/,bundlePath 为 null → 真实探测永远是 none,
     // 横幅不会出现。只在隔离 profile 下生效,生产环境不受影响。
@@ -694,7 +677,11 @@ async function startApp(): Promise<void> {
       void notes.list().then((payload) => broadcast(IPC_EVENTS.notesChanged, { ids: payload.notes.map((n) => n.id) }))
     },
     trash: (path) => shell.trashItem(path),
-    log: (m) => console.log(`[notes-sync] ${m}`)
+    log: (m) => console.log(`[notes-sync] ${m}`),
+    onStatus: (status) => {
+      traySync = status.phase === 'running'
+      pushTrayActivity()
+    }
   })
   const publishSync = (): void => {
     const status: NotesSyncStatus = { ...vaultSync.status(), hasSecret: {} }
@@ -716,25 +703,8 @@ async function startApp(): Promise<void> {
     agents,
     getWindow: () => mainWindow,
     broadcast: (snap) => broadcast(IPC_EVENTS.agentsRuntime, snap),
-    onSnapshot: (snap) => {
-      if (!agentRuntime?.polling()) return
-      trayAgents = snap.rows.filter((row) => row.pid !== null).length
-      pushTrayActivity()
-    },
     log: (m) => console.log(`[agents] ${m}`)
   })
-  const runtimeWatch = agentRuntime
-  agentRuntime = {
-    start: () => runtimeWatch.start(),
-    stop: () => runtimeWatch.stop(),
-    setVisible: (on) => runtimeWatch.setVisible(on),
-    polling: () => runtimeWatch.polling(),
-    setWatch(on) {
-      runtimeWatch.setWatch(on)
-      // 列表页开始自己扫时，菜单栏改用这份快照，停掉 4 秒那次计数。
-      syncTrayAgentPoll()
-    }
-  }
 
   // ⚠ 顺序约束(别顺手调换):
   //   · 主题必须在建窗**之前**(否则窗口底色跟随系统而不是应用主题);
@@ -759,6 +729,16 @@ async function startApp(): Promise<void> {
     resolveSsh: () => (e2eUserData && process.env['LAUNCHER_E2E_FORWARD_SSH']) || resolveSshPath()
   })
   trayForwardsService = forwards
+  // 停止期间状态仍是 running，快照里看不出来。停到进程退出之前都算进行中。
+  const forwardStop = forwards.stop.bind(forwards)
+  forwards.stop = (id) => {
+    trayForwardStops += 1
+    pushTrayActivity()
+    return forwardStop(id).finally(() => {
+      trayForwardStops = Math.max(0, trayForwardStops - 1)
+      pushTrayActivity()
+    })
+  }
   app.once('before-quit', () => forwards.dispose())
   const sshHosts = createSshHostService({
     homeDir: app.getPath('home'),
@@ -817,7 +797,6 @@ async function startApp(): Promise<void> {
   agentRuntime.start() // 计时器先挂上;页面没打开、窗口不在前台时 tick 直接返回
   trayForwards = countTrayForwards()
   pushTrayActivity()
-  syncTrayAgentPoll()
   // 附件协议:预览加载笔记目录内的图片(唯一入口,三道闸见 services/notes-protocol.ts)
   handleNotesProtocol(
     () =>
@@ -946,7 +925,6 @@ app.on('window-all-closed', () => {
 
 // menubarOnly 关窗只隐藏,退出须经 Tray 菜单 / Cmd+Q(默认 macOS 行为保留)
 app.on('before-quit', () => {
-  stopTrayAgentPoll()
   agentRuntime?.stop()
   // 允许 quit 流程真正退出(绕过 close 的 hide 拦截)
   mainWindow?.removeAllListeners('close')

@@ -57,6 +57,8 @@ export interface VaultSyncOptions {
   /** 删本地文件。应用传系统废纸篓 */
   trash?: (abs: string) => Promise<void>
   log?: (msg: string) => void
+  /** 一轮同步开始和结束时通知。菜单栏用它判断同步是否正在进行。 */
+  onStatus?: (status: SyncStatus) => void
 }
 
 const idle: SyncStatus = { phase: 'idle', lastSyncAt: 0, conflicts: [], errors: [] }
@@ -86,6 +88,7 @@ export function createVaultSync(opts: VaultSyncOptions): VaultSync {
     }
     running = true
     current = { ...current, phase: 'running', errors: [], message: undefined }
+    opts.onStatus?.(current)
     try {
       current = await runOnce()
     } catch (err) {
@@ -94,6 +97,7 @@ export function createVaultSync(opts: VaultSyncOptions): VaultSync {
       current = { ...current, phase: 'error', message }
     } finally {
       running = false
+      opts.onStatus?.(current)
       if (rerun && !stopped) {
         rerun = false
         void run()

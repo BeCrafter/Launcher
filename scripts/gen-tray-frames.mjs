@@ -1,5 +1,11 @@
-// 菜单栏动画帧。第 0 帧直接复制现有模板图，空闲时和现在一样。
-// 其余帧从同一张插画抠出轨道和火箭：缺口绕火箭转，尾焰只改长度。
+// 菜单栏动画帧。从同一张插画抠出轨道和火箭。
+// 空闲时轨道不动，火箭沿箭身往右上前探，尾焰沿焰身略加长、略加粗后再收回。
+// 空闲时轨道降到大约一半透明度，尾焰从根部过渡到焰尖最亮，避免和轨道糊成一块。
+// 空闲时再按当前尾焰外扩一圈，挖掉贴着尾焰的轨道，缝跟着尾焰变长变粗。
+// 轨道转动、点击和减少动态效果的固定姿势里，轨道回到全亮，并且保持整圈，不挖。
+// 忙碌时缺口绕火箭转。轨道粗细跟模板图一致。
+// 菜单栏按 20pt 出图（40px @2x）。四周留透明边：
+// 空闲前探到顶、尾焰放到最长时，箭尖和焰尖都留在画布里面，焰尖仍收成尖。
 // 运行：node scripts/gen-tray-frames.mjs
 
 import { execFileSync } from 'node:child_process'
@@ -16,8 +22,29 @@ const TRAY_DIR = join(OUT_DIR, 'tray')
 
 const LOOP_FRAMES = 12
 const CLICK_FRAMES = 8
+const IDLE_FRAMES = 8
 // 源图约 940px 高。平移 55px 落到 16px 上约 1px，落到 32px 上约 2px。
 const FLAME_SHIFT = 55
+// 空闲只朝箭身前方探，不往回跳，也不上下抖。尾焰和前探用同一条起伏。
+// 尾焰沿焰身拉长，并沿整条焰身略加粗。焰尖仍收成尖，最粗处仍细于箭身。
+// 前探和焰长以不裁到画布边为准。
+// 1024 画布上约 64px，落到 32px 图上约 2px，菜单栏上才看得出往前探。
+const IDLE_LAUNCH = 44
+const IDLE_FLAME = 136
+const IDLE_THICK = 20
+// 模板图只能改透明度。空闲轨道大约一半，焰根略暗，焰尖保持最亮。
+const IDLE_ORBIT_OPACITY = 0.48
+const FLAME_ROOT_OPACITY = 0.58
+// 裁切后的内容约 853px，缩到 32px 时约 27 个源图像素合 1px。
+// 空闲静止时尾焰和轨道本来就隔着约 30px，缩完仍会贴在一起。
+// 间隙按大约 2px（32px 图）取，缩到 16px 后还能看出缝。再宽，左下那段弧容易被挖断。
+const IDLE_GAP = 56
+const FLAME_EDGE = 24
+// 1x 是点数，2x 给 Retina。Electron 按 1x 的像素当点数。
+// 画布仍是 20pt。四周留一点透明边，尾焰最长时焰尖不贴菜单栏底边。
+const TRAY_PT = 20
+const TRAY_PX = TRAY_PT * 2
+const TRAY_MARGIN = 2
 
 function sips(...args) {
   execFileSync('sips', args, { stdio: 'pipe' })
@@ -362,51 +389,6 @@ function flameAxis(rocket, w, h) {
   return { ux: dx / len, uy: dy / len, nose }
 }
 
-function shiftFlame(rocket, flame, w, h, axis, shift) {
-  if (shift === 0) return rocket
-  const out = Uint8Array.from(rocket)
-  for (let i = 0; i < w * h; i++) if (flame[i]) out[i] = 0
-  // 先铺平移后的尾焰，再把箭体上被清掉、但本来不是尾焰的像素补回去。
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const i = y * w + x
-      if (!flame[i] && rocket[i] > out[i]) out[i] = rocket[i]
-    }
-  }
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const sx = x - axis.ux * shift
-      const sy = y - axis.uy * shift
-      const moved = sampleAlpha(flame, w, h, sx, sy)
-      const i = y * w + x
-      if (moved > out[i]) out[i] = Math.round(moved)
-    }
-  }
-  if (shift > 0) {
-    // 拉长时焰根留在原处，尾焰不会离开箭体。根部按沿轴投影取靠近喷口的一段。
-    let root = Infinity
-    let tip = -Infinity
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        if (!flame[y * w + x]) continue
-        const t = (x - axis.nose.x) * axis.ux + (y - axis.nose.y) * axis.uy
-        if (t < root) root = t
-        if (t > tip) tip = t
-      }
-    }
-    const keepUntil = root + (tip - root) * 0.35
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const i = y * w + x
-        if (!flame[i]) continue
-        const t = (x - axis.nose.x) * axis.ux + (y - axis.nose.y) * axis.uy
-        if (t <= keepUntil && flame[i] > out[i]) out[i] = flame[i]
-      }
-    }
-  }
-  return out
-}
-
 function contentBox(alpha, w, h) {
   let x0 = w
   let y0 = h
@@ -421,17 +403,39 @@ function contentBox(alpha, w, h) {
       if (y > y1) y1 = y
     }
   }
-  const padX = Math.max(1, Math.round((x1 - x0) * 0.03))
-  const padY = Math.max(1, Math.round((y1 - y0) * 0.03))
-  return {
-    x0: Math.max(0, x0 - padX),
-    y0: Math.max(0, y0 - padY),
-    x1: Math.min(w - 1, x1 + padX),
-    y1: Math.min(h - 1, y1 + padY)
-  }
+  return { x0, y0, x1, y1 }
 }
 
-function renderCrop(orbit, rocket, w, h, cx, cy, box, rotDeg) {
+function over(top, bottom) {
+  return top + bottom * (1 - top / 255)
+}
+
+function dilateMask(mask, w, h, radius) {
+  const r = Math.ceil(radius)
+  const r2 = radius * radius
+  const out = new Uint8Array(w * h)
+  // 只从尾焰像素往外扩。整图逐点搜半径会慢一个数量级。
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (mask[y * w + x] < FLAME_EDGE) continue
+      const y0 = Math.max(0, y - r)
+      const y1 = Math.min(h - 1, y + r)
+      const x0 = Math.max(0, x - r)
+      const x1 = Math.min(w - 1, x + r)
+      for (let yy = y0; yy <= y1; yy++) {
+        const dy = yy - y
+        for (let xx = x0; xx <= x1; xx++) {
+          const dx = xx - x
+          if (dx * dx + dy * dy > r2) continue
+          out[yy * w + xx] = 255
+        }
+      }
+    }
+  }
+  return out
+}
+
+function renderCrop(orbit, hull, flame, w, h, cx, cy, box, rotDeg, orbitOpacity, gap) {
   const rot = (-rotDeg * Math.PI) / 180
   const cos = Math.cos(rot)
   const sin = Math.sin(rot)
@@ -444,10 +448,13 @@ function renderCrop(orbit, rocket, w, h, cx, cy, box, rotDeg) {
       const dy = y - cy
       const sx = cx + dx * cos - dy * sin
       const sy = cy + dx * sin + dy * cos
-      const oa = sampleAlpha(orbit, w, h, sx, sy)
-      const ra = rocket[y * w + x]
-      // 火箭和尾焰压在轨道上面。轨道转过去时，箭体轮廓不能被缺口或圆环吃掉。
-      const a = Math.round(ra + oa * (1 - ra / 255))
+      let oa = sampleAlpha(orbit, w, h, sx, sy) * orbitOpacity
+      // 空闲时轨道不转。挖在目标像素上，缝就跟着这一帧的尾焰走。
+      if (gap && gap[y * w + x]) oa = 0
+      const fa = flame[y * w + x]
+      const ha = hull[y * w + x]
+      // 箭体压在尾焰上，尾焰压在剩下的轨道上。
+      const a = Math.round(over(ha, over(fa, oa)))
       rgba[((y - box.y0) * cw + (x - box.x0)) * 4 + 3] = Math.min(255, a)
     }
   }
@@ -455,33 +462,255 @@ function renderCrop(orbit, rocket, w, h, cx, cy, box, rotDeg) {
 }
 
 function writeTemplate(work, cropPath, size, dest) {
+  const margin = size >= TRAY_PX ? TRAY_MARGIN : Math.max(1, Math.round((TRAY_MARGIN * size) / TRAY_PX))
+  const inner = size - margin * 2
   const scaled = join(work, `tray-${size}.png`)
-  sips('-z', String(size), String(size), cropPath, '--out', scaled)
+  sips('-z', String(inner), String(inner), cropPath, '--out', scaled)
   const decoded = decodePng(readFileSync(scaled))
   const out = Buffer.alloc(size * size * 4)
-  for (let i = 0; i < size * size; i++) {
-    // 裁切图是黑底透明。sips 若丢掉 alpha，就用亮度还原形状。
-    out[i * 4 + 3] =
-      decoded.bpp === 4 ? decoded.pixels[i * 4 + 3] : 255 - decoded.pixels[i * decoded.bpp]
+  for (let y = 0; y < inner; y++) {
+    for (let x = 0; x < inner; x++) {
+      const si = (y * inner + x) * decoded.bpp
+      // 裁切图是黑底透明。sips 若丢掉 alpha，就用亮度还原形状。
+      const alpha = decoded.bpp === 4 ? decoded.pixels[si + 3] : 255 - decoded.pixels[si]
+      out[((y + margin) * size + (x + margin)) * 4 + 3] = alpha
+    }
   }
   writeFileSync(dest, encodePng(size, size, out))
 }
 
-function emitFrame(work, orbit, rocket, flame, w, h, cx, cy, box, rotDeg, flameShift, axis, base) {
-  const body = shiftFlame(rocket, flame, w, h, axis, flameShift)
-  const crop = renderCrop(orbit, body, w, h, cx, cy, box, rotDeg)
+function shiftLayer(layer, w, h, dx, dy) {
+  if (dx === 0 && dy === 0) return layer
+  const out = new Uint8Array(w * h)
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      // 目标像素取自反方向，正数表示往右、往下。轨道不跟着动。
+      out[y * w + x] = Math.round(sampleAlpha(layer, w, h, x - dx, y - dy))
+    }
+  }
+  return out
+}
+
+function stretchFlame(flame, w, h, axis, extra) {
+  if (extra <= 0) return flame
+  // 沿焰轴把尾焰拉长：焰根不动，焰尖外移。横向宽度保持原样，不会在中段叠出一块更粗的焰身。
+  let root = Infinity
+  let tip = -Infinity
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (flame[y * w + x] < 16) continue
+      const along = (x - axis.nose.x) * axis.ux + (y - axis.nose.y) * axis.uy
+      if (along < root) root = along
+      if (along > tip) tip = along
+    }
+  }
+  const span = Math.max(1, tip - root)
+  const px = -axis.uy
+  const py = axis.ux
+  const out = new Uint8Array(w * h)
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const along = (x - axis.nose.x) * axis.ux + (y - axis.nose.y) * axis.uy
+      if (along < root - 1 || along > tip + extra + 1) continue
+      const sourceAlong = root + ((along - root) * span) / (span + extra)
+      const perp = (x - axis.nose.x) * px + (y - axis.nose.y) * py
+      const sx = axis.nose.x + axis.ux * sourceAlong + px * perp
+      const sy = axis.nose.y + axis.uy * sourceAlong + py * perp
+      out[y * w + x] = Math.round(sampleAlpha(flame, w, h, sx, sy))
+    }
+  }
+  return out
+}
+
+function thickenFlame(flame, w, h, axis, radius) {
+  if (radius <= 0) return flame
+  // 加粗只加在焰身。越靠近焰尖，加粗越少，最长时焰尖仍收成尖，不会变成圆头。
+  let root = Infinity
+  let tip = -Infinity
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (flame[y * w + x] < 16) continue
+      const along = (x - axis.nose.x) * axis.ux + (y - axis.nose.y) * axis.uy
+      if (along < root) root = along
+      if (along > tip) tip = along
+    }
+  }
+  const span = Math.max(1, tip - root)
+  const px = -axis.uy
+  const py = axis.ux
+  const out = new Uint8Array(w * h)
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const along = (x - axis.nose.x) * axis.ux + (y - axis.nose.y) * axis.uy
+      const t = (along - root) / span
+      // 加粗沿焰身走到后段，只在靠近焰尖时收回，尖头还在。
+      const local = t <= 0.7 ? radius : radius * Math.max(0, (1 - t) / 0.3)
+      if (local <= 0.5) {
+        out[y * w + x] = flame[y * w + x]
+        continue
+      }
+      const steps = Math.max(1, Math.ceil(local))
+      let m = 0
+      for (let s = -steps; s <= steps; s++) {
+        const offset = (s / steps) * local
+        const a = sampleAlpha(flame, w, h, x - px * offset, y - py * offset)
+        if (a > m) m = a
+      }
+      out[y * w + x] = Math.round(m)
+    }
+  }
+  return out
+}
+
+function shadeFlame(flame, w, h, axis) {
+  let root = Infinity
+  let tip = -Infinity
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (flame[y * w + x] < 16) continue
+      const t = (x - axis.nose.x) * axis.ux + (y - axis.nose.y) * axis.uy
+      if (t < root) root = t
+      if (t > tip) tip = t
+    }
+  }
+  const span = Math.max(1, tip - root)
+  const out = new Uint8Array(w * h)
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x
+      if (!flame[i]) continue
+      const t = (x - axis.nose.x) * axis.ux + (y - axis.nose.y) * axis.uy
+      const along = Math.min(1, Math.max(0, (t - root) / span))
+      const opacity = FLAME_ROOT_OPACITY + (1 - FLAME_ROOT_OPACITY) * along
+      out[i] = Math.round(flame[i] * opacity)
+    }
+  }
+  return out
+}
+
+function withoutFlame(rocket, flame) {
+  const out = new Uint8Array(rocket.length)
+  // 箭体不含尾焰。尾焰单独按根部到焰尖的亮度画，箭体仍用原来的透明度。
+  for (let i = 0; i < rocket.length; i++) out[i] = flame[i] > 24 ? 0 : rocket[i]
+  return out
+}
+
+function idlePose(i) {
+  // 0 和最后一帧回到原位。中间只往前探，不往反方向跳。
+  const amount = Math.sin((Math.PI * i) / (IDLE_FRAMES - 1))
+  return { launch: amount * IDLE_LAUNCH, flame: amount * IDLE_FLAME, thick: amount * IDLE_THICK }
+}
+
+function placeLayers(rocket, flame, w, h, axis, flameShift, pose) {
+  const dx = -axis.ux * pose.launch
+  const dy = -axis.uy * pose.launch
+  const hull = shiftLayer(withoutFlame(rocket, flame), w, h, dx, dy)
+  let flameMask = shiftLayer(flame, w, h, dx, dy)
+  // 空闲加长用拉伸，不用整段后移再贴回焰根。后移会把焰根和焰身叠在一起，最长时中段变得过粗。
+  if (pose.flame > 0) flameMask = stretchFlame(flameMask, w, h, axis, pose.flame)
+  if (pose.thick > 0) flameMask = thickenFlame(flameMask, w, h, axis, pose.thick)
+  const shift = flameShift
+  // 尾焰蒙版要和画上去的尾焰在同一位置，渐变才落在焰尖上。
+  const placed = new Uint8Array(w * h)
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const sx = x - axis.ux * shift
+      const sy = y - axis.uy * shift
+      placed[y * w + x] = Math.round(sampleAlpha(flameMask, w, h, sx, sy))
+    }
+  }
+  if (shift > 0) {
+    let root = Infinity
+    let tip = -Infinity
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (!flameMask[y * w + x]) continue
+        const t = (x - axis.nose.x) * axis.ux + (y - axis.nose.y) * axis.uy
+        if (t < root) root = t
+        if (t > tip) tip = t
+      }
+    }
+    const keepUntil = root + (tip - root) * 0.35
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x
+        if (!flameMask[i]) continue
+        const t = (x - axis.nose.x) * axis.ux + (y - axis.nose.y) * axis.uy
+        if (t <= keepUntil && flameMask[i] > placed[i]) placed[i] = flameMask[i]
+      }
+    }
+  }
+  return { hull, placed, shaded: shadeFlame(placed, w, h, axis) }
+}
+
+function layerBounds(hull, shaded, w, h) {
+  let minX = w
+  let minY = h
+  let maxX = -1
+  let maxY = -1
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (Math.max(hull[y * w + x], shaded[y * w + x]) <= 0) continue
+      if (x < minX) minX = x
+      if (y < minY) minY = y
+      if (x > maxX) maxX = x
+      if (y > maxY) maxY = y
+    }
+  }
+  return { minX, minY, maxX, maxY }
+}
+
+function includeBounds(box, bounds) {
+  return {
+    x0: Math.min(box.x0, bounds.minX),
+    y0: Math.min(box.y0, bounds.minY),
+    x1: Math.max(box.x1, bounds.maxX),
+    y1: Math.max(box.y1, bounds.maxY)
+  }
+}
+
+function padBox(box, w, h) {
+  const padX = Math.max(1, Math.round((box.x1 - box.x0) * 0.03))
+  const padY = Math.max(1, Math.round((box.y1 - box.y0) * 0.03))
+  return {
+    x0: Math.max(0, box.x0 - padX),
+    y0: Math.max(0, box.y0 - padY),
+    x1: Math.min(w - 1, box.x1 + padX),
+    y1: Math.min(h - 1, box.y1 + padY)
+  }
+}
+
+function emitFrame(
+  work,
+  orbit,
+  rocket,
+  flame,
+  w,
+  h,
+  cx,
+  cy,
+  box,
+  rotDeg,
+  flameShift,
+  axis,
+  base,
+  pose = { launch: 0, flame: 0, thick: 0 },
+  orbitOpacity = 1,
+  cutOrbit = false
+) {
+  const { hull, placed, shaded } = placeLayers(rocket, flame, w, h, axis, flameShift, pose)
+  // 轮廓用降亮前的尾焰。焰根被压暗后，按透明度取边会少挖一圈。
+  const gap = cutOrbit ? dilateMask(placed, w, h, IDLE_GAP) : null
+  const crop = renderCrop(orbit, hull, shaded, w, h, cx, cy, box, rotDeg, orbitOpacity, gap)
   const cropPath = join(work, `${base}-crop.png`)
   writeFileSync(cropPath, encodePng(crop.cw, crop.ch, crop.rgba))
-  writeTemplate(work, cropPath, 16, join(TRAY_DIR, `${base}.png`))
-  writeTemplate(work, cropPath, 32, join(TRAY_DIR, `${base}@2x.png`))
+  writeTemplate(work, cropPath, TRAY_PT, join(TRAY_DIR, `${base}.png`))
+  writeTemplate(work, cropPath, TRAY_PX, join(TRAY_DIR, `${base}@2x.png`))
 }
 
 const work = mkdtempSync(join(tmpdir(), 'launcher-tray-'))
 try {
   mkdirSync(TRAY_DIR, { recursive: true })
-  copyFileSync(join(OUT_DIR, 'iconTemplate.png'), join(TRAY_DIR, 'loop-00.png'))
-  copyFileSync(join(OUT_DIR, 'iconTemplate@2x.png'), join(TRAY_DIR, 'loop-00@2x.png'))
-
   const sourcePng = join(work, 'source.png')
   const bigPng = join(work, 'big.png')
   sips('-s', 'format', 'png', SRC, '--out', sourcePng)
@@ -489,10 +718,44 @@ try {
   const big = decodePng(readFileSync(bigPng))
   const alpha = cutoutAlpha(big.pixels, big.bpp, big.w, big.h)
   const { cx, cy, radius } = fitOrbit(alpha, big.w, big.h)
-  const { orbit, rocket, flame } = separate(alpha, big.w, big.h, cx, cy, radius)
+  const separated = separate(alpha, big.w, big.h, cx, cy, radius)
+  const orbit = separated.orbit
+  const { rocket, flame } = separated
   const axis = flameAxis(rocket, big.w, big.h)
-  const box = contentBox(alpha, big.w, big.h)
+  // 裁切框要包住静止轮廓，也要包住空闲前探和点击时拉长的尾焰。
+  // 只按静止图裁，箭尖前探后会超出上沿，尾焰最长时也会贴边。
+  let box = contentBox(alpha, big.w, big.h)
+  const peak = placeLayers(rocket, flame, big.w, big.h, axis, 0, idlePose(4))
+  const stretched = placeLayers(rocket, flame, big.w, big.h, axis, FLAME_SHIFT, {
+    launch: 0,
+    flame: 0,
+    thick: 0
+  })
+  box = includeBounds(box, layerBounds(peak.hull, peak.shaded, big.w, big.h))
+  box = includeBounds(box, layerBounds(stretched.hull, stretched.shaded, big.w, big.h))
+  box = padBox(box, big.w, big.h)
 
+  for (let i = 0; i < IDLE_FRAMES; i++) {
+    emitFrame(
+      work,
+      orbit,
+      rocket,
+      flame,
+      big.w,
+      big.h,
+      cx,
+      cy,
+      box,
+      0,
+      0,
+      axis,
+      `idle-${String(i).padStart(2, '0')}`,
+      idlePose(i),
+      IDLE_ORBIT_OPACITY,
+      true
+    )
+  }
+  emitFrame(work, orbit, rocket, flame, big.w, big.h, cx, cy, box, 0, 0, axis, 'loop-00')
   for (let i = 1; i < LOOP_FRAMES; i++) {
     const flameShift = i >= 6 ? -FLAME_SHIFT : 0
     emitFrame(work, orbit, rocket, flame, big.w, big.h, cx, cy, box, (360 * i) / LOOP_FRAMES, flameShift, axis, `loop-${String(i).padStart(2, '0')}`)

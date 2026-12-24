@@ -1,7 +1,7 @@
 // Tray 域:trayVisible → 生命周期(原 index.ts 内联代码逐行迁入);
 // menubarBadge + renderer 上报的运行中计数 → setTitle 角标
 // (title 与 template icon 独立渲染层,不破坏明暗自适应)
-// trayMotion:有任务时轨道转、尾焰慢闪;点击另播一段。只在 macOS 上动。
+// trayMotion:空闲时轨道变淡、火箭前探、尾焰变长;有进行中的事情时轨道恢复高亮并转动;点击另播一段。只在 macOS 上动。
 
 import { app, BrowserWindow, Menu, Tray, nativeImage, systemPreferences } from 'electron'
 import { join } from 'node:path'
@@ -11,12 +11,14 @@ import { createTrayMotion, type TrayPose } from '../tray-motion'
 import type { SettingsApplier, TrayController } from '../types'
 
 const FRAME_NAMES = [
+  ...Array.from({ length: 8 }, (_, i) => `idle-${String(i).padStart(2, '0')}`),
   ...Array.from({ length: 12 }, (_, i) => `loop-${String(i).padStart(2, '0')}`),
   ...Array.from({ length: 8 }, (_, i) => `click-${String(i).padStart(2, '0')}`),
   'held'
 ]
 
 function frameName(pose: TrayPose): string {
+  if (pose.image === 'idle') return `idle-${String(pose.index).padStart(2, '0')}`
   if (pose.image === 'loop') return `loop-${String(pose.index).padStart(2, '0')}`
   if (pose.image === 'click') return `click-${String(pose.index).padStart(2, '0')}`
   if (pose.image === 'held') return 'held'
@@ -39,8 +41,6 @@ export function createTrayController(deps: {
   /** 快速便签小窗(菜单栏常驻时唯一的兜底入口;快捷键可能被别的应用占用) */
   openQuickNote?(): void
   language?(): Language
-  /** 动画开关或托盘显隐变了。主进程据此启停 Agent 计数。 */
-  onMotionActive?(active: boolean): void
 }): TrayController {
   let tray: Tray | null = null
   let count = 0
@@ -109,9 +109,7 @@ export function createTrayController(deps: {
     motion.setReduced(reducedMotion(), now)
     const step = motion.step(now)
     show(step.pose)
-    let wait = step.wakeIn
-    // 固定姿势期间没有帧定时器。隔一秒再看一次系统是否关掉了「减少动态效果」。
-    if (step.pose.image === 'held') wait = wait === null ? 1000 : Math.min(wait, 1000)
+    const wait = step.wakeIn
     if (wait === null) return
     timer = setTimeout(schedule, wait)
   }
@@ -133,7 +131,6 @@ export function createTrayController(deps: {
       }
     }
     syncTip()
-    deps.onMotionActive?.(active)
   }
 
   return {
@@ -145,7 +142,6 @@ export function createTrayController(deps: {
         tray = null
         shown = ''
         motion.setEnabled(false, Date.now())
-        deps.onMotionActive?.(false)
         return
       }
       if (tray) return
@@ -153,8 +149,8 @@ export function createTrayController(deps: {
       icon.setTemplateImage(true)
       tray = new Tray(icon)
       tray.setToolTip(APP_NAME)
-      tray.setContextMenu(
-        Menu.buildFromTemplate([
+      // 左键留给点击动画和切换窗口。菜单挂在右键上，否则同一次左键会把菜单盖在转动上面。
+      const menu = Menu.buildFromTemplate([
           {
             label: `显示 ${APP_NAME}`,
             click: () => {
@@ -177,7 +173,9 @@ export function createTrayController(deps: {
             }
           }
         ])
-      )
+      tray.on('right-click', () => {
+        tray?.popUpContextMenu(menu)
+      })
       tray.on('click', () => {
         if (motionActive()) {
           motion.click(Date.now())

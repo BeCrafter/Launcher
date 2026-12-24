@@ -3,7 +3,7 @@
 //   2. 自写 PNG 解码（filter 0-4 完整恢复）→ 近白像素颜色渐隐透明（白色不留色，避免 Dock 白块；
 //      深藏青/青色像素保留，渐变处半透明过渡）
 //   3. sips 缩放 → icon.png(512)/icns(16/32/128/256/512)
-//   4. 菜单栏模板 16/32：按内容包围盒等比满幅（fit），RGB 置 0（纯黑白 alpha 模板）
+//   4. 菜单栏模板 20/40：按内容包围盒等比放入，四周留透明边，RGB 置 0（纯黑白 alpha 模板）
 //   5. 渲染层预览 dataURL（128）
 import { inflateSync, deflateSync } from 'node:zlib'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
@@ -266,7 +266,7 @@ sips('-z', '512', '512', join(WORK, 'base.png'), '--out', join(OUT, 'icon.png'))
 }
 console.log('[3] icon.png(512) + icon.icns (iconutil) ok')
 
-// ── 4. 菜单栏模板 16/32：内容裁剪（无缩放）→ sips 高质量重采样 → 纯黑白 alpha ──
+// ── 4. 菜单栏模板 20/40：内容裁剪 → sips 高质量重采样 → 四周留边 → 纯黑白 alpha ──
 //    自写双线性在 16px 会产生锯齿；sips（vImage Lanczos 类）边缘干净得多
 {
   // 内容包围盒（alpha>16），外扩 3% 避免内容贴边
@@ -298,21 +298,26 @@ console.log('[3] icon.png(512) + icon.icns (iconutil) ok')
   }
   const cropPng = join(WORK, `tray-crop-${VARIANT}.png`)
   writeFileSync(cropPng, encodePng(cw, ch, crop))
-  for (const [size, name] of [[16, 'iconTemplate.png'], [32, 'iconTemplate@2x.png']]) {
+  for (const [size, name, margin] of [
+    [20, 'iconTemplate.png', 1],
+    [40, 'iconTemplate@2x.png', 2]
+  ]) {
+    const inner = size - margin * 2
     const scaled = join(WORK, `tray-${size}-${VARIANT}.png`)
-    sips('-z', String(size), String(size), cropPng, '--out', scaled)
+    sips('-z', String(inner), String(inner), cropPng, '--out', scaled)
     const d = decodePng(readFileSync(scaled))
     const out = Buffer.alloc(size * size * 4)
-    for (let i = 0; i < size * size; i++) {
-      out[i * 4] = 0
-      out[i * 4 + 1] = 0
-      out[i * 4 + 2] = 0
-      out[i * 4 + 3] = d.pixels[i * d.bpp + 3] // alpha 即形状
+    for (let y = 0; y < inner; y++) {
+      for (let x = 0; x < inner; x++) {
+        const i = y * inner + x
+        const di = (y + margin) * size + (x + margin)
+        out[di * 4 + 3] = d.pixels[i * d.bpp + 3] // alpha 即形状
+      }
     }
     writeFileSync(join(OUT, name), encodePng(size, size, out))
   }
 }
-console.log('[4] tray template 16/32 ok (bbox crop + sips resample)')
+console.log('[4] tray template 20/40 ok (bbox crop + sips resample)')
 
 // ── 5. 渲染层预览 dataURL（128）──
 sips('-z', '128', '128', join(OUT, 'icon.png'), '--out', join(WORK, 'preview.png'))
