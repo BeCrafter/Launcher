@@ -7,13 +7,14 @@
 ## 运行
 
 ```bash
-npm run build                          # 改过源码时先构建
-node e2e/notes/run.mjs --filter pin   # 默认:只跑覆盖本次改动的分组 / 用例 / 标签
-npm run test:e2e:notes:only            # 已有 out/ 时跑全部
-npm run test:e2e:notes                 # 构建 + 跑全部(仅在需要全量验证时)
-npm run test:e2e:notes:list            # 列出用例
-node e2e/notes/run.mjs --keep          # 保留临时 profile 与截图
-node e2e/notes/run.mjs --visible       # 取消静默(窗口回到前台并抢焦点;必须用户明确要求)
+node e2e/notes/run.mjs --vite --filter a,b  # 渲染层快跑:起独立随机端口 Vite,免 76s 全量构建
+npm run build                               # 终验或改了 src/main / preload 时构建 out/
+node e2e/notes/run.mjs --filter a,b         # 终验:跑 out/ 产物(逗号分隔一次启动多条用例)
+npm run test:e2e:notes:only                 # 已有 out/ 时跑全部
+npm run test:e2e:notes                      # 构建 + 跑全部(仅在需要全量验证时)
+npm run test:e2e:notes:list                 # 列出用例
+node e2e/notes/run.mjs --keep               # 保留临时 profile 与截图
+node e2e/notes/run.mjs --visible            # 取消静默(窗口回到前台并抢焦点;必须用户明确要求)
 ```
 
 默认静默,不打扰正在使用的桌面:窗口缩到 1×1、透明、点击穿透,不抢焦点、不占 Dock、不注册全局快捷键,便签也不置顶。不靠挪出屏幕,多屏时那样会落到旁边那块上。输入仍由 CDP 注入,失败截图不依赖窗口在屏幕上。`--visible` 会挡住用户,只有用户明确要求看着窗口跑时才能加,规则见仓库根 `CLAUDE.md`。
@@ -22,7 +23,7 @@ node e2e/notes/run.mjs --visible       # 取消静默(窗口回到前台并抢�
 执行范围不影响用例义务:任何交互改动仍必须在 `cases/` 里新增/更新用例并保证可独立跑通,供后续全量验证 / CI 使用;修 bug 也先补复现用例。
 
 成功时临时目录会被删掉，报告写到 `e2e/notes/.tmp/last-report.json`；
-失败时自动保留 `e2e/notes/.tmp/run-*/`（含失败截图、`report.json`、应用日志）。
+失败时自动保留 `e2e/notes/.tmp/run-*/`（含失败截图、`report.json`、应用日志），运行器自动只保留最近 8 份 `run-*` 现场避免缓存无限堆积。
 
 ### 用户反馈回归集
 
@@ -57,7 +58,7 @@ node e2e/notes/run.mjs --filter regression
 - 每个用例开始前整篇替换正文并清掉标签筛选 / 搜索 / 视图模式，用例之间无顺序依赖。聚合视图的筛选 / 排序 / 分组 / 滚动是会话状态、不随组件卸载重置，`views/` 用例各自先调 `resetViews()` 回到确定起点。
   预览的滚动位置会归零、残留的预览折叠会按 UI 逐个展开：这两样不随正文替换重置，
   不清掉的话上一条用例的大纲当前节或折叠状态会带进下一条。
-- 跑的是 `out/` 构建产物，不启动 dev server，不影响用户正在运行的实例。
+- 默认跑 `out/` 构建产物，不影响用户正在运行的实例；`--vite` 只在随机空闲端口起一台关闭 watcher/HMR、缓存隔离在 `.tmp/vite-cache` 的私用 Vite 服务，同样不碰用户的 `:5173` 开发实例。
 - 文件拖入用 CDP `DOM.setFileInputFiles` 把真实文件填进隐藏 input，再派发 `DragEvent`；
   这样 `webUtils.getPathForFile` 能拿到本地路径，与真实访达拖拽走同一条链路。
 - `LAUNCHER_E2E_STUB_OPEN=1` 让文件行的「用默认应用打开」只把绝对路径写进应用日志，
@@ -115,7 +116,8 @@ e2e/notes/
     update.mjs         自动检查更新:启动后与每 10 分钟检查、右下角横幅(版本号/下载/稍后)、稍后只静音该版本、设置里的开关、点下载走既有下载机制
   lib/
     app.mjs            启动/关闭隔离实例、写夹具笔记
-    cdp.mjs            CDP 客户端（求值/等待/鼠标/键盘/截图）
+    cdp.mjs            CDP 客户端（求值/等待/鼠标/键盘/截图/像素采样 `samplePixels`/命中栈 `inspectPoint`）
+    png.mjs            无外部依赖的 8-bit PNG 解码与 RGB 色差计算（供视觉/叠色回归断言复用）
     ctx.mjs            页面操作封装（行定位、拖拽、大纲、浮条、保存等待）
     fixtures.mjs       共用正文夹具
     assert.mjs         结构化断言

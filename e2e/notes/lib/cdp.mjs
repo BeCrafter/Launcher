@@ -338,6 +338,55 @@ export class CDP {
     writeFileSync(path, Buffer.from(data, 'base64'))
   }
 
+  /**
+   * 截一帧并按 CSS 视口坐标采样多个像素的绘制 RGB（自动按截图像素与视口比例换算，兼容 1x / 2x）。
+   * 适合验证真实合成后的透色/遮挡问题，只查 getComputedStyle 抓不到的视觉回归靠它兜底。
+   * @param {Record<string, {x: number, y: number}>} points
+   */
+  async samplePixels(points) {
+    const { decodePng } = await import('./png.mjs')
+    const viewport = await this.json(`({ w: window.innerWidth, h: window.innerHeight })`)
+    const { data } = await this.send('Page.captureScreenshot', { format: 'png' })
+    const img = decodePng(data)
+    const sx = img.width / viewport.w
+    const sy = img.height / viewport.h
+    const out = {}
+    for (const [key, pt] of Object.entries(points)) {
+      out[key] = img.rgb(pt.x * sx, pt.y * sy)
+    }
+    return out
+  }
+
+  /**
+   * 按绘制命中顺序返回某 CSS 坐标上的 DOM 栈及其底色/透明度/层叠上下文信息，
+   * 用于一步定位遮挡、透灰、z-index 错位。
+   */
+  async inspectPoint(x, y) {
+    return this.json(`(() => {
+      const list = document.elementsFromPoint(${Number(x)}, ${Number(y)})
+      return list.map((el) => {
+        const s = getComputedStyle(el)
+        const r = el.getBoundingClientRect()
+        return {
+          tag: el.tagName.toLowerCase(),
+          className: typeof el.className === 'string' ? el.className : '',
+          position: s.position,
+          zIndex: s.zIndex,
+          bg: s.backgroundColor,
+          opacity: s.opacity,
+          isolation: s.isolation,
+          blend: s.mixBlendMode,
+          rect: {
+            left: Math.round(r.left),
+            top: Math.round(r.top),
+            right: Math.round(r.right),
+            bottom: Math.round(r.bottom)
+          }
+        }
+      })
+    })()`)
+  }
+
   close() {
     this.closed = true
     try {

@@ -90,9 +90,9 @@ export function readNoteBody(profileDir, file) {
 
 /**
  * 启动应用并返回可操作的句柄。
- * @param {{root: string, profileDir: string, env?: Record<string, string>, quiet?: boolean}} options
+ * @param {{root: string, profileDir: string, env?: Record<string, string>, quiet?: boolean, rendererUrl?: string | null}} options
  */
-export async function launchApp({ root, profileDir, env: extraEnv = {}, quiet = true }) {
+export async function launchApp({ root, profileDir, env: extraEnv = {}, quiet = true, rendererUrl = null }) {
   const binary = join(root, ELECTRON_BINARY)
   if (!existsSync(binary)) throw new Error(`找不到 Electron:${binary}`)
   if (!existsSync(join(root, 'out/main/index.js'))) {
@@ -101,6 +101,28 @@ export async function launchApp({ root, profileDir, env: extraEnv = {}, quiet = 
   mkdirSync(profileDir, { recursive: true })
   const port = await freePort()
   const logs = []
+  const effectiveRendererUrl = rendererUrl ?? extraEnv.ELECTRON_RENDERER_URL ?? null
+  const childEnv = {
+    ...process.env,
+    LAUNCHER_E2E_USER_DATA: profileDir,
+    // 默认静默:窗口缩成 1×1、透明、不抢焦点、不占 Dock、不注册全局快捷键。
+    // 取消只在用户明确要求看窗口时;那会挡住正在使用的桌面,见 CLAUDE.md。
+    ...(quiet ? { LAUNCHER_E2E_QUIET: '1' } : {}),
+    // 双击文件行时不真的拉起系统默认应用(会抢焦点,CI 上不可控)
+    LAUNCHER_E2E_STUB_OPEN: '1',
+    // draw.io 不下载 50MB 真实包、也绝不请求 embed.diagrams.net:
+    // launcher-drawio://stub 提供实现同一套 embed 协议的测试页
+    LAUNCHER_E2E_DRAWIO_STUB: '1',
+    // 更新检查永远指向本地桩(见 lib/update-stub.mjs):绝不请求真实 CDN,
+    // 且默认版本 = 当前构建版本,其余用例不会弹更新横幅
+    ...extraEnv
+  }
+  if (effectiveRendererUrl !== null) {
+    childEnv.ELECTRON_RENDERER_URL = effectiveRendererUrl
+  } else {
+    // 避免误继承外部 shell 的 ELECTRON_RENDERER_URL 而连到用户的 dev server
+    delete childEnv.ELECTRON_RENDERER_URL
+  }
   const child = spawn(
     binary,
     [
@@ -112,21 +134,7 @@ export async function launchApp({ root, profileDir, env: extraEnv = {}, quiet = 
     ],
     {
       cwd: root,
-      env: {
-        ...process.env,
-        LAUNCHER_E2E_USER_DATA: profileDir,
-        // 默认静默:窗口缩成 1×1、透明、不抢焦点、不占 Dock、不注册全局快捷键。
-        // 取消只在用户明确要求看窗口时;那会挡住正在使用的桌面,见 CLAUDE.md。
-        ...(quiet ? { LAUNCHER_E2E_QUIET: '1' } : {}),
-        // 双击文件行时不真的拉起系统默认应用(会抢焦点,CI 上不可控)
-        LAUNCHER_E2E_STUB_OPEN: '1',
-        // draw.io 不下载 50MB 真实包、也绝不请求 embed.diagrams.net:
-        // launcher-drawio://stub 提供实现同一套 embed 协议的测试页
-        LAUNCHER_E2E_DRAWIO_STUB: '1',
-        // 更新检查永远指向本地桩(见 lib/update-stub.mjs):绝不请求真实 CDN,
-        // 且默认版本 = 当前构建版本,其余用例不会弹更新横幅
-        ...extraEnv
-      },
+      env: childEnv,
       detached: true,
       stdio: ['ignore', 'pipe', 'pipe']
     }
@@ -143,12 +151,15 @@ export async function launchApp({ root, profileDir, env: extraEnv = {}, quiet = 
   child.stdout.on('data', record)
   child.stderr.on('data', record)
 
+  const rendererBase = effectiveRendererUrl === null ? null : effectiveRendererUrl.replace(/\/$/, '')
   const page = await waitForTarget(
     port,
     child,
     logs,
-    // 主窗口排除快速便签入口 —— 两个页面都在 out/renderer 下
-    (url) => url.includes('out/renderer') && !url.includes('quick-note.html')
+    // 主窗口排除快速便签入口 —— 生产产物都在 out/renderer 下，--vite 模式下指向独立 Vite 地址
+    (url) =>
+      !url.includes('quick-note.html') &&
+      (rendererBase !== null ? url.startsWith(rendererBase) : url.includes('out/renderer'))
   )
   const cdp = new CDP(page.webSocketDebuggerUrl)
   await cdp.open()
