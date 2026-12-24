@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 
 const dir = join(process.cwd(), 'resources/logo/rocketOrbit2')
 const tray = join(dir, 'tray')
+const styles = join(process.cwd(), 'resources/tray-styles')
 
 function pngSize(path: string): { width: number; height: number } {
   const buf = readFileSync(path)
@@ -112,6 +113,35 @@ describe('tray animation frames', () => {
     // 最长时焰身可以更粗，焰尖仍要收窄，不能变成圆头。
     expect(flameWidth(peak, 35)).toBeLessThanOrEqual(2)
     expect(flameWidth(peak, 32)).toBeGreaterThan(flameWidth(peak, 35))
+  })
+
+  it('两套转动样式用标识分开，当前菜单栏用 orbit-depth', () => {
+    const catalog = JSON.parse(readFileSync(join(styles, 'styles.json'), 'utf8')) as {
+      active: string
+      styles: Record<string, string>
+    }
+    expect(catalog.active).toBe('orbit-depth')
+    expect(Object.keys(catalog.styles).sort()).toEqual(['orbit-depth', 'orbit-flat'])
+
+    const activeHeld = readFileSync(join(tray, 'held@2x.png'))
+    expect(readFileSync(join(styles, 'orbit-depth', 'held@2x.png')).equals(activeHeld)).toBe(true)
+    expect(readFileSync(join(styles, 'orbit-flat', 'held@2x.png')).equals(activeHeld)).toBe(false)
+
+    // 空闲帧两套相同。差别只在转动、点击和固定姿势。
+    expect(
+      readFileSync(join(styles, 'orbit-flat', 'idle-00@2x.png')).equals(
+        readFileSync(join(styles, 'orbit-depth', 'idle-00@2x.png'))
+      )
+    ).toBe(true)
+
+    const flat = alphaOf(join(styles, 'orbit-flat', 'held@2x.png'), 40)
+    const depth = alphaOf(join(styles, 'orbit-depth', 'held@2x.png'), 40)
+    // orbit-flat：箭尖一侧的轨道仍是全亮，交接处也不留缝。
+    expect(flat[6 * 40 + 25]).toBeGreaterThan(200)
+    expect(flat[7 * 40 + 10]).toBeGreaterThan(200)
+    // orbit-depth：同一位置轨道变暗，箭尖和轨道之间留缝。
+    expect(depth[7 * 40 + 10]).toBeLessThan(flat[7 * 40 + 10] - 40)
+    expect(depth[6 * 40 + 25]).toBeLessThan(24)
   })
 
   it('空闲时火箭沿发射方向前探，尾焰变长，不往回跳', () => {

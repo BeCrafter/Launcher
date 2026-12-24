@@ -2,16 +2,20 @@
 // 空闲时轨道不动，火箭沿箭身往右上前探，尾焰沿焰身略加长、略加粗后再收回。
 // 空闲时轨道降到大约一半透明度，尾焰从根部过渡到焰尖最亮，避免和轨道糊成一块。
 // 空闲时再按当前尾焰外扩一圈，挖掉贴着尾焰的轨道，缝跟着尾焰变长变粗。
-// 轨道转动、点击和减少动态效果的固定姿势里，按前后关系上色：
-// 靠近尾焰的一段压在尾焰前面并保持高亮，靠近箭尖的一段退到箭体后面并变暗，中间沿轨道渐变。
+// 轨道转动、点击和减少动态效果的固定姿势里，有两套样式，用标识区分：
+// orbit-flat：轨道整圈全亮，不按前后明暗，箭尖也不留缝。
+// orbit-depth：靠近尾焰的一段保持高亮，靠近箭尖的一段变暗，中间沿轨道渐变。
 // 轨道不画到箭身上。箭尖和轨道交接处留出更宽一点的缝，轨道末端渐隐，不硬切。
+// 两套帧都留在 resources/tray-styles/<标识>/。菜单栏实际读取的是 tray/。
+// 切换：node scripts/gen-tray-frames.mjs --use orbit-flat
+// 重出某一套：node scripts/gen-tray-frames.mjs --style orbit-depth
 // 忙碌时缺口绕火箭转。轨道粗细跟模板图一致。
 // 菜单栏按 20pt 出图（40px @2x）。四周留透明边：
 // 空闲前探到顶、尾焰放到最长时，箭尖和焰尖都留在画布里面，焰尖仍收成尖。
 // 运行：node scripts/gen-tray-frames.mjs
 
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -20,7 +24,67 @@ import { deflateSync, inflateSync } from 'node:zlib'
 const ROOT = dirname(fileURLToPath(import.meta.url))
 const SRC = join(ROOT, '../resources/app-logo-src/app-icon.png')
 const OUT_DIR = join(ROOT, '../resources/logo/rocketOrbit2')
-const TRAY_DIR = join(OUT_DIR, 'tray')
+const APP_TRAY = join(OUT_DIR, 'tray')
+const STYLE_ROOT = join(ROOT, '../resources/tray-styles')
+const STYLE_FILE = join(STYLE_ROOT, 'styles.json')
+// 转动时的两套样式。空闲帧两套相同，差别只在 loop、click 和 held。
+const STYLES = {
+  'orbit-flat': '转动时轨道整圈全亮，不按前后明暗，箭尖也不留缝',
+  'orbit-depth': '转动时轨道按前后明暗，箭尖交接处留缝并渐隐'
+}
+
+function argValue(flag) {
+  const at = process.argv.indexOf(flag)
+  if (at < 0) return null
+  const value = process.argv[at + 1]
+  if (!value || value.startsWith('--')) {
+    console.error(`${flag} 需要样式标识：${Object.keys(STYLES).join('、')}`)
+    process.exit(1)
+  }
+  if (!STYLES[value]) {
+    console.error(`没有这套 tray 样式：${value}。可用：${Object.keys(STYLES).join('、')}`)
+    process.exit(1)
+  }
+  return value
+}
+
+function readActiveStyle() {
+  try {
+    const active = JSON.parse(readFileSync(STYLE_FILE, 'utf8')).active
+    if (STYLES[active]) return active
+  } catch {
+    // 还没写下当前样式时，菜单栏继续用 orbit-depth。
+  }
+  return 'orbit-depth'
+}
+
+function writeActiveStyle(active) {
+  mkdirSync(STYLE_ROOT, { recursive: true })
+  writeFileSync(
+    STYLE_FILE,
+    `${JSON.stringify({ active, styles: STYLES }, null, 2)}\n`
+  )
+}
+
+function copyFrames(from, to) {
+  mkdirSync(to, { recursive: true })
+  for (const name of readdirSync(from)) {
+    if (!name.endsWith('.png')) continue
+    copyFileSync(join(from, name), join(to, name))
+  }
+}
+
+const useStyle = argValue('--use')
+if (useStyle) {
+  const from = join(STYLE_ROOT, useStyle)
+  copyFrames(from, APP_TRAY)
+  writeActiveStyle(useStyle)
+  console.log(`tray style ${useStyle} → ${APP_TRAY}`)
+  process.exit(0)
+}
+
+const STYLE = argValue('--style') ?? readActiveStyle()
+const TRAY_DIR = join(STYLE_ROOT, STYLE)
 
 const LOOP_FRAMES = 12
 const CLICK_FRAMES = 8
@@ -841,7 +905,11 @@ try {
     flame: 0,
     thick: 0
   }).hull
-  const depth = { axis, span: depthSpan, cut: noseCut(restHull, big.w, big.h, axis, depthSpan) }
+  // orbit-flat 不传 depth，转动时仍走整圈全亮、不挖箭尖缝的画法。
+  const depth =
+    STYLE === 'orbit-depth'
+      ? { axis, span: depthSpan, cut: noseCut(restHull, big.w, big.h, axis, depthSpan) }
+      : null
 
   for (let i = 0; i < IDLE_FRAMES; i++) {
     emitFrame(
@@ -909,7 +977,10 @@ try {
     )
   }
   emitFrame(work, orbit, rocket, flame, big.w, big.h, cx, cy, box, 180, FLAME_SHIFT, axis, 'held', undefined, 1, false, depth)
-  console.log(`tray frames → ${TRAY_DIR}`)
+  // 当前样式才写进菜单栏读取的 tray/。另一套只留在自己的目录里，方便以后切回去。
+  if (STYLE === readActiveStyle()) copyFrames(TRAY_DIR, APP_TRAY)
+  writeActiveStyle(readActiveStyle())
+  console.log(`tray frames ${STYLE} → ${TRAY_DIR}`)
 } finally {
   rmSync(work, { recursive: true, force: true })
 }
