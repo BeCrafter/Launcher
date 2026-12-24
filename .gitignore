@@ -23,3 +23,4 @@ e2e/forwards/.tmp/
 
 # 本地预览实例的隔离 profile(手动 node/npm run dev 时用 LAUNCHER_E2E_USER_DATA 指到这里)
 .dev-preview/
+.claude/settings.local.json
