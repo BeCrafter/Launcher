@@ -19,7 +19,7 @@ function useLogoTheme(theme?: LogoTheme): LogoTheme {
   return theme ?? auto
 }
 
-// 品牌图标：星际火箭紫调双主题（项目唯一图标），
+// 品牌图标：Apple 晴空蓝星际火箭双主题（项目唯一图标），
 // 深浅两版 dataURL 随主题热切换。
 export default function Logo({
   size = 48,

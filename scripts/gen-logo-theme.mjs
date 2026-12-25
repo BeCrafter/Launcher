@@ -1,178 +1,504 @@
-// 生成紫调双主题 rocketOrbit2 图标（一次产出全部应用资产）
-// 管线（最高清晰度）：884 高清源轻高斯软化（σ1.15：抹平插画边缘锯齿与单像素切换起伏）
-//   → 重着色（青→紫连续色相映射；BFS 白底掩码 + 6px 渐变带融入贴纸底（带内增益 ×1.6+0.15）；
-//     浅色像素按主题映射——深色版全部压到 V≤0.42 中暗紫、浅色版保留淡紫）
-//   → 程序绘制超采样圆角贴纸（2048 画布）→ 1024 BOX 降采样。
-// 输入：resources/app-logo-src/app-icon.png（884×806 原始高清插画）
+// 生成 Apple 晴空蓝（macOS Azure）双主题 rocketOrbit2 图标（一次产出全部应用资产）
+// 渲染管线：Electron 离屏 1024px 超采样 Canvas（零外部 Python 依赖）
+//   → Apple 连续曲率超椭圆（Superellipse n=4.6，80.5% 贴纸基准）
+//   → 晴空→宝蓝渐变底板 + 顶部微穹顶漫射 + 精致玻璃内高光边
+//   → A1 40° 后仰磨砂液态玻璃椭圆环（尾焰穿透切缝，与菜单栏 orbit-ellipse 同构）
+//   → 3D 圆柱雕塑纯白瓷质火箭 + 苹果极简凹陷玻璃圆窗 + 柔和同色系环境投影
+//   → 降采样 512px
 // 输出（rocketOrbit2 = 项目唯一图标）：
 //   resources/logo/rocketOrbit2/icon-dark.png / icon-light.png（512，Dock 运行时深浅切换）
-//   resources/logo/rocketOrbit2/icon.png（512 浅色，静态图标）
+//   resources/logo/rocketOrbit2/icon.png（512 浅色，静态图标 / README / build-app 现场生成 icns）
 //   src/renderer/src/assets/rocketOrbit2Theme.ts（512 双主题 dataURL，Logo 组件主题切换）
-// 注：打包用的 icns 由 scripts/build-app.mjs 从 icon-light.png 现场生成，不落仓库
-// 依赖：python3 + PIL + numpy（pip3 install pillow numpy）
+// 对比与设计参考页：docs/research/app-icon-orbit-styles.html
 import { execFileSync } from 'node:child_process'
-import { writeFileSync, readFileSync } from 'node:fs'
-import { join, dirname } from 'node:path'
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = dirname(fileURLToPath(import.meta.url))
-const src = join(root, '../resources/app-logo-src/app-icon.png')
-const resDir = join(root, '../resources/logo/rocketOrbit2')
+const repoRoot = join(root, '..')
+const resDir = join(repoRoot, 'resources/logo/rocketOrbit2')
 const iconDark = join(resDir, 'icon-dark.png')
 const iconLight = join(resDir, 'icon-light.png')
 const iconPng = join(resDir, 'icon.png')
-const tsOut = join(root, '../src/renderer/src/assets/rocketOrbit2Theme.ts')
+const tsOut = join(repoRoot, 'src/renderer/src/assets/rocketOrbit2Theme.ts')
+const electronBin = join(repoRoot, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron')
 
-const py = `
-import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
-from collections import deque
+const THEMES = {
+  light: {
+    // Apple 晴空蓝 · macOS Azure（对标 TestFlight / App Store / Mail）
+    bgStops: [
+      [0, '#54CBFF'],
+      [0.46, '#1488FF'],
+      [1, '#0051D5']
+    ],
+    domeAlpha: 0.24,
+    rimTop: 'rgba(255,255,255,0.52)',
+    rimBot: 'rgba(0,28,96,0.28)',
+    shadowColor: 'rgba(0, 34, 118, 0.42)',
+    hullStops: [
+      [0, '#EAF4FF'],
+      [0.24, '#FFFFFF'],
+      [0.58, '#F2F7FF'],
+      [0.86, '#C8DCF6'],
+      [1, '#DCEBFF']
+    ],
+    finLeft: ['#FFFFFF', '#DCEBFF'],
+    finRight: ['#BCD5F5', '#8EB4E8'],
+    noseTint: 'rgba(0, 92, 230, 0.14)',
+    windowFill: ['#0D6EFD', '#0042B8'],
+    windowRim: 'rgba(255,255,255,0.65)',
+    nozzle: ['#A9C6EB', '#6E99D4'],
+    flameOuter: 'rgba(186, 238, 255, 0.78)',
+    flameMid: 'rgba(232, 249, 255, 0.96)',
+    flameCore: '#FFFFFF',
+    orbitBody: ['rgba(225, 244, 255, 0.42)', 'rgba(255, 255, 255, 0.92)'],
+    orbitSpec: 'rgba(255, 255, 255, 0.85)',
+    orbitEdge: 'rgba(0, 56, 168, 0.16)'
+  },
+  dark: {
+    // 深色模式同源晴空蓝：底板略微沉稳一档，在深色 Dock / 深色侧栏上不刺眼且保持完全一致的品牌识别
+    bgStops: [
+      [0, '#3BB8FF'],
+      [0.48, '#0D77F2'],
+      [1, '#0041B8']
+    ],
+    domeAlpha: 0.2,
+    rimTop: 'rgba(210,238,255,0.44)',
+    rimBot: 'rgba(0,18,74,0.38)',
+    shadowColor: 'rgba(0, 24, 96, 0.50)',
+    hullStops: [
+      [0, '#E6F2FF'],
+      [0.24, '#FFFFFF'],
+      [0.58, '#EEF5FF'],
+      [0.86, '#BDD5F5'],
+      [1, '#D5E7FF']
+    ],
+    finLeft: ['#F8FBFF', '#D4E6FF'],
+    finRight: ['#AECAF0', '#7FA7E0'],
+    noseTint: 'rgba(0, 78, 210, 0.15)',
+    windowFill: ['#1677FF', '#0038A8'],
+    windowRim: 'rgba(220,240,255,0.62)',
+    nozzle: ['#9EBFEC', '#638FCE'],
+    flameOuter: 'rgba(164, 230, 255, 0.78)',
+    flameMid: 'rgba(224, 247, 255, 0.96)',
+    flameCore: '#FFFFFF',
+    orbitBody: ['rgba(204, 236, 255, 0.38)', 'rgba(245, 251, 255, 0.92)'],
+    orbitSpec: 'rgba(255, 255, 255, 0.84)',
+    orbitEdge: 'rgba(0, 42, 138, 0.22)'
+  }
+}
 
-SRC = ${JSON.stringify(src)}
-OUT = 1024
-CAN = 2048    # 贴纸画布超采样（程序圆角无锯齿）
-SIGMA = 1.15  # 源软化：抹平插画边缘锯齿起伏（白点链根源）
-DOCK = 512
+const renderPageHtml = `<!doctype html>
+<html><head><meta charset="utf-8"></head><body>
+<script>
+const S = 1024;
+const OUT = 512;
 
-def rgb_to_hsv(a):
-    mx = a.max(axis=-1); mn = a.min(axis=-1)
-    v = mx
-    s = np.where(mx > 0, (mx - mn) / np.maximum(mx, 1e-9), 0)
-    r, g, b = a[..., 0], a[..., 1], a[..., 2]
-    h = np.zeros_like(mx)
-    m = mx > mn
-    idx = m & (mx == r); h[idx] = (60 * ((g - b) / np.maximum(mx - mn, 1e-9)) % 360)[idx]
-    idx = m & (mx == g); h[idx] = (60 * ((b - r) / np.maximum(mx - mn, 1e-9)) + 120)[idx]
-    idx = m & (mx == b); h[idx] = (60 * ((r - g) / np.maximum(mx - mn, 1e-9)) + 240)[idx]
-    return h, s, v
+function traceAppleSquircle(ctx, cx, cy, halfSize, n = 4.6, steps = 160) {
+  ctx.beginPath();
+  for (let i = 0; i <= steps; i++) {
+    const t = (Math.PI * 2 * i) / steps;
+    const c = Math.cos(t), s = Math.sin(t);
+    const x = cx + Math.sign(c) * Math.pow(Math.abs(c), 2 / n) * halfSize;
+    const y = cy + Math.sign(s) * Math.pow(Math.abs(s), 2 / n) * halfSize;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+}
 
-def hsv_to_rgb(h, s, v):
-    c = v * s
-    hp = h / 60.0
-    x = c * (1 - np.abs(hp % 2 - 1))
-    z = np.zeros_like(c)
-    h0 = hp.astype(int) % 6
-    conds = [(h0 == 0), (h0 == 1), (h0 == 2), (h0 == 3), (h0 == 4), (h0 == 5)]
-    choices = [np.stack([c, x, z], -1), np.stack([x, c, z], -1), np.stack([z, c, x], -1),
-               np.stack([z, x, c], -1), np.stack([x, z, c], -1), np.stack([c, z, x], -1)]
-    rgb = np.zeros_like(choices[0])
-    for cond, ch in zip(conds, choices):
-        rgb = np.where(cond[..., None], ch, rgb)
-    m = v - c
-    return rgb + m[..., None]
+function ellipseFrame(cx, cy, rx, ry, cosT, sinT, theta) {
+  const ct = Math.cos(theta), st = Math.sin(theta);
+  const lx = rx * ct, ly = ry * st;
+  const x = cx + lx * cosT - ly * sinT;
+  const y = cy + lx * sinT + ly * cosT;
+  const tx = -rx * st * cosT - ry * ct * sinT;
+  const ty = -rx * st * sinT + ry * ct * cosT;
+  const tl = Math.hypot(tx, ty) || 1;
+  const ux = tx / tl, uy = ty / tl;
+  return { x, y, ux, uy, nx: uy, ny: -ux, z: st };
+}
 
-def map_hsv_np(h, s, v, white_v):
-    cyan = (h >= 170) & (h <= 235) & (s > 0.006)
-    hp = np.where(h < 200, 244 + (h - 170) * 8.0 / 30, 252 + (h - 200) * 6.0 / 35)
-    t = np.clip((h - 170) / 65.0, 0, 1)
-    sp = s * (1.10 - 0.28 * t)
-    tv = np.clip((v - 0.35) / 0.25, 0, 1)
-    vp = np.minimum(0.97, v * (1.30 - 0.18 * tv))
-    hp = np.where(cyan, hp, h); sp = np.where(cyan, sp, s); vp = np.where(cyan, vp, v)
-    if white_v < 0.9:
-        # 深色版：浅色像素 v>0.42 渐入、>0.60 全压至 ≤0.42 中暗紫（杜绝亮白点链）
-        w2 = np.clip((v - 0.42) / 0.18, 0, 1) * (s < 0.38)
-        cap = white_v
-    else:
-        w2 = np.clip((v - 0.55) / 0.25, 0, 1) * (s < 0.38)
-        cap = 0.94
-    hp = hp * (1 - w2) + 253.0 * w2
-    sp = sp * (1 - w2) + 0.50 * w2
-    vp = np.where(w2 > 0, vp * (1 - w2) + np.minimum(cap, v) * w2, vp)
-    return hp, sp, vp
+function roundedPolyPath(pts, rad) {
+  const path = new Path2D();
+  const n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const prev = pts[(i - 1 + n) % n];
+    const curr = pts[i];
+    const next = pts[(i + 1) % n];
+    const v1 = [prev[0] - curr[0], prev[1] - curr[1]];
+    const v2 = [next[0] - curr[0], next[1] - curr[1]];
+    const l1 = Math.hypot(v1[0], v1[1]) || 1, l2 = Math.hypot(v2[0], v2[1]) || 1;
+    const r = Math.min(rad, l1 * 0.35, l2 * 0.35);
+    const pA = [curr[0] + (v1[0] / l1) * r, curr[1] + (v1[1] / l1) * r];
+    const pB = [curr[0] + (v2[0] / l2) * r, curr[1] + (v2[1] / l2) * r];
+    if (i === 0) path.moveTo(pA[0], pA[1]); else path.lineTo(pA[0], pA[1]);
+    path.quadraticCurveTo(curr[0], curr[1], pB[0], pB[1]);
+  }
+  path.closePath();
+  return path;
+}
 
-def build_bg_mask(px, W, H):
-    mask = bytearray(W * H)
-    seed = None
-    for y in range(H):
-        for x in range(W):
-            r, g, b, a = px[x, y]
-            if a >= 30 and min(r, g, b) > 240:
-                seed = (x, y); break
-        if seed: break
-    if not seed: return mask
-    q = deque([seed]); mask[seed[1]*W+seed[0]] = 1
-    while q:
-        x, y = q.popleft()
-        for dx, dy in ((1,0),(-1,0),(0,1),(0,-1)):
-            nx, ny = x+dx, y+dy
-            if 0 <= nx < W and 0 <= ny < H and not mask[ny*W+nx]:
-                r, g, b, a = px[nx, ny]
-                if a >= 30 and min(r, g, b) > 240:
-                    mask[ny*W+nx] = 1; q.append((nx, ny))
-    return mask
+function drawSculptedOrbit(ctx, p) {
+  ctx.clearRect(0, 0, S, S);
+  const cx = 508, cy = 508;
+  const rx = 336, ry = rx * 0.72;
+  const radT = (40 * Math.PI) / 180;
+  const cosT = Math.cos(radT), sinT = Math.sin(radT);
+  const dnx = -sinT, dny = cosT;
+  const span = ry * 1.1;
+  const sRad = (-60 * Math.PI) / 180, eRad = (223 * Math.PI) / 180;
+  const baseW = 48, persp = 0.14, steps = 160;
 
-def dilate(mask, W, H, n):
-    m2 = bytearray(mask)
-    for _ in range(n):
-        cur = bytearray(m2)
-        for y in range(H):
-            base = y*W
-            for x in range(W):
-                if m2[base+x]: continue
-                for dx, dy in ((1,0),(-1,0),(0,1),(0,-1)):
-                    nx, ny = x+dx, y+dy
-                    if 0 <= nx < W and 0 <= ny < H and m2[ny*W+nx]:
-                        cur[base+x] = 1; break
-        m2 = cur
-    return m2
+  const outer = [], inner = [], specA = [], specB = [];
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    const th = sRad + (eRad - sRad) * u;
+    const f = ellipseFrame(cx, cy, rx, ry, cosT, sinT, th);
+    const tailTaper = u < 0.08 ? 0.86 + 0.14 * (u / 0.08) : 1;
+    const w = baseW * (1 + persp * f.z) * tailTaper;
+    outer.push([f.x + f.nx * 0.5 * w, f.y + f.ny * 0.5 * w]);
+    inner.push([f.x - f.nx * 0.5 * w, f.y - f.ny * 0.5 * w]);
+    specA.push([f.x - f.nx * 0.34 * w, f.y - f.ny * 0.34 * w]);
+    specB.push([f.x - f.nx * 0.02 * w, f.y - f.ny * 0.02 * w]);
+  }
 
-def sticker(bg_hex, white_v):
-    src_img = Image.open(SRC).convert('RGBA')
-    rgb_part = src_img.convert('RGB').filter(ImageFilter.GaussianBlur(SIGMA))
-    a_part = src_img.getchannel('A').filter(ImageFilter.GaussianBlur(SIGMA))
-    src_img = Image.merge('RGBA', (*rgb_part.split(), a_part))
-    W, H = src_img.size
-    px = src_img.load()
-    bgm = build_bg_mask(px, W, H)
-    edge = dilate(bgm, W, H, 6)
-    m = np.array(src_img)
-    h, s, v = rgb_to_hsv(m[..., :3].astype(np.float64) / 255.0)
-    hp, sp, vp = map_hsv_np(h, s, v, white_v)
-    rgb2 = np.clip(hsv_to_rgb(hp, sp, vp) * 255.0, 0, 255)
-    bg = np.array(tuple(int(bg_hex[i:i+2], 16) for i in (1,3,5)), dtype=float)
-    bgm_np = np.array(bgm, dtype=bool).reshape(H, W)
-    edge_np = np.array(edge, dtype=bool).reshape(H, W)
-    mn = m[..., :3].min(axis=-1)
-    w0 = np.clip((mn - 100) / 110.0, 0, 1)
-    w = np.where(bgm_np, 1.0, np.where(edge_np, np.minimum(1.0, w0 * 1.6 + 0.15), 0.0))
-    out = rgb2 * (1 - w[..., None]) + bg[None, None, :] * w[..., None]
-    mapped = Image.fromarray(np.dstack([out.astype(np.uint8), m[..., 3]]))
-    # 对齐 macOS 系统应用图标基准（实测系统图标：贴纸/不透明区 = 80.5% 画布 = 824/1024，四角透明）：
-    # 贴纸 80.5%、内部图形约 66% 画布；art 溢出贴纸的部分由圆角 mask 裁切
-    fit = int(CAN * 0.84)
-    s = min(fit / W, fit / H)
-    art = mapped.resize((int(W * s), int(H * s)), Image.LANCZOS)
-    canvas = Image.new('RGBA', (CAN, CAN), (0, 0, 0, 0))
-    d = ImageDraw.Draw(canvas)
-    stick_m = int(CAN * 0.0975)
-    stick_r = int(CAN * 0.1787)  # 圆角 ≈ 贴纸边长 22.2%（系统图标圆角比例）
-    d.rounded_rectangle((stick_m, stick_m, CAN - 1 - stick_m, CAN - 1 - stick_m), radius=stick_r,
-                        fill=tuple(int(bg_hex[i:i+2], 16) for i in (1,3,5)) + (255,))
-    canvas.alpha_composite(art, ((CAN - art.width) // 2, (CAN - art.height) // 2))
-    # 圆角 mask 裁切：消除 art 溢出贴纸圆角外的部分
-    mask = Image.new('L', (CAN, CAN), 0)
-    ImageDraw.Draw(mask).rounded_rectangle((stick_m, stick_m, CAN - 1 - stick_m, CAN - 1 - stick_m),
-                                           radius=stick_r, fill=255)
-    from PIL import ImageChops
-    canvas.putalpha(ImageChops.multiply(canvas.getchannel('A'), mask))
-    return canvas.resize((OUT, OUT), Image.BOX)
+  const fs = ellipseFrame(cx, cy, rx, ry, cosT, sinT, sRad);
+  const ws = baseW * (1 + persp * fs.z) * 0.86;
+  const bodyPath = new Path2D();
+  bodyPath.moveTo(outer[0][0], outer[0][1]);
+  for (let i = 1; i < outer.length; i++) bodyPath.lineTo(outer[i][0], outer[i][1]);
+  for (let i = inner.length - 1; i >= 0; i--) bodyPath.lineTo(inner[i][0], inner[i][1]);
+  for (let k = 1; k < 14; k++) {
+    const a = Math.PI + (Math.PI * k) / 14;
+    bodyPath.lineTo(
+      fs.x + fs.nx * Math.cos(a) * ws * 0.5 + fs.ux * Math.sin(a) * ws * 0.5,
+      fs.y + fs.ny * Math.cos(a) * ws * 0.5 + fs.uy * Math.sin(a) * ws * 0.5
+    );
+  }
+  bodyPath.closePath();
 
-dark = sticker('#1d1d2e', 0.42)
-light = sticker('#ffffff', 0.94)
-dark.resize((DOCK, DOCK), Image.LANCZOS).save(${JSON.stringify(iconDark)})
-light.resize((DOCK, DOCK), Image.LANCZOS).save(${JSON.stringify(iconLight)})
-light.resize((DOCK, DOCK), Image.LANCZOS).save(${JSON.stringify(iconPng)})   # 浅色 512 = 静态图标
-print('written')
+  const fe = ellipseFrame(cx, cy, rx, ry, cosT, sinT, eRad);
+  const we = baseW * (1 + persp * fe.z);
+  const pt = (along, across) => [fe.x + fe.ux * along + fe.nx * across, fe.y + fe.uy * along + fe.ny * across];
+  const arrowPath = roundedPolyPath([
+    pt(we * 1.72, 0),
+    pt(-we * 0.42, we * 1.06),
+    pt(-we * 0.04, 0),
+    pt(-we * 0.42, -we * 1.06)
+  ], 11);
+
+  const bodyGrad = ctx.createLinearGradient(cx - dnx * span, cy - dny * span, cx + dnx * span, cy + dny * span);
+  bodyGrad.addColorStop(0, p.orbitBody[0]);
+  bodyGrad.addColorStop(1, p.orbitBody[1]);
+  ctx.fillStyle = bodyGrad;
+  ctx.fill(bodyPath);
+  ctx.fill(arrowPath);
+
+  ctx.save();
+  ctx.clip(bodyPath);
+  const specPath = new Path2D();
+  specPath.moveTo(specA[0][0], specA[0][1]);
+  for (let i = 1; i < specA.length; i++) specPath.lineTo(specA[i][0], specA[i][1]);
+  for (let i = specB.length - 1; i >= 0; i--) specPath.lineTo(specB[i][0], specB[i][1]);
+  specPath.closePath();
+  ctx.filter = 'blur(5px)';
+  ctx.fillStyle = p.orbitSpec;
+  ctx.globalAlpha = 0.62;
+  ctx.fill(specPath);
+  ctx.restore();
+
+  ctx.save();
+  ctx.strokeStyle = p.orbitEdge;
+  ctx.lineWidth = 2;
+  ctx.stroke(bodyPath);
+  ctx.stroke(arrowPath);
+  ctx.restore();
+
+  // A1 尾焰斜向穿缝：轨道给左下推进尾焰让出呼吸空间
+  ctx.save();
+  ctx.translate(526, 484);
+  ctx.rotate((40.2 * Math.PI) / 180);
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.beginPath();
+  ctx.moveTo(-46, 130);
+  ctx.lineTo(46, 130);
+  ctx.lineTo(34, 410);
+  ctx.lineTo(-34, 410);
+  ctx.closePath();
+  ctx.fillStyle = '#000';
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawSculptedRocket(ctx, p) {
+  ctx.clearRect(0, 0, S, S);
+  ctx.save();
+  ctx.translate(526, 484);
+  ctx.rotate((40.2 * Math.PI) / 180);
+
+  const drawPlumeShape = (sx, len, topY) => {
+    ctx.beginPath();
+    ctx.moveTo(-36 * sx, topY);
+    ctx.bezierCurveTo(-46 * sx, topY + len * 0.28, -20 * sx, topY + len * 0.70, 0, topY + len);
+    ctx.bezierCurveTo(20 * sx, topY + len * 0.70, 46 * sx, topY + len * 0.28, 36 * sx, topY);
+    ctx.closePath();
+  };
+
+  ctx.save();
+  ctx.filter = 'blur(10px)';
+  const gOuter = ctx.createLinearGradient(0, 148, 0, 390);
+  gOuter.addColorStop(0, p.flameMid);
+  gOuter.addColorStop(0.55, p.flameOuter);
+  gOuter.addColorStop(1, 'rgba(255,255,255,0)');
+  drawPlumeShape(1.12, 238, 148);
+  ctx.fillStyle = gOuter;
+  ctx.fill();
+  ctx.restore();
+
+  const gMain = ctx.createLinearGradient(0, 148, 0, 372);
+  gMain.addColorStop(0, p.flameCore);
+  gMain.addColorStop(0.35, p.flameMid);
+  gMain.addColorStop(0.82, p.flameOuter);
+  gMain.addColorStop(1, 'rgba(255,255,255,0)');
+  drawPlumeShape(0.88, 224, 148);
+  ctx.fillStyle = gMain;
+  ctx.fill();
+
+  const gCore = ctx.createLinearGradient(0, 148, 0, 272);
+  gCore.addColorStop(0, p.flameCore);
+  gCore.addColorStop(0.75, p.flameMid);
+  gCore.addColorStop(1, 'rgba(255,255,255,0)');
+  drawPlumeShape(0.44, 124, 148);
+  ctx.fillStyle = gCore;
+  ctx.fill();
+
+  function drawFin(side) {
+    ctx.beginPath();
+    ctx.moveTo(side * 68, 20);
+    ctx.bezierCurveTo(side * 124, 52, side * 144, 96, side * 142, 150);
+    ctx.quadraticCurveTo(side * 140, 174, side * 118, 166);
+    ctx.bezierCurveTo(side * 96, 156, side * 80, 142, side * 56, 134);
+    ctx.closePath();
+    const grad = ctx.createLinearGradient(side * 60, 20, side * 144, 168);
+    const stops = side < 0 ? p.finLeft : p.finRight;
+    grad.addColorStop(0, stops[0]);
+    grad.addColorStop(1, stops[1]);
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.strokeStyle = side < 0 ? 'rgba(255,255,255,0.45)' : 'rgba(0,0,0,0.08)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+  drawFin(-1);
+  drawFin(1);
+
+  ctx.beginPath();
+  ctx.moveTo(-42, 126);
+  ctx.lineTo(42, 126);
+  ctx.quadraticCurveTo(50, 146, 46, 158);
+  ctx.quadraticCurveTo(0, 168, -46, 158);
+  ctx.quadraticCurveTo(-50, 146, -42, 126);
+  ctx.closePath();
+  const gNoz = ctx.createLinearGradient(-48, 140, 48, 140);
+  gNoz.addColorStop(0, p.nozzle[0]);
+  gNoz.addColorStop(0.35, p.hullStops[1][1]);
+  gNoz.addColorStop(1, p.nozzle[1]);
+  ctx.fillStyle = gNoz;
+  ctx.fill();
+
+  const hull = new Path2D();
+  hull.moveTo(0, -342);
+  hull.bezierCurveTo(64, -264, 92, -148, 86, -10);
+  hull.bezierCurveTo(82, 62, 68, 110, 56, 134);
+  hull.quadraticCurveTo(0, 144, -56, 134);
+  hull.bezierCurveTo(-68, 110, -82, 62, -86, -10);
+  hull.bezierCurveTo(-92, -148, -64, -264, 0, -342);
+  hull.closePath();
+
+  const gHull = ctx.createLinearGradient(-92, 0, 92, 0);
+  for (const [stop, col] of p.hullStops) gHull.addColorStop(stop, col);
+  ctx.fillStyle = gHull;
+  ctx.fill(hull);
+
+  ctx.save();
+  ctx.clip(hull);
+  const gVert = ctx.createLinearGradient(0, -340, 0, 145);
+  gVert.addColorStop(0, 'rgba(255,255,255,0.22)');
+  gVert.addColorStop(0.45, 'rgba(255,255,255,0)');
+  gVert.addColorStop(1, 'rgba(0,0,0,0.12)');
+  ctx.fillStyle = gVert;
+  ctx.fillRect(-110, -350, 220, 510);
+
+  ctx.beginPath();
+  ctx.moveTo(-100, -350);
+  ctx.lineTo(100, -350);
+  ctx.lineTo(100, -184);
+  ctx.quadraticCurveTo(0, -168, -100, -184);
+  ctx.closePath();
+  ctx.fillStyle = p.noseTint;
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(-88, -184);
+  ctx.quadraticCurveTo(0, -168, 88, -184);
+  ctx.strokeStyle = 'rgba(0,0,0,0.08)';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  const gEdge = ctx.createLinearGradient(-92, 0, 92, 0);
+  gEdge.addColorStop(0, 'rgba(255,255,255,0.56)');
+  gEdge.addColorStop(0.45, 'rgba(255,255,255,0.16)');
+  gEdge.addColorStop(1, 'rgba(0,0,0,0.08)');
+  ctx.strokeStyle = gEdge;
+  ctx.lineWidth = 4;
+  ctx.stroke(hull);
+  ctx.restore();
+
+  // 苹果极简凹陷玻璃圆窗 + 下方微型平衡指示灯
+  const wy = -74, wr = 34;
+  const gRim = ctx.createLinearGradient(-wr, wy - wr, wr, wy + wr);
+  gRim.addColorStop(0, 'rgba(0,0,0,0.14)');
+  gRim.addColorStop(1, p.windowRim);
+  ctx.beginPath();
+  ctx.arc(0, wy, wr + 5, 0, Math.PI * 2);
+  ctx.fillStyle = gRim;
+  ctx.fill();
+
+  const gWin = ctx.createRadialGradient(-wr * 0.3, wy - wr * 0.3, 3, 0, wy, wr * 1.15);
+  gWin.addColorStop(0, p.windowFill[0]);
+  gWin.addColorStop(1, p.windowFill[1]);
+  ctx.beginPath();
+  ctx.arc(0, wy, wr, 0, Math.PI * 2);
+  ctx.fillStyle = gWin;
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.ellipse(-9, wy - 10, 12, 7, -0.55, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255,255,255,0.44)';
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.roundRect(-14, -14, 28, 12, 6);
+  ctx.fillStyle = p.windowFill[0];
+  ctx.globalAlpha = 0.42;
+  ctx.fill();
+  ctx.globalAlpha = 1;
+
+  ctx.restore();
+}
+
+window.renderIconDataUrl = function(p) {
+  const work = document.createElement('canvas'); work.width = S; work.height = S;
+  const wctx = work.getContext('2d');
+  const orbitBuf = document.createElement('canvas'); orbitBuf.width = S; orbitBuf.height = S;
+  const rocketBuf = document.createElement('canvas'); rocketBuf.width = S; rocketBuf.height = S;
+  const half = S * 0.4025;
+
+  wctx.save();
+  traceAppleSquircle(wctx, S / 2, S / 2, half);
+  const gBg = wctx.createLinearGradient(0, S / 2 - half, 0, S / 2 + half);
+  for (const [st, col] of p.bgStops) gBg.addColorStop(st, col);
+  wctx.fillStyle = gBg;
+  wctx.fill();
+  wctx.clip();
+
+  const gDome = wctx.createRadialGradient(S * 0.44, S * 0.16, 20, S * 0.5, S * 0.28, half * 1.35);
+  gDome.addColorStop(0, 'rgba(255,255,255,' + p.domeAlpha + ')');
+  gDome.addColorStop(1, 'rgba(255,255,255,0)');
+  wctx.fillStyle = gDome;
+  wctx.fillRect(0, 0, S, S);
+
+  drawSculptedOrbit(orbitBuf.getContext('2d'), p);
+  wctx.save();
+  wctx.shadowColor = p.shadowColor;
+  wctx.shadowBlur = 32;
+  wctx.shadowOffsetY = 18;
+  wctx.drawImage(orbitBuf, 0, 0);
+  wctx.restore();
+
+  drawSculptedRocket(rocketBuf.getContext('2d'), p);
+  wctx.save();
+  wctx.shadowColor = p.shadowColor;
+  wctx.shadowBlur = 38;
+  wctx.shadowOffsetY = 22;
+  wctx.drawImage(rocketBuf, 0, 0);
+  wctx.restore();
+
+  const gRim = wctx.createLinearGradient(0, S / 2 - half, 0, S / 2 + half);
+  gRim.addColorStop(0, p.rimTop);
+  gRim.addColorStop(0.5, 'rgba(255,255,255,0.06)');
+  gRim.addColorStop(1, p.rimBot);
+  traceAppleSquircle(wctx, S / 2, S / 2, half - 2.5);
+  wctx.strokeStyle = gRim;
+  wctx.lineWidth = 5;
+  wctx.stroke();
+  wctx.restore();
+
+  const out = document.createElement('canvas'); out.width = OUT; out.height = OUT;
+  const octx = out.getContext('2d');
+  octx.imageSmoothingEnabled = true;
+  octx.imageSmoothingQuality = 'high';
+  octx.drawImage(work, 0, 0, OUT, OUT);
+  return out.toDataURL('image/png');
+};
+</script>
+</body></html>`
+
+const work = mkdtempSync(join(tmpdir(), 'launcher-logo-'))
+try {
+  const htmlPath = join(work, 'render.html')
+  const runnerPath = join(work, 'runner.cjs')
+  const profileDir = join(work, 'profile')
+  writeFileSync(htmlPath, renderPageHtml)
+  writeFileSync(
+    runnerPath,
+    `const { app, BrowserWindow } = require('electron')
+const { writeFileSync } = require('node:fs')
+const { pathToFileURL } = require('node:url')
+
+if (process.platform === 'darwin' && app.dock) app.dock.hide()
+app.setActivationPolicy?.('accessory')
+
+const THEMES = ${JSON.stringify(THEMES)}
+const TARGETS = {
+  light: ${JSON.stringify(iconLight)},
+  dark: ${JSON.stringify(iconDark)}
+}
+
+app.whenReady().then(async () => {
+  const win = new BrowserWindow({
+    width: 64,
+    height: 64,
+    show: false,
+    webPreferences: { offscreen: true, contextIsolation: false, nodeIntegration: false }
+  })
+  await win.loadURL(pathToFileURL(${JSON.stringify(htmlPath)}).href)
+  for (const [key, outPath] of Object.entries(TARGETS)) {
+    const dataUrl = await win.webContents.executeJavaScript('window.renderIconDataUrl(' + JSON.stringify(THEMES[key]) + ')')
+    const base64 = dataUrl.replace(/^data:image\\/png;base64,/, '')
+    writeFileSync(outPath, Buffer.from(base64, 'base64'))
+  }
+  app.quit()
+}).catch((err) => {
+  console.error(err)
+  app.exit(1)
+})
 `
+  )
 
-execFileSync('python3', ['-c', py], { stdio: 'inherit' })
+  execFileSync(electronBin, [runnerPath, `--user-data-dir=${profileDir}`], { stdio: 'inherit' })
+  copyFileSync(iconLight, iconPng)
 
-// renderer 双主题 dataURL（供 Logo.tsx 主题切换：rocketOrbit2 = 紫调双主题）
-const b64 = (p) => `'data:image/png;base64,${readFileSync(p).toString('base64')}'`
-const ts = `// 自动生成：scripts/gen-logo-theme.mjs（紫调双主题 512，源 resources/app-logo-src/app-icon.png）
+  // renderer 双主题 dataURL（供 Logo.tsx 主题切换：Apple 晴空蓝双主题）
+  const b64 = (p) => `'data:image/png;base64,${readFileSync(p).toString('base64')}'`
+  const ts = `// 自动生成：scripts/gen-logo-theme.mjs（Apple 晴空蓝双主题 512，A1 椭圆轨道）
 export const ROCKET_ORBIT2_DARK_DATAURL = ${b64(iconDark)}
 export const ROCKET_ORBIT2_LIGHT_DATAURL = ${b64(iconLight)}
 `
-writeFileSync(tsOut, ts)
-console.log(`written dock icons, ${tsOut.split('/').pop()}`)
+  writeFileSync(tsOut, ts)
+  console.log(`written Apple Azure dock icons & ${tsOut.split('/').pop()}`)
+} finally {
+  rmSync(work, { recursive: true, force: true })
+}
