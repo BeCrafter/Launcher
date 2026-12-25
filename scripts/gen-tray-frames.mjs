@@ -2,14 +2,15 @@
 // 空闲时轨道不动，火箭沿箭身往右上前探，尾焰沿焰身略加长、略加粗后再收回。
 // 空闲时轨道降到大约一半透明度，尾焰从根部过渡到焰尖最亮，避免和轨道糊成一块。
 // 空闲时再按当前尾焰外扩一圈，挖掉贴着尾焰的轨道，缝跟着尾焰变长变粗。
-// 轨道有三套样式，用标识区分：
+// 轨道有四套样式，用标识区分：
 // orbit-flat：正圆轨道，转动时整圈全亮，不按前后明暗，箭尖也不留缝。
 // orbit-depth：正圆轨道，转动时靠近尾焰的一段保持高亮、靠近箭尖的一段变暗，箭尖交接处留缝渐隐。
-// orbit-ellipse：外围后仰椭圆轨道（方案 A），火箭从环中穿出，沿 3D 斜环巡航，按前后透视明暗与箭尖留缝。
+// orbit-ellipse：旧版火箭剪影 + 外围后仰椭圆轨道。
+// orbit-apple：与 Apple 晴空蓝应用图标同源的火箭剪影（圆窗、曲面尾翼、水滴尾焰）+ 外围后仰椭圆轨道。
 // 轨道不画到箭身上。箭尖和轨道交接处留出更宽一点的缝，轨道末端渐隐，不硬切。
 // 所有样式帧都留在 resources/tray-styles/<标识>/。菜单栏实际读取的是 tray/。
-// 切换：node scripts/gen-tray-frames.mjs --use orbit-ellipse
-// 重出某一套：node scripts/gen-tray-frames.mjs --style orbit-ellipse
+// 切换：node scripts/gen-tray-frames.mjs --use orbit-apple
+// 重出某一套：node scripts/gen-tray-frames.mjs --style orbit-apple
 // 交互对比与调参页：docs/research/tray-orbit-styles.html
 // 忙碌时缺口绕火箭转。轨道粗细跟模板图一致。
 // 菜单栏按 20pt 出图（40px @2x）。四周留透明边：
@@ -29,11 +30,12 @@ const OUT_DIR = join(ROOT, '../resources/logo/rocketOrbit2')
 const APP_TRAY = join(OUT_DIR, 'tray')
 const STYLE_ROOT = join(ROOT, '../resources/tray-styles')
 const STYLE_FILE = join(STYLE_ROOT, 'styles.json')
-// 三套样式：两套正圆（orbit-flat / orbit-depth）和一套外围后仰椭圆（orbit-ellipse）。
+// 四套样式：两套正圆（orbit-flat / orbit-depth）、旧火箭椭圆（orbit-ellipse）与苹果同源椭圆（orbit-apple）。
 const STYLES = {
   'orbit-flat': '转动时轨道整圈全亮，不按前后明暗，箭尖也不留缝',
   'orbit-depth': '转动时轨道按前后明暗，箭尖交接处留缝并渐隐',
-  'orbit-ellipse': '外围后仰椭圆轨道，火箭穿环探出，按前后透视明暗与箭尖留缝'
+  'orbit-ellipse': '旧版火箭剪影 + 外围后仰椭圆轨道，按前后透视明暗与箭尖留缝',
+  'orbit-apple': '与 Apple 晴空蓝图标同源的火箭剪影（圆窗、曲面尾翼、水滴尾焰）+ 外围后仰椭圆轨道'
 }
 
 function argValue(flag) {
@@ -56,9 +58,9 @@ function readActiveStyle() {
     const active = JSON.parse(readFileSync(STYLE_FILE, 'utf8')).active
     if (STYLES[active]) return active
   } catch {
-    // 还没写下当前样式时，菜单栏默认用 orbit-ellipse。
+    // 还没写下当前样式时，菜单栏默认用 orbit-apple。
   }
-  return 'orbit-ellipse'
+  return 'orbit-apple'
 }
 
 function writeActiveStyle(active) {
@@ -74,6 +76,11 @@ function copyFrames(from, to) {
   for (const name of readdirSync(from)) {
     if (!name.endsWith('.png')) continue
     copyFileSync(join(from, name), join(to, name))
+  }
+  // 静态菜单栏模板图（关闭动画 / 首帧）与当前样式保持同一轨道形态，避免开关动画时在正圆与椭圆间跳变。
+  if (to === APP_TRAY) {
+    copyFileSync(join(from, 'loop-00.png'), join(OUT_DIR, 'iconTemplate.png'))
+    copyFileSync(join(from, 'loop-00@2x.png'), join(OUT_DIR, 'iconTemplate@2x.png'))
   }
 }
 
@@ -1084,9 +1091,326 @@ function emitFrame(
   writeTemplate(work, cropPath, TRAY_PX, join(TRAY_DIR, `${base}@2x.png`))
 }
 
+/**
+ * orbit-apple：与 scripts/gen-logo-theme.mjs 同源的 Apple 雕塑火箭剪影（圆窗、曲面尾翼、
+ * 水滴尾焰）+ 40° 后仰椭圆轨道与圆角箭头。通过本地 Electron 离屏 320px 超采样 Canvas 生成
+ * 全部 29 组 20px (@1x) 与 40px (@2x) 模板帧，动效时序与状态机完全保持不变。
+ */
+function emitOrbitAppleFrames(work, outDir) {
+  const electronBin = join(ROOT, '../node_modules/electron/dist/Electron.app/Contents/MacOS/Electron')
+  const frames = [
+    ...Array.from({ length: IDLE_FRAMES }, (_, i) => ({
+      name: `idle-${String(i).padStart(2, '0')}`,
+      kind: 'idle',
+      idleAmt: Math.sin((Math.PI * i) / (IDLE_FRAMES - 1))
+    })),
+    ...Array.from({ length: LOOP_FRAMES }, (_, i) => ({
+      name: `loop-${String(i).padStart(2, '0')}`,
+      kind: 'loop',
+      rotDeg: (360 * i) / LOOP_FRAMES,
+      flameShift: i >= 6 ? -1 : 0
+    })),
+    ...Array.from({ length: CLICK_FRAMES }, (_, i) => ({
+      name: `click-${String(i).padStart(2, '0')}`,
+      kind: 'click',
+      rotDeg: (360 * i) / CLICK_FRAMES,
+      flameShift: i < 4 ? 1 : 0
+    })),
+    { name: 'held', kind: 'held', rotDeg: 180, flameShift: 1 }
+  ]
+
+  const renderHtml = `<!doctype html><html><head><meta charset="utf-8"></head><body><script>
+const S = 320;
+function ellipseFrame(cx, cy, rx, ry, cosT, sinT, theta) {
+  const ct = Math.cos(theta), st = Math.sin(theta);
+  const lx = rx * ct, ly = ry * st;
+  const x = cx + lx * cosT - ly * sinT, y = cy + lx * sinT + ly * cosT;
+  const tx = -rx * st * cosT - ry * ct * sinT, ty = -rx * st * sinT + ry * ct * cosT;
+  const tl = Math.hypot(tx, ty) || 1;
+  return { x, y, ux: tx / tl, uy: ty / tl, nx: ty / tl, ny: -tx / tl, z: st };
+}
+function roundedPolyPath(pts, rad) {
+  const path = new Path2D();
+  const n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const prev = pts[(i - 1 + n) % n], curr = pts[i], next = pts[(i + 1) % n];
+    const v1 = [prev[0] - curr[0], prev[1] - curr[1]], v2 = [next[0] - curr[0], next[1] - curr[1]];
+    const l1 = Math.hypot(v1[0], v1[1]) || 1, l2 = Math.hypot(v2[0], v2[1]) || 1;
+    const r = Math.min(rad, l1 * 0.35, l2 * 0.35);
+    const pA = [curr[0] + (v1[0] / l1) * r, curr[1] + (v1[1] / l1) * r];
+    const pB = [curr[0] + (v2[0] / l2) * r, curr[1] + (v2[1] / l2) * r];
+    if (i === 0) path.moveTo(pA[0], pA[1]); else path.lineTo(pA[0], pA[1]);
+    path.quadraticCurveTo(curr[0], curr[1], pB[0], pB[1]);
+  }
+  path.closePath();
+  return path;
+}
+window.renderAppleTray = function(spec) {
+  const work = document.createElement('canvas'); work.width = S; work.height = S;
+  const ctx = work.getContext('2d');
+  const orb = document.createElement('canvas'); orb.width = S; orb.height = S;
+  const octx = orb.getContext('2d');
+  const flm = document.createElement('canvas'); flm.width = S; flm.height = S;
+  const fctx = flm.getContext('2d');
+  const hul = document.createElement('canvas'); hul.width = S; hul.height = S;
+  const hctx = hul.getContext('2d');
+
+  const isIdle = spec.kind === 'idle';
+  const idleAmt = spec.idleAmt || 0;
+  const rotDeg = spec.rotDeg || 0;
+  const flameShift = spec.flameShift || 0;
+
+  // 320px 超采样画布，内容铺到约 32-34px@40，四周严格留透明边且视觉体量与之前一致。
+  const sc = 0.368;
+  const ox = 160 - 512 * sc, oy = 160 - 512 * sc;
+
+  const cx = ox + 508 * sc, cy = oy + 508 * sc;
+  const rx = 342 * sc, ry = rx * 0.72;
+  const radT = (40 * Math.PI) / 180, cosT = Math.cos(radT), sinT = Math.sin(radT);
+  const dnx = -sinT, dny = cosT, span = ry * 1.08;
+  const headRad = ((225 + rotDeg) * Math.PI) / 180;
+  const arcRad = (296 * Math.PI) / 180;
+  const tailRad = headRad - arcRad;
+  const baseW = 21.5;
+  const persp = 0.13;
+  const steps = 140;
+
+  const outer = [], inner = [];
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    const th = tailRad + arcRad * u;
+    const f = ellipseFrame(cx, cy, rx, ry, cosT, sinT, th);
+    const tailTaper = u < 0.08 ? 0.80 + 0.20 * (u / 0.08) : 1;
+    const w = baseW * (1 + persp * f.z) * tailTaper;
+    outer.push([f.x + f.nx * 0.5 * w, f.y + f.ny * 0.5 * w]);
+    inner.push([f.x - f.nx * 0.5 * w, f.y - f.ny * 0.5 * w]);
+  }
+  const fs = ellipseFrame(cx, cy, rx, ry, cosT, sinT, tailRad);
+  const ws = baseW * (1 + persp * fs.z) * 0.80;
+  const bodyPath = new Path2D();
+  bodyPath.moveTo(outer[0][0], outer[0][1]);
+  for (let i = 1; i < outer.length; i++) bodyPath.lineTo(outer[i][0], outer[i][1]);
+  for (let i = inner.length - 1; i >= 0; i--) bodyPath.lineTo(inner[i][0], inner[i][1]);
+  for (let k = 1; k < 12; k++) {
+    const a = Math.PI + (Math.PI * k) / 12;
+    bodyPath.lineTo(fs.x + fs.nx * Math.cos(a) * ws * 0.5 + fs.ux * Math.sin(a) * ws * 0.5,
+                    fs.y + fs.ny * Math.cos(a) * ws * 0.5 + fs.uy * Math.sin(a) * ws * 0.5);
+  }
+  bodyPath.closePath();
+
+  const fe = ellipseFrame(cx, cy, rx, ry, cosT, sinT, headRad);
+  const we = baseW * (1 + persp * fe.z);
+  const pt = (along, across) => [fe.x + fe.ux * along + fe.nx * across, fe.y + fe.uy * along + fe.ny * across];
+  const arrowPath = roundedPolyPath([
+    pt(we * 1.68, 0),
+    pt(-we * 0.46, we * 1.12),
+    pt(-we * 0.08, 0),
+    pt(-we * 0.46, -we * 1.12)
+  ], 4.2);
+
+  octx.fillStyle = '#000';
+  octx.fill(bodyPath);
+  octx.fill(arrowPath);
+
+  const backA = isIdle ? 0.26 : 0.36;
+  const frontA = isIdle ? 0.56 : 1.0;
+  const grad = octx.createLinearGradient(cx - dnx * span, cy - dny * span, cx + dnx * span, cy + dny * span);
+  grad.addColorStop(0, 'rgba(0,0,0,' + backA + ')');
+  grad.addColorStop(1, 'rgba(0,0,0,' + frontA + ')');
+  octx.save();
+  octx.globalCompositeOperation = 'source-in';
+  octx.fillStyle = grad;
+  octx.fillRect(0, 0, S, S);
+  octx.restore();
+
+  const rcx = ox + 526 * sc, rcy = oy + 484 * sc;
+  const launchPx = idleAmt * 15;
+
+  // 雕塑火箭主体（与 gen-logo-theme.mjs 同一套曲面机身 + 尾翼 + 圆窗镂空）
+  hctx.save();
+  hctx.translate(rcx, rcy);
+  hctx.rotate((40.2 * Math.PI) / 180);
+  hctx.translate(0, -launchPx);
+  hctx.scale(sc, sc);
+
+  hctx.fillStyle = '#000';
+  for (const side of [-1, 1]) {
+    hctx.beginPath();
+    hctx.moveTo(side * 66, 18);
+    hctx.bezierCurveTo(side * 126, 52, side * 146, 98, side * 144, 152);
+    hctx.quadraticCurveTo(side * 142, 176, side * 118, 168);
+    hctx.bezierCurveTo(side * 96, 158, side * 78, 142, side * 52, 134);
+    hctx.closePath();
+    hctx.fill();
+  }
+  hctx.beginPath();
+  hctx.moveTo(-42, 126); hctx.lineTo(42, 126);
+  hctx.quadraticCurveTo(50, 148, 45, 160);
+  hctx.quadraticCurveTo(0, 170, -45, 160);
+  hctx.quadraticCurveTo(-50, 148, -42, 126);
+  hctx.closePath();
+  hctx.fill();
+
+  hctx.beginPath();
+  hctx.moveTo(0, -346);
+  hctx.bezierCurveTo(68, -264, 96, -148, 90, -10);
+  hctx.bezierCurveTo(85, 62, 70, 110, 56, 136);
+  hctx.quadraticCurveTo(0, 146, -56, 136);
+  hctx.bezierCurveTo(-70, 110, -85, 62, -90, -10);
+  hctx.bezierCurveTo(-96, -148, -68, -264, 0, -346);
+  hctx.closePath();
+  hctx.fill();
+
+  hctx.globalCompositeOperation = 'destination-out';
+  hctx.beginPath();
+  hctx.arc(0, -72, 39, 0, Math.PI * 2);
+  hctx.fill();
+  hctx.restore();
+
+  // 水滴推进尾焰：空闲时沿焰轴拉长微粗、焰尖收尖；忙碌/点击按相位微伸缩
+  const fLen = 206 + idleAmt * 124 + (flameShift > 0 ? 44 : flameShift < 0 ? -36 : 0);
+  const fWid = 1.0 + idleAmt * 0.22;
+  const drawFlame = (tctx, extraPad = 0) => {
+    tctx.save();
+    tctx.translate(rcx, rcy);
+    tctx.rotate((40.2 * Math.PI) / 180);
+    tctx.translate(0, -launchPx);
+    tctx.scale(sc, sc);
+    const topY = 172 - extraPad * 0.3;
+    const len = fLen + extraPad * 1.05;
+    const rxF = 42 * fWid + extraPad;
+    tctx.beginPath();
+    tctx.moveTo(-rxF * 0.70, topY);
+    tctx.bezierCurveTo(-rxF * 1.02, topY + len * 0.26, -rxF * 0.24, topY + len * 0.74, 0, topY + len);
+    tctx.bezierCurveTo(rxF * 0.24, topY + len * 0.74, rxF * 1.02, topY + len * 0.26, rxF * 0.70, topY);
+    tctx.closePath();
+    tctx.fill();
+    tctx.restore();
+  };
+  fctx.fillStyle = '#000';
+  drawFlame(fctx, 0);
+  fctx.save();
+  fctx.translate(rcx, rcy);
+  fctx.rotate((40.2 * Math.PI) / 180);
+  fctx.translate(0, -launchPx);
+  fctx.scale(sc, sc);
+  fctx.globalCompositeOperation = 'source-in';
+  const fg = fctx.createLinearGradient(0, 172, 0, 172 + fLen);
+  fg.addColorStop(0, 'rgba(0,0,0,0.62)');
+  fg.addColorStop(0.55, 'rgba(0,0,0,0.92)');
+  fg.addColorStop(1, 'rgba(0,0,0,1.0)');
+  fctx.fillStyle = fg;
+  fctx.fillRect(-160, 150, 320, fLen + 80);
+  fctx.restore();
+
+  // 空闲态动态尾焰留缝；转动/点击/固定态箭尖柔和留缝；箭身范围内清空轨道避免透过圆窗
+  if (isIdle) {
+    octx.save();
+    octx.globalCompositeOperation = 'destination-out';
+    octx.fillStyle = '#000';
+    drawFlame(octx, 48);
+    octx.restore();
+  } else {
+    octx.save();
+    octx.translate(rcx, rcy);
+    octx.rotate((40.2 * Math.PI) / 180);
+    octx.scale(sc, sc);
+    octx.globalCompositeOperation = 'destination-out';
+    const ng = octx.createRadialGradient(0, -245, 76, 0, -245, 134);
+    ng.addColorStop(0, 'rgba(0,0,0,1)');
+    ng.addColorStop(1, 'rgba(0,0,0,0)');
+    octx.fillStyle = ng;
+    octx.beginPath();
+    octx.arc(0, -245, 136, 0, Math.PI * 2);
+    octx.fill();
+    octx.restore();
+  }
+
+  octx.save();
+  octx.translate(rcx, rcy);
+  octx.rotate((40.2 * Math.PI) / 180);
+  octx.translate(0, -launchPx);
+  octx.scale(sc, sc);
+  octx.globalCompositeOperation = 'destination-out';
+  octx.fillStyle = '#000';
+  octx.beginPath();
+  octx.moveTo(0, -356);
+  octx.bezierCurveTo(78, -270, 108, -148, 100, -10);
+  octx.bezierCurveTo(95, 62, 80, 114, 66, 144);
+  octx.quadraticCurveTo(0, 154, -66, 144);
+  octx.bezierCurveTo(-80, 114, -95, 62, -100, -10);
+  octx.bezierCurveTo(-108, -148, -78, -270, 0, -356);
+  octx.closePath();
+  octx.fill();
+  octx.restore();
+
+  ctx.drawImage(orb, 0, 0);
+  ctx.drawImage(flm, 0, 0);
+  ctx.drawImage(hul, 0, 0);
+
+  const down = (sz) => {
+    const c = document.createElement('canvas'); c.width = sz; c.height = sz;
+    const d = c.getContext('2d');
+    d.imageSmoothingEnabled = true;
+    d.imageSmoothingQuality = 'high';
+    d.drawImage(work, 0, 0, sz, sz);
+    // 严格保证四周 1px 透明边，绝不贴到画布边缘
+    d.clearRect(0, 0, sz, 1);
+    d.clearRect(0, sz - 1, sz, 1);
+    d.clearRect(0, 0, 1, sz);
+    d.clearRect(sz - 1, 0, 1, sz);
+    return c.toDataURL('image/png');
+  };
+  return { p1: down(${TRAY_PT}), p2: down(${TRAY_PX}) };
+};
+</script></body></html>`
+
+  const htmlPath = join(work, 'apple-tray.html')
+  const runnerPath = join(work, 'apple-tray-runner.cjs')
+  const profileDir = join(work, 'profile')
+  writeFileSync(htmlPath, renderHtml)
+  writeFileSync(
+    runnerPath,
+    `const { app, BrowserWindow } = require('electron')
+const { writeFileSync } = require('node:fs')
+const { join } = require('node:path')
+const { pathToFileURL } = require('node:url')
+
+if (process.platform === 'darwin' && app.dock) app.dock.hide()
+app.setActivationPolicy?.('accessory')
+
+const FRAMES = ${JSON.stringify(frames)}
+const OUT_DIR = ${JSON.stringify(outDir)}
+
+app.whenReady().then(async () => {
+  const win = new BrowserWindow({
+    width: 64, height: 64, show: false,
+    webPreferences: { offscreen: true, contextIsolation: false }
+  })
+  await win.loadURL(pathToFileURL(${JSON.stringify(htmlPath)}).href)
+  for (const spec of FRAMES) {
+    const { p1, p2 } = await win.webContents.executeJavaScript('window.renderAppleTray(' + JSON.stringify(spec) + ')')
+    writeFileSync(join(OUT_DIR, spec.name + '.png'), Buffer.from(p1.replace(/^data:image\\/png;base64,/, ''), 'base64'))
+    writeFileSync(join(OUT_DIR, spec.name + '@2x.png'), Buffer.from(p2.replace(/^data:image\\/png;base64,/, ''), 'base64'))
+  }
+  app.quit()
+}).catch((err) => { console.error(err); app.exit(1) })
+`
+  )
+  execFileSync(electronBin, [runnerPath, `--user-data-dir=${profileDir}`], { stdio: 'inherit' })
+}
+
 const work = mkdtempSync(join(tmpdir(), 'launcher-tray-'))
 try {
   mkdirSync(TRAY_DIR, { recursive: true })
+  if (STYLE === 'orbit-apple') {
+    emitOrbitAppleFrames(work, TRAY_DIR)
+    if (STYLE === readActiveStyle()) copyFrames(TRAY_DIR, APP_TRAY)
+    writeActiveStyle(readActiveStyle())
+    console.log(`tray frames ${STYLE} → ${TRAY_DIR}`)
+    rmSync(work, { recursive: true, force: true })
+    process.exit(0)
+  }
   const sourcePng = join(work, 'source.png')
   const bigPng = join(work, 'big.png')
   sips('-s', 'format', 'png', SRC, '--out', sourcePng)

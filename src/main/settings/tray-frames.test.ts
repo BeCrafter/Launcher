@@ -34,15 +34,14 @@ describe('tray animation frames', () => {
     }
   })
 
-  it('转动起始帧外框不缩水、空闲时轨道变淡、箭尖交接处留缝', () => {
+  it('转动起始帧外框与静态模板一致、空闲时轨道变淡、圆窗镂空清晰、箭尖交接处留缝', () => {
     const loop = alphaOf(join(tray, 'loop-00.png'))
     const template = alphaOf(join(dir, 'iconTemplate.png'))
     const loopBox = bounds(loop, 20)
     const templateBox = bounds(template, 20)
     expect(loopBox.x1 - loopBox.x0).toBeGreaterThanOrEqual(templateBox.x1 - templateBox.x0 - 1)
     expect(loopBox.y1 - loopBox.y0).toBeGreaterThanOrEqual(templateBox.y1 - templateBox.y0 - 1)
-    // 椭圆轨道短轴略内收，视觉宽度不缩水，总不透明像素保持在模板图 80%–110% 之间。
-    expect(opaque(loop)).toBeGreaterThan(opaque(template) * 0.8)
+    expect(opaque(loop)).toBeGreaterThan(opaque(template) * 0.9)
     expect(opaque(loop)).toBeLessThan(opaque(template) * 1.1)
 
     const idle = alphaOf(join(tray, 'idle-00@2x.png'), 40)
@@ -53,36 +52,40 @@ describe('tray animation frames', () => {
     expect(busyOrbit).toBeGreaterThan(180)
     expect(idleOrbit).toBeGreaterThan(40)
     expect(idleOrbit).toBeLessThan(busyOrbit * 0.7)
+    // 箭身中央带苹果极简圆窗镂空：两侧实心，中间透明，不糊成实块。
+    expect(busy[15 * 40 + 19]).toBeGreaterThan(200)
+    expect(busy[15 * 40 + 22]).toBeLessThan(24)
+    expect(busy[15 * 40 + 25]).toBeGreaterThan(200)
     // 焰尖在左下，要比空闲轨道亮。
     let tip = 0
-    for (let y = 28; y < 40; y++) {
-      for (let x = 0; x < 20; x++) tip = Math.max(tip, idle[y * 40 + x])
+    for (let y = 26; y < 40; y++) {
+      for (let x = 0; x < 16; x++) tip = Math.max(tip, idle[y * 40 + x])
     }
-    expect(tip).toBeGreaterThan(idleOrbit + 20)
+    expect(tip).toBeGreaterThan(idleOrbit + 40)
     // 转动和点击时，尾焰一侧的轨道回到全亮。箭尖一侧变暗，中间平滑过渡。
     const held = alphaOf(join(tray, 'held@2x.png'), 40)
     const click = alphaOf(join(tray, 'click-00@2x.png'), 40)
     expect(click[14 * 40 + 5]).toBeGreaterThan(180)
-    expect(click[6 * 40 + 16]).toBeLessThan(click[14 * 40 + 5] - 40)
-    expect(click[31 * 40 + 16]).toBeGreaterThan(click[14 * 40 + 5])
+    expect(click[6 * 40 + 15]).toBeLessThan(click[14 * 40 + 5] - 40)
+    expect(click[32 * 40 + 16]).toBeGreaterThan(click[14 * 40 + 5])
     // 固定姿势转了半圈。上沿靠近箭尖，比底部前弧暗。
-    expect(held[6 * 40 + 16]).toBeGreaterThan(80)
-    expect(held[6 * 40 + 16]).toBeLessThan(held[32 * 40 + 22] - 40)
+    expect(held[6 * 40 + 15]).toBeGreaterThan(80)
+    expect(held[6 * 40 + 15]).toBeLessThan(held[32 * 40 + 22] - 40)
     // 箭尖保持完整，轨道不盖到箭身上。
-    expect(held[6 * 40 + 30]).toBeGreaterThan(200)
+    expect(held[7 * 40 + 29]).toBeGreaterThan(200)
     // 箭尖和后弧交接处留柔和缝：轨道在左，缝接近透明，箭尖在右。
-    expect(held[6 * 40 + 20]).toBeGreaterThan(60)
-    expect(held[6 * 40 + 24]).toBeLessThan(24)
-    expect(held[6 * 40 + 25]).toBeLessThan(24)
-    expect(held[6 * 40 + 30]).toBeGreaterThan(200)
+    expect(held[7 * 40 + 21]).toBeGreaterThan(60)
+    expect(held[7 * 40 + 25]).toBeLessThan(24)
+    expect(held[7 * 40 + 26]).toBeLessThan(24)
+    expect(held[7 * 40 + 29]).toBeGreaterThan(200)
   })
 
   it('转动时椭圆轨道从箭尖后侧渐亮到尾焰前侧，左侧弧也跟着过渡', () => {
     const loop = alphaOf(join(tray, 'loop-00@2x.png'), 40)
-    const top = loop[6 * 40 + 16]
+    const top = loop[6 * 40 + 15]
     const upper = loop[14 * 40 + 5]
-    const lower = loop[22 * 40 + 7]
-    const front = loop[31 * 40 + 16]
+    const lower = loop[23 * 40 + 7]
+    const front = loop[32 * 40 + 16]
     expect(top).toBeLessThan(upper)
     expect(upper).toBeLessThan(lower)
     expect(lower).toBeLessThanOrEqual(front)
@@ -96,37 +99,43 @@ describe('tray animation frames', () => {
     const peak = alphaOf(join(tray, 'idle-04@2x.png'), 40)
     const loop = alphaOf(join(tray, 'loop-00@2x.png'), 40)
     // 左下：尾焰在左，椭圆前弧在右。中间要有一段接近透明的缝。
-    expect(rest[31 * 40 + 10]).toBeGreaterThan(60)
-    expect(rest[31 * 40 + 12]).toBeLessThan(24)
-    expect(rest[31 * 40 + 15]).toBeGreaterThan(80)
+    expect(rest[30 * 40 + 10]).toBeGreaterThan(100)
+    expect(rest[30 * 40 + 12]).toBeLessThan(24)
+    expect(rest[30 * 40 + 14]).toBeGreaterThan(80)
     // 尾焰变长加粗后，缝跟着往右外移，不是固定挖掉同一块。
-    expect(peak[31 * 40 + 11]).toBeGreaterThan(100)
-    expect(peak[31 * 40 + 13]).toBeLessThan(24)
-    expect(peak[31 * 40 + 16]).toBeGreaterThan(80)
+    expect(peak[30 * 40 + 11]).toBeGreaterThan(100)
+    expect(peak[30 * 40 + 13]).toBeLessThan(24)
+    expect(peak[30 * 40 + 15]).toBeGreaterThan(80)
     // 尾焰拉长后焰尖更靠下，缝仍贴着这一帧的焰边。
     expect(flameTip(peak)).toBeGreaterThan(flameTip(rest))
     // 转动起始帧不挖尾焰缝，前弧在尾焰前方保持高亮连贯。
-    expect(loop[31 * 40 + 15]).toBeGreaterThan(180)
-    expect(loop[28 * 40 + 12]).toBeGreaterThan(180)
+    expect(loop[30 * 40 + 13]).toBeGreaterThan(200)
+    expect(loop[26 * 40 + 12]).toBeGreaterThan(200)
     // 左侧中上段不挨着尾焰，空闲轨道还在。
     expect(rest[14 * 40 + 5]).toBeGreaterThan(40)
     // 尾焰最长时，焰尖下面还留着透明边，不会贴到画布底边。
     expect(bounds(peak, 40).y1).toBeLessThanOrEqual(36)
     // 最长时焰身可以更粗，焰尖仍要收窄，不能变成圆头。
-    expect(flameWidth(peak, 35)).toBeLessThanOrEqual(2)
-    expect(flameWidth(peak, 32)).toBeGreaterThan(flameWidth(peak, 35))
+    expect(flameWidth(peak, 33)).toBeLessThanOrEqual(2)
+    expect(flameWidth(peak, 30)).toBeGreaterThan(flameWidth(peak, 33))
   })
 
-  it('三套轨道样式用标识分开，当前菜单栏用 orbit-ellipse，正圆两套仍完整保留', () => {
+  it('四套轨道样式用标识分开，当前菜单栏用 orbit-apple，既有样式仍完整保留', () => {
     const catalog = JSON.parse(readFileSync(join(styles, 'styles.json'), 'utf8')) as {
       active: string
       styles: Record<string, string>
     }
-    expect(catalog.active).toBe('orbit-ellipse')
-    expect(Object.keys(catalog.styles).sort()).toEqual(['orbit-depth', 'orbit-ellipse', 'orbit-flat'])
+    expect(catalog.active).toBe('orbit-apple')
+    expect(Object.keys(catalog.styles).sort()).toEqual([
+      'orbit-apple',
+      'orbit-depth',
+      'orbit-ellipse',
+      'orbit-flat'
+    ])
 
     const activeHeld = readFileSync(join(tray, 'held@2x.png'))
-    expect(readFileSync(join(styles, 'orbit-ellipse', 'held@2x.png')).equals(activeHeld)).toBe(true)
+    expect(readFileSync(join(styles, 'orbit-apple', 'held@2x.png')).equals(activeHeld)).toBe(true)
+    expect(readFileSync(join(styles, 'orbit-ellipse', 'held@2x.png')).equals(activeHeld)).toBe(false)
     expect(readFileSync(join(styles, 'orbit-depth', 'held@2x.png')).equals(activeHeld)).toBe(false)
     expect(readFileSync(join(styles, 'orbit-flat', 'held@2x.png')).equals(activeHeld)).toBe(false)
 
@@ -139,16 +148,17 @@ describe('tray animation frames', () => {
 
     const flat = alphaOf(join(styles, 'orbit-flat', 'held@2x.png'), 40)
     const depth = alphaOf(join(styles, 'orbit-depth', 'held@2x.png'), 40)
-    const ellipse = alphaOf(join(styles, 'orbit-ellipse', 'held@2x.png'), 40)
+    const apple = alphaOf(join(styles, 'orbit-apple', 'held@2x.png'), 40)
     // orbit-flat：正圆轨道，箭尖一侧仍是全亮，交接处也不留缝。
     expect(flat[6 * 40 + 25]).toBeGreaterThan(200)
     expect(flat[7 * 40 + 10]).toBeGreaterThan(200)
     // orbit-depth：正圆轨道，箭尖一侧变暗并留缝。
     expect(depth[7 * 40 + 10]).toBeLessThan(flat[7 * 40 + 10] - 40)
     expect(depth[6 * 40 + 25]).toBeLessThan(24)
-    // orbit-ellipse：椭圆短轴内收，相比正圆顶部右侧收进、箭尖外侧留柔和缝。
-    expect(ellipse[6 * 40 + 25]).toBeLessThan(24)
-    expect(ellipse[6 * 40 + 16]).toBeLessThan(ellipse[32 * 40 + 22] - 40)
+    // orbit-apple：与新应用图标同源，带圆窗镂空与后仰椭圆箭尖留缝。
+    expect(apple[15 * 40 + 22]).toBeLessThan(24)
+    expect(apple[7 * 40 + 25]).toBeLessThan(24)
+    expect(apple[6 * 40 + 15]).toBeLessThan(apple[32 * 40 + 22] - 40)
   })
 
   it('空闲时火箭沿发射方向前探，尾焰变长，不往回跳', () => {
