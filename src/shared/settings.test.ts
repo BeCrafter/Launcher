@@ -350,13 +350,17 @@ describe('快速便签 / 日记设置', () => {
     expect(normalizeSettings({ quickNoteEnabled: 'yes' }).quickNoteEnabled).toBe(true)
   })
 
-  it('外观:非法色板和深浅回默认,透明度钳到 0.45–1', () => {
+  it('外观:非法色板和深浅回默认,旧版 violet 迁到 theme,主强调色默认 sky,透明度钳到 0.45–1', () => {
     const fresh = normalizeSettings({})
-    expect(fresh.quickNoteTheme).toBe('violet')
+    expect(fresh.accentColor).toBe('sky')
+    expect(fresh.quickNoteTheme).toBe('theme')
     expect(fresh.quickNoteShade).toBe('system')
     expect(fresh.quickNoteOpacity).toBe(1)
+    expect(normalizeSettings({ accentColor: 'teal' }).accentColor).toBe('teal')
+    expect(normalizeSettings({ accentColor: 'neon' }).accentColor).toBe('sky')
+    expect(normalizeSettings({ quickNoteTheme: 'violet' }).quickNoteTheme).toBe('theme')
     expect(normalizeSettings({ quickNoteTheme: 'paper' }).quickNoteTheme).toBe('paper')
-    expect(normalizeSettings({ quickNoteTheme: 'neon' }).quickNoteTheme).toBe('violet')
+    expect(normalizeSettings({ quickNoteTheme: 'neon' }).quickNoteTheme).toBe('theme')
     expect(normalizeSettings({ quickNoteShade: 'light' }).quickNoteShade).toBe('light')
     expect(normalizeSettings({ quickNoteShade: 'dim' }).quickNoteShade).toBe('system')
     expect(normalizeSettings({ quickNoteOpacity: 0 }).quickNoteOpacity).toBe(0.45)

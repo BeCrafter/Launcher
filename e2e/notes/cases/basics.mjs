@@ -700,7 +700,9 @@ export default [
   {
     id: 'basics/rail-search-look',
     area: 'basics',
-    title: '搜索框视觉:复用 .search-wrap,聚焦出现紫色环,输入后清除按钮一键清空',
+    // 为什么期望变了：应用主色系随晴空冰蓝主题规格校准为深色 74,152,230 / 浅色 38,118,204，
+    // 不再使用高饱和刺眼亮蓝或旧紫；直接核对 --accent-rgb 与聚焦边框一致。
+    title: '搜索框视觉:复用 .search-wrap,聚焦出现主色(晴空冰蓝)聚焦环,输入后清除按钮一键清空',
     tags: ['smoke', 'header', 'layout', 'search'],
     fixture: BASIC,
     async run(ctx) {
@@ -718,10 +720,12 @@ export default [
           const input = wrap.querySelector('input')
           if (input === null || input === undefined) return null
           const cs = getComputedStyle(wrap)
+          const accentRgb = getComputedStyle(document.body).getPropertyValue('--accent-rgb').trim()
           return {
             primitive: wrap.classList.contains('search-wrap'),
             boxShadow: cs.boxShadow,
             borderColor: cs.borderColor,
+            accentRgb,
             value: input.value,
             clear: document.querySelector('.notes-rail-clear') !== null
           }
@@ -739,14 +743,16 @@ export default [
       await ctx.cdp.waitFor(
         `(() => {
           const cs = getComputedStyle(document.querySelector('.notes-rail-search'))
-          return cs.boxShadow !== 'none' && cs.borderColor.includes('124, 106, 244')
+          const rgb = getComputedStyle(document.body).getPropertyValue('--accent-rgb').trim()
+          return cs.boxShadow !== 'none' && rgb !== '' && cs.borderColor.includes(rgb)
         })()`,
-        { message: '聚焦后出现紫色聚焦环' }
+        { message: '聚焦后出现主强调色聚焦环' }
       )
       const focused = await read()
       ok(
-        /124,\s*106,\s*244/.test(focused.borderColor),
-        `聚焦时边框应变为强调色,实际 ${focused.borderColor}`
+        focused.borderColor.includes(focused.accentRgb) &&
+          (focused.accentRgb === '74, 152, 230' || focused.accentRgb === '38, 118, 204'),
+        `聚焦时边框应变为晴空冰蓝强调色(${focused.accentRgb}),实际 ${focused.borderColor}`
       )
 
       await ctx.cdp.type('a')

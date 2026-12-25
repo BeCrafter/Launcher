@@ -6,10 +6,16 @@ import { TABLE_BORDERS, type TableBorder } from './note-table-style'
 import { normalizePortForwards, type PortForwardRule } from './forwards'
 import { DEFAULT_SYNC_IGNORE, SYNC_IGNORE_MAX, isSafeNoteId } from './notes'
 import {
+  APP_ACCENT_COLORS,
+  DEFAULT_ACCENT_COLOR,
+  type AppAccentColor
+} from './accent-theme'
+import {
+  DEFAULT_QUICK_NOTE_THEME,
   QUICK_NOTE_OPACITY_DEFAULT,
   QUICK_NOTE_SHADES,
-  QUICK_NOTE_THEMES,
   clampQuickNoteOpacity,
+  normalizeQuickNoteTheme,
   type QuickNoteShade,
   type QuickNoteThemeId
 } from './quick-note-appearance'
@@ -87,6 +93,8 @@ export interface LauncherSettings {
   settingsVersion: number
   // ── 外观与语言 ──
   theme: ThemeMode
+  /** 应用主强调色维度。所有 `--accent*` 令牌、组件聚焦态与「跟随主色」便签统一从此派生 */
+  accentColor: AppAccentColor
   language: Language
   // ── 窗口与形态 ──
   sidebarCollapsed: boolean
@@ -241,6 +249,7 @@ export const SETTINGS_VERSION = 2
 export const DEFAULT_SETTINGS: LauncherSettings = {
   settingsVersion: SETTINGS_VERSION,
   theme: 'system',
+  accentColor: DEFAULT_ACCENT_COLOR,
   language: 'zh-CN',
   sidebarCollapsed: false,
   launchAtLogin: true,
@@ -267,7 +276,7 @@ export const DEFAULT_SETTINGS: LauncherSettings = {
   quickNoteEnabled: true,
   quickNoteShortcut: 'CommandOrControl+Alt+N',
   quickNoteDir: '便签',
-  quickNoteTheme: 'violet',
+  quickNoteTheme: DEFAULT_QUICK_NOTE_THEME,
   quickNoteShade: 'system',
   quickNoteOpacity: QUICK_NOTE_OPACITY_DEFAULT,
   dailyNoteDir: '日记',
@@ -482,6 +491,7 @@ export function normalizeSettings(raw: unknown): LauncherSettings {
     settingsVersion: SETTINGS_VERSION,
     // 外观与语言
     theme: enumOr(r.theme, THEME_VALUES, d.theme),
+    accentColor: enumOr(r.accentColor, APP_ACCENT_COLORS, d.accentColor),
     language: enumOr(r.language, LANGUAGE_VALUES, d.language),
     // 窗口与形态
     sidebarCollapsed: boolOr(r.sidebarCollapsed, d.sidebarCollapsed),
@@ -520,7 +530,7 @@ export function normalizeSettings(raw: unknown): LauncherSettings {
     dailyNoteDir: noteIdOr(r.dailyNoteDir, d.dailyNoteDir, true),
     // 模板可空:空串 = 不套模板
     dailyNoteTemplate: noteIdOr(r.dailyNoteTemplate, '', true),
-    quickNoteTheme: enumOr(r.quickNoteTheme, QUICK_NOTE_THEMES, d.quickNoteTheme),
+    quickNoteTheme: normalizeQuickNoteTheme(r.quickNoteTheme, d.quickNoteTheme),
     quickNoteShade: enumOr(r.quickNoteShade, QUICK_NOTE_SHADES, d.quickNoteShade),
     quickNoteOpacity: clampQuickNoteOpacity(
       typeof r.quickNoteOpacity === 'number' ? r.quickNoteOpacity : d.quickNoteOpacity

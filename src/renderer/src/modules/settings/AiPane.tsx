@@ -150,7 +150,7 @@ export function AiPane(): React.JSX.Element {
     set({ aiProviderId: id })
     setKeyDraft('')
     setTestResult(null)
-    showToast(fmt(t('toast.aiProviderSwitched'), { N: t(`settings.ai.prov.${id}.name`) }), '#a78bfa', 'fa-microchip')
+    showToast(fmt(t('toast.aiProviderSwitched'), { N: t(`settings.ai.prov.${id}.name`) }), '#2997ff', 'fa-microchip')
   }
 
   const saveKey = async (): Promise<void> => {

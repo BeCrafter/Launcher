@@ -32,7 +32,7 @@ export function Sidebar(): React.JSX.Element {
       useSettingsStore.getState().set({ sidebarCollapsed: collapsed })
       showToast(
         collapsed ? '侧边栏已折叠' : '侧边栏已展开',
-        '#a78bfa',
+        '#2997ff',
         collapsed ? 'fa-angles-right' : 'fa-angles-left'
       )
     })

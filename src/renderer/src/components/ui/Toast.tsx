@@ -3,17 +3,26 @@ import { useUiStore } from '../../state/ui-store'
 
 function resolveColor(color: string | undefined, isLight: boolean): string {
   const map: Record<string, string> = {
-    '#60a5fa': isLight ? '#3d7fd6' : '#6aa7f0',
-    '#4ade80': isLight ? '#1f9d6b' : '#3ecf8e',
-    '#22d3ee': isLight ? '#1f9bb3' : '#45cbe0',
-    '#f87171': isLight ? '#d75a5a' : '#ef8080',
-    '#fbbf24': isLight ? '#c8932a' : '#eec04d',
-    '#fb923c': isLight ? '#d9833a' : '#f09a55',
-    '#f97316': isLight ? '#d97a32' : '#ef8840',
-    '#a78bfa': isLight ? '#6a58e0' : '#a78bfa',
-    '#8888aa': isLight ? '#a0a7bb' : '#8e8ea8'
+    '#60a5fa': 'var(--blue)',
+    '#4ade80': 'var(--green)',
+    '#22d3ee': 'var(--cyan)',
+    '#f87171': 'var(--red)',
+    '#ef8080': 'var(--red)',
+    '#fbbf24': 'var(--yellow)',
+    '#eec04d': 'var(--yellow)',
+    '#f59e0b': 'var(--yellow)',
+    '#facc15': 'var(--yellow)',
+    '#fb923c': 'var(--orange)',
+    '#f97316': 'var(--brew)',
+    '#a78bfa': 'var(--accent2)',
+    '#2997ff': 'var(--accent2)',
+    '#38a3f1': 'var(--accent2)',
+    accent: 'var(--accent2)',
+    '#8888aa': 'var(--muted)',
+    '#888888': 'var(--muted)',
+    '#888': 'var(--muted)'
   }
-  return (color && map[color]) || color || (isLight ? '#1f9d6b' : 'var(--green)')
+  return (color && map[color]) || color || (isLight ? 'var(--green)' : 'var(--green)')
 }
 
 export function Toast(): React.JSX.Element {

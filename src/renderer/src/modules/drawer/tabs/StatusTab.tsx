@@ -40,7 +40,7 @@ export function StatusTab(): React.JSX.Element {
               <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>{st.cpu}</span>
             </div>
             <div className="res-bar">
-              <div className="res-fill" style={{ width: st.cpuWidth, background: 'linear-gradient(90deg,#7c6af4,#a78bfa)' }} />
+              <div className="res-fill" style={{ width: st.cpuWidth, background: 'linear-gradient(90deg,var(--accent),var(--accent2))' }} />
             </div>
           </div>
           <div className="stat-card">
@@ -52,7 +52,7 @@ export function StatusTab(): React.JSX.Element {
               <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>{st.mem}</span>
             </div>
             <div className="res-bar">
-              <div className="res-fill" style={{ width: st.memWidth, background: 'linear-gradient(90deg,#7c6af4,#a78bfa)' }} />
+              <div className="res-fill" style={{ width: st.memWidth, background: 'linear-gradient(90deg,var(--accent),var(--accent2))' }} />
             </div>
           </div>
         </div>

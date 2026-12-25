@@ -1,13 +1,16 @@
-// 外观域:theme → nativeTheme.themeSource(唯一写者)+ 窗口底色随动
+// 外观域:theme → nativeTheme.themeSource(唯一写者)+ 窗口底色随当前主题色系与深浅同步
 
 import { nativeTheme } from 'electron'
+import { DEFAULT_ACCENT_COLOR, themePalette, type AppAccentColor } from '../../../shared/accent-theme'
 import { BG_DARK, BG_LIGHT } from '../../../shared/constants'
 import type { LauncherSettings } from '../../../shared/settings'
 import type { ApplyCtx, SettingsApplier } from '../types'
 
-// 窗口底色(标题栏随之着色):取 demo --bg 深浅两值(同源见 shared/constants 的说明)
-export function windowBgColor(): string {
-  return nativeTheme.shouldUseDarkColors ? BG_DARK : BG_LIGHT
+// 窗口底色(标题栏随之着色):默认取 BG_DARK / BG_LIGHT,有设置时随当前 accentColor 的 --bg 走
+export function windowBgColor(accent?: AppAccentColor): string {
+  const shade = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
+  if (accent !== undefined) return themePalette(accent, shade).bg
+  return shade === 'dark' ? BG_DARK : BG_LIGHT
 }
 
 /**
@@ -23,8 +26,8 @@ export function applyThemeSource(s: LauncherSettings): void {
   nativeTheme.themeSource = s.theme
 }
 
-function applyWindowBackground(ctx: ApplyCtx): void {
-  ctx.getWindow()?.setBackgroundColor(windowBgColor())
+function applyWindowBackground(s: LauncherSettings, ctx: ApplyCtx): void {
+  ctx.getWindow()?.setBackgroundColor(windowBgColor(s.accentColor ?? DEFAULT_ACCENT_COLOR))
 }
 
 export function createAppearanceApplier(): SettingsApplier {
@@ -32,7 +35,7 @@ export function createAppearanceApplier(): SettingsApplier {
     key: 'appearance',
     apply(s, _prev, ctx) {
       applyThemeSource(s)
-      applyWindowBackground(ctx)
+      applyWindowBackground(s, ctx)
     }
   }
 }

@@ -57,7 +57,7 @@ export function ImportModal(): React.JSX.Element | null {
     drawer.updateForm({ program: parsed.program }) // openFor 只回填 label/desc,导入的 program 在此补入表单
     drawer.setXml(xmlRaw)
     setXml('')
-    showToast(t('modal.newAgent.createdOpen').replace('{L}', label), '#a78bfa', 'fa-wand-magic-sparkles')
+    showToast(t('modal.newAgent.createdOpen').replace('{L}', label), '#2997ff', 'fa-wand-magic-sparkles')
   }
 
   return (

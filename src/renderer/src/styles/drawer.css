@@ -32,7 +32,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  box-shadow: -24px 0 80px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(124, 106, 244, 0.1);
+  box-shadow: -24px 0 80px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(var(--accent-rgb), 0.1);
   transform: translateX(100%);
   transition: transform 0.32s cubic-bezier(.22, .68, 0, 1.08);
   z-index: 801;
@@ -66,7 +66,7 @@
   width: 34px;
   height: 34px;
   border-radius: 10px;
-  background: rgba(124, 106, 244, 0.14); /* 深色主题：淡紫底 */
+  background: rgba(var(--accent-rgb), 0.14); /* 深色主题：淡紫底 */
   display: flex;
   align-items: center;
   justify-content: center;
@@ -76,7 +76,7 @@
 }
 
 body.light-theme .drawer-title-icon {
-  background: rgba(124, 106, 244, 0.10); /* 浅色主题：更淡的紫底 */
+  background: rgba(var(--accent-rgb), 0.10); /* 浅色主题：更淡的紫底 */
 }
 
 .drawer-title-main {
@@ -151,7 +151,7 @@ body.light-theme .drawer-title-icon {
 .hdr-ops-btn.active-yellow {
   background: var(--wash-accent);
   color: var(--accent2);
-  box-shadow: 0 0 0 1px rgba(124, 106, 244, 0.35);
+  box-shadow: 0 0 0 1px rgba(var(--accent-rgb), 0.35);
 }
 
 .hdr-ops-divider {
@@ -484,8 +484,8 @@ body.light-theme .drawer-title-icon {
 }
 
 .trigger-card.on {
-  background: rgba(124, 106, 244, 0.08);
-  border-color: rgba(124, 106, 244, 0.28);
+  background: rgba(var(--accent-rgb), 0.08);
+  border-color: rgba(var(--accent-rgb), 0.28);
 }
 
 .trig-icon {
@@ -610,7 +610,8 @@ body.light-theme .drawer-title-icon {
 }
 
 .sched-sel option {
-  background: #1c1c30;
+  background: var(--surface2);
+  color: var(--text);
 }
 
 .sched-lbl {

@@ -14,9 +14,11 @@ import {
   type QuickNoteSaveInput,
   type ServicesListPayload
 } from '@shared/ipc'
+import { DEFAULT_ACCENT_COLOR, type AppAccentColor } from '@shared/accent-theme'
 import {
   QUICK_NOTE_SHADES,
   QUICK_NOTE_THEMES,
+  normalizeQuickNoteTheme,
   quickNotePalette,
   resolveQuickNoteShade,
   type QuickNoteResolvedShade,
@@ -307,19 +309,19 @@ export function QuickNoteApp(): React.JSX.Element {
     }
   }, [clearTimer, dismiss, focusInput, save])
 
-  const sharedTheme: QuickNoteThemeId = settings?.quickNoteTheme ?? 'violet'
+  const appAccent: AppAccentColor = settings?.accentColor ?? DEFAULT_ACCENT_COLOR
+  const sharedTheme: QuickNoteThemeId = normalizeQuickNoteTheme(settings?.quickNoteTheme)
   const sharedShade: QuickNoteShade = settings?.quickNoteShade ?? 'system'
   const opacity = settings?.quickNoteOpacity ?? 1
-  const theme: QuickNoteThemeId =
-    noteTheme !== undefined && noteTheme !== '' && (QUICK_NOTE_THEMES as readonly string[]).includes(noteTheme)
-      ? (noteTheme as QuickNoteThemeId)
-      : sharedTheme
+  const normalizedNoteTheme =
+    noteTheme !== undefined && noteTheme !== '' ? normalizeQuickNoteTheme(noteTheme, sharedTheme) : undefined
+  const theme: QuickNoteThemeId = normalizedNoteTheme ?? sharedTheme
   const shadeMode: QuickNoteShade =
     noteShade !== undefined && noteShade !== '' && (QUICK_NOTE_SHADES as readonly string[]).includes(noteShade)
       ? (noteShade as QuickNoteShade)
       : sharedShade
   const shade: QuickNoteResolvedShade = resolveQuickNoteShade(shadeMode, systemDark)
-  const palette = quickNotePalette(theme, shade)
+  const palette = quickNotePalette(theme, shade, appAccent)
   const themeSource = noteTheme !== undefined && noteTheme !== '' ? 'note' : 'shared'
   const shadeSource = noteShade !== undefined && noteShade !== '' ? 'note' : 'shared'
 
@@ -625,7 +627,7 @@ export function QuickNoteApp(): React.JSX.Element {
   // 失败留到下一次改正文或保存成功。成功不再占底栏
   const showStatus = error !== null
 
-  const swatch = (id: QuickNoteThemeId): string => quickNotePalette(id, shade).accent
+  const swatch = (id: QuickNoteThemeId): string => quickNotePalette(id, shade, appAccent).accent
 
   return (
     <div
@@ -657,6 +659,9 @@ export function QuickNoteApp(): React.JSX.Element {
           '--dim': palette.dim,
           '--accent': palette.accent,
           '--accent2': palette.accent2,
+          '--accent-fg': palette.accentFg,
+          '--accent-rgb': palette.accentRgb,
+          '--wash-accent': palette.washAccent,
           '--hover': palette.hover,
           '--panel': palette.panel,
           '--red': palette.red
@@ -813,7 +818,9 @@ export function QuickNoteApp(): React.JSX.Element {
                   aria-pressed={sharedTheme === id}
                   aria-label={t(`notes.quickNote.theme.${id}`)}
                   title={t(`notes.quickNote.theme.${id}`)}
-                  style={{ background: quickNotePalette(id, resolveQuickNoteShade(sharedShade, systemDark)).accent }}
+                  style={{
+                    background: quickNotePalette(id, resolveQuickNoteShade(sharedShade, systemDark), appAccent).accent
+                  }}
                   onClick={() => setShared({ quickNoteTheme: id })}
                 />
               ))}

@@ -30,10 +30,10 @@ describe('drawioThemeConfig', () => {
     expect(config.customCss).toContain('--accent-text-color: #6655dd;')
   })
 
-  it('读不到变量时用应用色板的回退值', () => {
+  it('读不到变量时用应用默认晴空冰蓝深色色板的回退值', () => {
     const config = drawioThemeConfig(true, read({}))
-    expect(config.customCss).toContain('--ge-panel-color: #151522;')
-    expect(config.customCss).toContain('--workspace-color: #0f0f1a;')
+    expect(config.customCss).toContain('--ge-panel-color: #151c26;')
+    expect(config.customCss).toContain('--workspace-color: #111721;')
   })
 
   it('不把图形内容色写进配置', () => {

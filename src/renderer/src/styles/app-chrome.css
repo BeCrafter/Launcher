@@ -295,7 +295,7 @@ body.light-theme .skeleton-row {
 
 .cron-log-list-collapse:hover {
   color: var(--accent2);
-  border-color: rgba(124, 106, 244, 0.4);
+  border-color: rgba(var(--accent-rgb), 0.4);
 }
 
 /* 折叠后的窄栏:左缘留一条 36px 的栏(承袭列表的底色与右边线),展开钮贴其**顶部、栏内左右居中** */
@@ -328,7 +328,7 @@ body.light-theme .skeleton-row {
 
 .cron-log-expand:hover {
   color: var(--accent2);
-  border-color: rgba(124, 106, 244, 0.4);
+  border-color: rgba(var(--accent-rgb), 0.4);
 }
 
 .cron-log-list-title {
@@ -358,7 +358,7 @@ body.light-theme .skeleton-row {
 }
 
 .cron-log-item.active {
-  background: rgba(124, 106, 244, 0.1);
+  background: rgba(var(--accent-rgb), 0.1);
   border-left-color: var(--accent);
 }
 
@@ -708,7 +708,7 @@ body.light-theme .skeleton-row {
    * 圆点是画在内容盒**左边**的(outside),内边距太小时它整颗落在竖条边上,看着快重叠。
    */
   padding: 8px 14px;
-  border-left: 3px solid rgba(124, 106, 244, 0.45);
+  border-left: 3px solid rgba(var(--accent-rgb), 0.45);
   background: var(--hover);
   border-radius: 0 8px 8px 0;
   font-size: 12px;
@@ -748,7 +748,7 @@ body.light-theme .skeleton-row {
 .md-link {
   color: var(--accent2);
   text-decoration: none;
-  border-bottom: 1px dashed rgba(124, 106, 244, 0.5);
+  border-bottom: 1px dashed rgba(var(--accent-rgb), 0.5);
   cursor: pointer;
 }
 

@@ -695,19 +695,73 @@ export default [
   {
     id: 'capture/appearance',
     area: 'capture',
-    title: '外观有共用默认,单张可以自己覆盖;改共用默认时,单独设过的那张不动',
+    // 为什么期望变了：便签默认色板从写死的紫（violet）升级为「跟随主色（theme）」，
+    // 切换应用主强调色（accentColor）时主窗与跟随主色的便签浮层顶部边框同步联动，单独设过纸色的便签不受影响。
+    title: '外观有共用默认并跟随应用主强调色,单张可以自己覆盖;改主色或共用默认时,单独设过的那张不动',
     tags: ['capture'],
     fixture: BASIC,
     async run(ctx) {
       clearStickies(ctx.profileDir)
       const resetAppearance = () =>
         ctx.cdp.eval(
-          `window.launcher.setSettings({ quickNoteTheme: 'violet', quickNoteShade: 'system', quickNoteOpacity: 1 })`,
+          `window.launcher.setSettings({ theme: 'system', accentColor: 'sky', quickNoteTheme: 'theme', quickNoteShade: 'system', quickNoteOpacity: 1 })`,
           { awaitPromise: true }
         )
       try {
         await ctx.openQuickNote()
         const first = await ctx.quickNoteWindow()
+        // 默认开启的便签走 theme（跟随应用主强调色 sky），顶部 2px 强调条绝不再残留旧紫色。
+        await ctx.waitForNode(async () => {
+          const border = await first.json(`(() => {
+            const el = document.querySelector('[data-quick-note]')
+            if (el === null) return null
+            return {
+              theme: el.getAttribute('data-quick-note-theme'),
+              topColor: getComputedStyle(el).borderTopColor
+            }
+          })()`)
+          return (
+            border?.theme === 'theme' &&
+            (border.topColor.includes('74, 152, 230') || border.topColor.includes('38, 118, 204'))
+          )
+        }, '默认便签跟随应用主强调色（晴空冰蓝）而非旧紫')
+
+        // 在「设置 → 通用 → 主题外观」验证切浅色主题与主题色系（浅色模式下也不能被 body.light-theme 盖回默认色），
+        // 且主窗画布/字色/强调色与跟随主色的便签浮层边框同步成套联动。
+        await ctx.cdp.eval(`document.querySelectorAll('.sidebar-footer-btn')[1]?.click()`)
+        await ctx.cdp.waitFor(`document.querySelector('[data-accent-option="teal"]') !== null`, {
+          message: '设置页出现主题色系选择器'
+        })
+        const prevTheme = await ctx.cdp.eval(`document.body.classList.contains('light-theme') ? 'light' : 'dark'`)
+        await ctx.cdp.eval(`document.querySelector('[data-theme-card="light"]')?.click()`)
+        await ctx.cdp.waitFor(`document.body.classList.contains('light-theme') === true`, {
+          message: '点击浅色模式卡片后主窗口切到浅色主题'
+        })
+        await ctx.cdp.eval(`document.querySelector('[data-accent-option="teal"]')?.click()`)
+        await ctx.cdp.waitFor(
+          `(() => {
+            // 必须读 body 而不是 documentElement：浅色下 body.light-theme 会参与层叠；
+            // 同时验证 --bg 和 --text 跟着海盐冰青整套切换，而非只换一根 --accent。
+            const cs = getComputedStyle(document.body)
+            const rgb = cs.getPropertyValue('--accent-rgb').trim()
+            const bg = cs.getPropertyValue('--bg').trim().toLowerCase()
+            const text = cs.getPropertyValue('--text').trim().toLowerCase()
+            return rgb === '23, 130, 145' && bg === '#f3f8f8' && text === '#35595f'
+          })()`,
+          { message: '浅色模式下主窗口画布、字色与强调色成套切换到海盐冰青（不被 body.light-theme 盖回）' }
+        )
+        await ctx.waitForNode(async () => {
+          const color = await first.eval(`getComputedStyle(document.querySelector('[data-quick-note]')).borderTopColor`)
+          return color.includes('72, 179, 194') || color.includes('23, 130, 145')
+        }, '打开中的便签浮层顶部强调边同步切到海盐冰青')
+        // 切回默认 sky 与原深浅并回到笔记页继续测共用色板与单张覆盖
+        await ctx.cdp.eval(`document.querySelector('[data-accent-option="sky"]')?.click()`)
+        await ctx.cdp.eval(`document.querySelector('[data-theme-card="${prevTheme}"]')?.click()`)
+        await ctx.cdp.eval(
+          `[...document.querySelectorAll('.nav-item')].find((el) => el.querySelector('.fa-pen-to-square'))?.click()`
+        )
+        await ctx.cdp.waitFor(`document.querySelector('.notes-view') !== null`, { message: '回到随心手记' })
+
         // 共用默认从主窗口写。两张便签叠着时,在某一张的连接上点按钮会点到上面那张
         await ctx.cdp.eval(
           `window.launcher.setSettings({ quickNoteTheme: 'sea', quickNoteShade: 'dark', quickNoteOpacity: 0.7 })`,
@@ -871,6 +925,21 @@ export default [
             `document.querySelector('[data-quick-note]')?.getAttribute('data-quick-note-opacity') ?? null`
           ),
           '透明度两张相同'
+        )
+        // 第一张切回「跟随主色」后改应用主色为 mist，第一张边框联动，单独设过 paper 的第二张保持纸色不变
+        await ctx.cdp.eval(`window.launcher.setSettings({ quickNoteTheme: 'theme', accentColor: 'mist' })`, {
+          awaitPromise: true
+        })
+        await ctx.waitForNode(async () => {
+          const border = await first.eval(`getComputedStyle(document.querySelector('[data-quick-note]')).borderTopColor`)
+          return border.includes('104, 153, 212') || border.includes('65, 117, 188')
+        }, '切回跟随主色的第一张随主色 mist 更新边框')
+        eq(
+          await second.eval(
+            `document.querySelector('[data-quick-note]')?.getAttribute('data-quick-note-theme') ?? null`
+          ),
+          'paper',
+          '改应用主色时单独设过纸色的第二张仍保持纸色'
         )
       } finally {
         await resetAppearance().catch(() => {})

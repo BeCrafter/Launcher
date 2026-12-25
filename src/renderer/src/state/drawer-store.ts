@@ -177,7 +177,7 @@ export const useDrawerStore = create<DrawerState>((set, get) => ({
     // openFor 可能被另一次打开请求取代；只把仍是本草稿的抽屉标为草稿。
     if (get().open && get().agentId === agent.id) set({ isDraft: true })
     else return
-    showToast(t()('modal.newAgent.createdOpen').replace('{L}', agent.label), '#a78bfa', 'fa-wand-magic-sparkles')
+    showToast(t()('modal.newAgent.createdOpen').replace('{L}', agent.label), '#2997ff', 'fa-wand-magic-sparkles')
   },
 
   close() {

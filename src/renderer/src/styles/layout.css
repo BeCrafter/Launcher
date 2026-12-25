@@ -253,7 +253,7 @@ body.light-theme .app-logo .logo-img-light {
 }
 
 .nav-item.active {
-  background: rgba(124, 106, 244, 0.18);
+  background: var(--wash-accent);
 }
 
 .nav-item.active::before {
@@ -309,7 +309,7 @@ body.light-theme .app-logo .logo-img-light {
   font-weight: 700;
   padding: 1px 6px;
   border-radius: 99px;
-  background: rgba(124, 106, 244, 0.25);
+  background: rgba(var(--accent-rgb), 0.25);
   color: var(--accent2);
   flex-shrink: 0;
 }
@@ -323,7 +323,7 @@ body.light-theme .app-logo .logo-img-light {
   height: 38px;
   min-height: 38px;
   padding: 0 12px;
-  border-top: 1px solid rgba(124, 106, 244, 0.14);
+  border-top: 1px solid rgba(var(--accent-rgb), 0.14);
   display: flex;
   align-items: center;
   gap: 4px;
@@ -428,13 +428,14 @@ body.light-theme .app-logo .logo-img-light {
 }
 
 .topbar-btn.accent {
-  border-color: rgba(124, 106, 244, 0.45);
-  background: linear-gradient(135deg, rgba(124, 106, 244, 0.22), rgba(96, 165, 250, 0.15));
+  border-color: rgba(var(--accent-rgb), 0.36);
+  background: var(--accent-wash-grad);
   color: var(--accent2);
 }
 
 .topbar-btn.accent:hover {
-  background: linear-gradient(135deg, rgba(124, 106, 244, 0.35), rgba(96, 165, 250, 0.25));
+  border-color: rgba(var(--accent-rgb), 0.52);
+  background: rgba(var(--accent-rgb), 0.18);
 }
 
 .search-wrap {
@@ -450,8 +451,8 @@ body.light-theme .app-logo .logo-img-light {
 }
 
 .search-wrap:focus-within {
-  border-color: rgba(124, 106, 244, 0.5);
-  box-shadow: 0 0 0 3px rgba(124, 106, 244, 0.1);
+  border-color: rgba(var(--accent-rgb), 0.5);
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.1);
 }
 
 .search-wrap i {
@@ -489,7 +490,7 @@ body.light-theme .app-logo .logo-img-light {
   gap: 14px;
   padding: 0 20px;
   background: var(--statusbar-bg, rgba(20, 20, 38, 0.78));
-  border-top: 1px solid var(--statusbar-border, rgba(124, 106, 244, 0.14));
+  border-top: 1px solid var(--statusbar-border, rgba(var(--accent-rgb), 0.14));
   box-shadow: var(--statusbar-shadow, 0 -5px 18px rgba(0, 0, 0, 0.12));
   backdrop-filter: blur(12px);
   opacity: 1;
@@ -754,8 +755,8 @@ body.light-theme .topbar {
   z-index: 60;
   min-width: 260px;
   background: var(--accent-wash-grad); /* 与按钮同源材质（紫 wash 渐变），深浅主题自适应 */
-  border: 1px solid rgba(124, 106, 244, 0.30); /* 与 accent 按钮同色系 */
-  border-top: 1px solid rgba(124, 106, 244, 0.45); /* 与按钮底部边框同浓度并重叠 */
+  border: 1px solid rgba(var(--accent-rgb), 0.30); /* 与 accent 按钮同色系 */
+  border-top: 1px solid rgba(var(--accent-rgb), 0.45); /* 与按钮底部边框同浓度并重叠 */
   border-radius: 0 0 7px 7px; /* 顶部两角直角与按钮底边接合；底部圆角与按钮统一 */
   padding: 5px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22); /* 轻投影，与轻量按钮同一层级 */
@@ -785,7 +786,7 @@ body.light-theme .topbar {
 }
 
 .new-agent-menu-item + .new-agent-menu-item {
-  border-top: 1px solid rgba(124, 106, 244, 0.10);
+  border-top: 1px solid rgba(var(--accent-rgb), 0.10);
 }
 
 .new-agent-menu-item i {

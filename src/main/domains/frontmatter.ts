@@ -20,7 +20,12 @@ import {
   type NoteRef
 } from '../../shared/notes'
 import { type FrontmatterSplit } from '../../shared/frontmatter-split'
-import { isQuickNoteShade, isQuickNoteTheme } from '../../shared/quick-note-appearance'
+import {
+  QUICK_NOTE_THEMES,
+  isQuickNoteShade,
+  isQuickNoteTheme,
+  readStickyOverride
+} from '../../shared/quick-note-appearance'
 import { normalizeNoteDate } from '../../shared/note-date'
 import { normalizeRefs, normalizeTags } from './note-ref'
 
@@ -396,9 +401,10 @@ export function readFrontmatter(split: FrontmatterSplit): FrontmatterReadResult 
   const { refs, unparsed } = readRefs(lines, blocks.get('refs'))
   if (refs !== undefined) fields.refs = refs
 
-  // 非法值读作没有覆盖。写路径只在 patch 带了这两个键时才动它们,所以这里读不到不会把别人的行抹掉
+  // 非法值读作没有覆盖。旧版 stickyTheme: violet 自动视为 theme（跟随主色）。写路径只在 patch 带了这两个键时才动它们
   const stickyTheme = readScalarKey(lines, blocks.get('stickyTheme'), issues, 'stickyTheme')
-  if (stickyTheme !== undefined && isQuickNoteTheme(stickyTheme)) fields.stickyTheme = stickyTheme
+  const normalizedTheme = readStickyOverride(stickyTheme, QUICK_NOTE_THEMES)
+  if (normalizedTheme !== undefined) fields.stickyTheme = normalizedTheme
   const stickyShade = readScalarKey(lines, blocks.get('stickyShade'), issues, 'stickyShade')
   if (stickyShade !== undefined && isQuickNoteShade(stickyShade)) fields.stickyShade = stickyShade
 

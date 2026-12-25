@@ -199,9 +199,9 @@
 }
 
 .agent-col-card.selected {
-  border-color: rgba(124, 106, 244, 0.5);
-  background: rgba(124, 106, 244, 0.07);
-  box-shadow: 0 0 0 1px rgba(124, 106, 244, 0.2), 0 8px 28px rgba(0, 0, 0, 0.25);
+  border-color: rgba(var(--accent-rgb), 0.5);
+  background: rgba(var(--accent-rgb), 0.07);
+  box-shadow: 0 0 0 1px rgba(var(--accent-rgb), 0.2), 0 8px 28px rgba(0, 0, 0, 0.25);
 }
 
 .acc-top {
@@ -518,8 +518,8 @@
 /* Cron 内联编辑 */
 .cron-edit-expand {
   display: none;
-  background: rgba(124, 106, 244, 0.04);
-  border-top: 1px solid rgba(124, 106, 244, 0.2);
+  background: rgba(var(--accent-rgb), 0.04);
+  border-top: 1px solid rgba(var(--accent-rgb), 0.2);
   padding: 16px 16px 14px;
   animation: slideDown 0.22s ease;
 }
@@ -568,8 +568,8 @@
 
 .cron-preset-chip:hover,
 .cron-preset-chip.active {
-  background: rgba(124, 106, 244, 0.2);
-  border-color: rgba(124, 106, 244, 0.45);
+  background: rgba(var(--accent-rgb), 0.2);
+  border-color: rgba(var(--accent-rgb), 0.45);
   color: var(--accent2);
 }
 
@@ -748,7 +748,7 @@
   left: 0;
   right: 0;
   height: 2px;
-  background: var(--card-top, linear-gradient(90deg, #7c6af4, #60a5fa));
+  background: var(--card-top, var(--brand-grad));
 }
 
 .ov-card:hover {

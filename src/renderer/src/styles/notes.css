@@ -3721,7 +3721,7 @@ body.cm-block-dragging {
 .notes-milk .ProseMirror blockquote.md-quote {
   margin: 6px 0;
   padding: 8px 14px;
-  border-left: 3px solid rgba(124, 106, 244, 0.45);
+  border-left: 3px solid rgba(var(--accent-rgb), 0.45);
   background: var(--hover);
   border-radius: 0 8px 8px 0;
   font-size: 12px;
@@ -3775,7 +3775,7 @@ body.cm-block-dragging {
 .notes-milk .ProseMirror a.md-link {
   color: var(--accent2);
   text-decoration: none;
-  border-bottom: 1px dashed rgba(124, 106, 244, 0.5);
+  border-bottom: 1px dashed rgba(var(--accent-rgb), 0.5);
   cursor: pointer;
 }
 /* 外部链接后面跟着预览那个小箭头（预览是 `<i class="fa-solid … md-link-icon">`）。
@@ -4122,18 +4122,17 @@ body.cm-block-dragging {
   /* 居中的标记盒要再左移 3px，复选框才落在预览 `li.md-task` 那个 x 上；
      正文补 2px，和预览「复选框 + 7px 间距」后的起点对齐。 */
   margin: 4px 0 0 -3px;
-  /* 预览用的是原生复选框：未勾选是白底、#767676 细边、2.5px 圆角的小方块；
-     勾上是 accent 实心、深色勾。这里照着画，不要再画成空心描边。 */
-  border: 1px solid #767676;
-  border-radius: 2.5px;
-  background: #fff;
-  color: #3b3b3b;
+  /* 复选框按当前主题中性色与强调色绘制，避免深色下出现刺眼纯白方块或生硬 #767676 灰边。 */
+  border: 1.5px solid var(--border2);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--accent-fg, #fff);
   line-height: 1;
   cursor: pointer;
 }
 .notes-milk .ProseMirror .md-task-box.is-checked {
-  background: var(--accent2);
-  border-color: var(--accent2);
+  background: var(--accent);
+  border-color: var(--accent);
   /* 勾用 CSS 画：预览那枚是原生复选框的粗折线，字符「✓」太细。 */
   font-size: 0;
 }
@@ -4147,9 +4146,8 @@ body.cm-block-dragging {
   border-bottom: 2px solid currentColor;
   transform: rotate(-45deg);
 }
-/* 浅色主题的原生复选框是 accent 底、白勾。 */
 body.light-theme .notes-milk .ProseMirror .md-task-box.is-checked {
-  color: #fff;
+  color: var(--accent-fg, #fff);
 }
 /* 预览任务项的正文从复选框右侧 7px 起排；实时档的正文起点在 li 左缘，
    补这 2px 才能和预览的「-18px 外边距 + 13px 框 + 7px 间距」重合。 */

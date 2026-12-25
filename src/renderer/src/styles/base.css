@@ -4,67 +4,69 @@
    ============================================================ */
 
 :root {
-  --bg: #0e0e17;
-  --surface: #151522;
-  --surface2: #1d1d2e;
-  --surface3: #252538;
-  --surface4: #2e2e44;
-  --border: rgba(255, 255, 255, 0.06);
-  --border2: rgba(255, 255, 255, 0.10);
-  --text: #e7e7f1;
-  --muted: #8e8ea8;
-  --dim: #4f4f6e;
-  --accent: #7c6af4;
-  --accent2: #a78bfa;
-  --green: #3ecf8e;
-  --yellow: #eec04d;
-  --red: #ef8080;
-  --blue: #6aa7f0;
-  --cyan: #45cbe0;
-  --orange: #f09a55;
-  --brew: #ef8840;
+  --bg: #0f141c;
+  --surface: #151c26;
+  --surface2: #1c2533;
+  --surface3: #243042;
+  --surface4: #2d3b50;
+  --border: rgba(190, 215, 250, 0.075);
+  --border2: rgba(190, 215, 250, 0.13);
+  --text: #d8e1ee;
+  --muted: #899bb1;
+  --dim: #55657b;
+  --accent: #4a98e6;
+  --accent2: #7cb7ef;
+  --accent-fg: #0c1623;
+  --accent-rgb: 74, 152, 230;
+  --green: #45be88;
+  --yellow: #deb652;
+  --red: #e07b7b;
+  --blue: #679fd9;
+  --cyan: #49b6c4;
+  --orange: #df9254;
+  --brew: #db8442;
 
   /* 语义色柔和底色：随主题切换，标签/状态点/图标等统一使用，避免霓虹直写 */
-  --wash-accent: rgba(124, 106, 244, 0.16);
-  --wash-blue: rgba(106, 167, 240, 0.14);
-  --wash-green: rgba(62, 207, 142, 0.13);
-  --wash-cyan: rgba(69, 203, 224, 0.13);
-  --wash-yellow: rgba(238, 192, 77, 0.14);
-  --wash-red: rgba(239, 128, 128, 0.13);
-  --wash-brew: rgba(239, 136, 64, 0.14);
+  --wash-accent: rgba(74, 152, 230, 0.14);
+  --wash-blue: rgba(103, 159, 217, 0.14);
+  --wash-green: rgba(69, 190, 136, 0.13);
+  --wash-cyan: rgba(73, 182, 196, 0.13);
+  --wash-yellow: rgba(222, 182, 82, 0.14);
+  --wash-red: rgba(224, 123, 123, 0.13);
+  --wash-brew: rgba(219, 132, 66, 0.14);
 
   /* 中性淡底/hover：面板、hover 等统一使用，深浅主题各自取值 */
-  --hover: rgba(255, 255, 255, 0.06);
-  --panel: rgba(255, 255, 255, 0.03);
+  --hover: rgba(190, 215, 250, 0.065);
+  --panel: rgba(190, 215, 250, 0.03);
 
   /* Toast 浮层：跨主题的自带表面，深浅主题各自取值 */
-  --toast-bg: rgba(28, 28, 50, 0.97);
-  --toast-border: rgba(124, 106, 244, 0.35);
-  --toast-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+  --toast-bg: rgba(32, 42, 58, 0.97);
+  --toast-border: rgba(74, 152, 230, 0.30);
+  --toast-shadow: 0 8px 32px rgba(0, 0, 0, 0.48);
 
   /* 菜单/弹层背景：浮在正文上方的层不能用 --panel(3%/70% 太透，
      底下文字透出来看不清)。0.99 接近实色，透字色差 ≤2 */
-  --menu-bg: rgba(22, 22, 36, 0.99);
+  --menu-bg: rgba(28, 37, 51, 0.99);
 
   /* 开关关闭态轨道：中性表面，需足够对比使"未启用"清晰可见 */
-  --toggle-off-track: rgba(255, 255, 255, 0.15);
-  --toggle-off-border: rgba(255, 255, 255, 0.13);
+  --toggle-off-track: rgba(190, 215, 250, 0.16);
+  --toggle-off-border: rgba(190, 215, 250, 0.14);
 
   /* 控制台/代码区底色（XML 编辑器、日志面板），深浅主题各自取值 */
-  --code-bg: rgba(8, 8, 18, 0.8);
-  --code-bar: rgba(0, 0, 0, 0.15);
+  --code-bg: rgba(11, 16, 24, 0.84);
+  --code-bar: rgba(0, 0, 0, 0.20);
 
   /* 笔记编辑区底色：要**明显区别于**文档区（预览）与工具条，让人一眼看出「在这里打字」。
-     为什么不复用 --bg：浅色主题下 --bg(#f6f7fb) 与 --surface(#ffffff) 只差 9 个色阶，
+     为什么不复用 --bg：浅色主题下 --bg 与 --surface 非常接近，
      整页看上去是同一块白 —— 两个区域因此分不开。所以这个场景单独给一档。 */
-  --editor-bg: #0f0f1a;
+  --editor-bg: #111721;
 
   /*
    * 代码/标记的高亮词表。编辑器(CodeMirror)与预览(自渲染)共用同一组 class
    * (lib/code-tokens.ts),所以配色只在这两处定义 —— 同一个 `const` 在两边必须是同一个颜色,
    * 否则一按模式切换就像换了个应用。
    */
-  --syn-comment: #5d6480;
+  --syn-comment: #5d6a80;
   --syn-keyword: #c4a7f7;
   --syn-string: #8fd694;
   --syn-number: #eda76a;
@@ -74,31 +76,31 @@
   --syn-prop: #89ddff;
   --syn-tag: #ef8a90;
   --syn-op: #89ddff;
-  --syn-meta: #6b7194;
+  --syn-meta: #6b7694;
   --syn-constant: #f2a17a;
-  --syn-code-fg: #c4a7f7;
-  --syn-code-bg: rgba(124, 106, 244, 0.14);
+  --syn-code-fg: #7cb7ef;
+  --syn-code-bg: rgba(74, 152, 230, 0.13);
 
   /* accent 家族渐变 wash（按钮/下拉菜单共用同源材质） */
-  --accent-wash-grad: linear-gradient(135deg, rgba(124, 106, 244, 0.16), rgba(96, 165, 250, 0.08));
+  --accent-wash-grad: linear-gradient(135deg, rgba(74, 152, 230, 0.16), rgba(124, 183, 239, 0.07));
 
   /* hover 展开区（cron 详情/编辑面板）弱化底色：略暗于卡片 hover 提亮、同族中性，重点保持在上的卡片 */
-  --panel-weak: #141420;
+  --panel-weak: #141a24;
 
   /* 主题预览卡片（固定演示三套主题自身的用色，不随当前主题改变） */
-  --brand-grad: linear-gradient(135deg, #7c6af4, #60a5fa);
-  --card-accent-solid: #7c6af4;
-  --card-blue-solid: #60a5fa;
-  --card-accent-tint: rgba(124, 106, 244, 0.6);
-  --card-blue-tint: rgba(96, 165, 250, 0.4);
-  --preview-dark-solid: #141426;
-  --preview-system-grad: linear-gradient(135deg, #161628 50%, #f4f5fa 50%);
-  --preview-light-solid: #f4f5fa;
+  --brand-grad: linear-gradient(135deg, #4a98e6, #7cb7ef);
+  --card-accent-solid: #4a98e6;
+  --card-blue-solid: #7cb7ef;
+  --card-accent-tint: rgba(74, 152, 230, 0.56);
+  --card-blue-tint: rgba(124, 183, 239, 0.36);
+  --preview-dark-solid: #151c26;
+  --preview-system-grad: linear-gradient(135deg, #151c26 50%, #f5f7fa 50%);
+  --preview-light-solid: #f5f7fa;
 
   /* 底部状态栏（左右两侧）主题相关配色 */
-  --statusbar-bg: rgba(20, 20, 38, 0.78);
-  --statusbar-border: rgba(124, 106, 244, 0.14);
-  --statusbar-shadow: 0 -5px 18px rgba(0, 0, 0, 0.12);
+  --statusbar-bg: rgba(21, 28, 38, 0.84);
+  --statusbar-border: rgba(74, 152, 230, 0.15);
+  --statusbar-shadow: 0 -5px 18px rgba(0, 0, 0, 0.18);
 }
 
 *,
@@ -114,17 +116,16 @@ html {
 }
 
 /*
- * 表单控件**默认不继承** font-family:浏览器 UA 样式给 button/input 指定了 Arial。
- * 于是「同一段文字放进 button 里」字体就悄悄换了一套 —— 中英混排时字面大小差异尤其明显
- * (Arial 的拉丁 + 系统 CJK 回退,对不上正文的 Tahoma + Noto Sans SC)。
- * 此前是逐个类写 `font-family: inherit`,新组件一忘就中招(笔记列表就踩过)。
- * 全局兜底一次,比逐个类补可靠。
+ * 表单控件**默认不继承** font-family 与 color:浏览器 UA 样式给 button/input/select
+ * 指定了 Arial + 纯黑 #000000 —— 换到蓝/青色调体系后，未显式设色的表单控件就会冒出
+ * 突兀的纯黑字（或深色下黑字黑底）。全局统一继承字体和主题正文色，避免零散漏网。
  */
 button,
 input,
 select,
 textarea {
   font-family: inherit;
+  color: inherit;
 }
 
 body {
@@ -216,8 +217,8 @@ body {
 }
 
 .row-card.selected {
-  border-color: rgba(124, 106, 244, 0.45);
-  background: rgba(124, 106, 244, 0.06);
+  border-color: rgba(var(--accent-rgb), 0.45);
+  background: rgba(var(--accent-rgb), 0.06);
 }
 
 .row-main {
@@ -475,8 +476,8 @@ body {
 }
 
 .f-input:focus {
-  border-color: rgba(124, 106, 244, 0.5);
-  box-shadow: 0 0 0 3px rgba(124, 106, 244, 0.09);
+  border-color: rgba(var(--accent-rgb), 0.5);
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.09);
 }
 
 .f-input.mono {
@@ -690,12 +691,12 @@ textarea.f-input {
 }
 
 .d-btn.accent {
-  border-color: rgba(124, 106, 244, 0.4);
+  border-color: rgba(var(--accent-rgb), 0.4);
   color: var(--accent2);
 }
 
 .d-btn.accent:hover {
-  background: rgba(124, 106, 244, 0.12);
+  background: rgba(var(--accent-rgb), 0.12);
 }
 
 .d-btn.red {
@@ -842,8 +843,8 @@ textarea.f-input {
 }
 
 .import-drop:hover {
-  border-color: rgba(124, 106, 244, 0.5);
-  background: rgba(124, 106, 244, 0.06);
+  border-color: rgba(var(--accent-rgb), 0.5);
+  background: rgba(var(--accent-rgb), 0.06);
 }
 
 .import-drop i {
@@ -864,9 +865,9 @@ textarea.f-input {
 }
 
 body.light-theme {
-  --editor-bg: #e6eaf4;
+  --editor-bg: #e7eef6;
   /* 浅色下高亮整体压暗一档:深色主题那套粉紫在浅底上几乎看不见 */
-  --syn-comment: #8a91a8;
+  --syn-comment: #8594a8;
   --syn-keyword: #7c3aed;
   --syn-string: #2f8f4e;
   --syn-number: #b35c00;
@@ -876,74 +877,76 @@ body.light-theme {
   --syn-prop: #0e7490;
   --syn-tag: #b91c1c;
   --syn-op: #0e7490;
-  --syn-meta: #8a91a8;
+  --syn-meta: #8594a8;
   --syn-constant: #b35c00;
-  --syn-code-fg: #6a58e0;
-  --syn-code-bg: rgba(106, 88, 224, 0.10);
-  --bg: #f6f7fb;
+  --syn-code-fg: #1d62b0;
+  --syn-code-bg: rgba(38, 118, 204, 0.085);
+  --bg: #f5f7fa;
   --surface: #ffffff;
-  --surface2: #fafbfe;
-  --surface3: #f1f3f9;
-  --surface4: #e9ecf4;
-  --border: rgba(30, 38, 68, 0.08);
-  --border2: rgba(30, 38, 68, 0.14);
-  --text: #2a2f45;
-  --muted: #6d7489;
-  --dim: #a0a7bb;
-  --accent: #6a58e0;
-  --accent2: #5a48c8;
+  --surface2: #f8fafc;
+  --surface3: #edf2f7;
+  --surface4: #e2e9f2;
+  --border: rgba(48, 70, 98, 0.08);
+  --border2: rgba(48, 70, 98, 0.14);
+  --text: #3f5570;
+  --muted: #61768f;
+  --dim: #92a3b7;
+  --accent: #2676cc;
+  --accent2: #1d62b0;
+  --accent-fg: #ffffff;
+  --accent-rgb: 38, 118, 204;
   /* 浅色下语义色整体调暗、降低饱和度，避免在浅底上显得刺眼杂乱 */
-  --green: #1f9d6b;
-  --yellow: #c8932a;
-  --red: #d75a5a;
-  --blue: #3d7fd6;
-  --cyan: #1f9bb3;
-  --orange: #d9833a;
-  --brew: #d97a32;
+  --green: #228b64;
+  --yellow: #b07d22;
+  --red: #c85050;
+  --blue: #346eb3;
+  --cyan: #1e8598;
+  --orange: #c47430;
+  --brew: #be6d2a;
 
   /* 浅色下的柔和底色：进一步降透明度的同时加深字色，营造浅淡克制的色块 */
-  --wash-accent: rgba(106, 88, 224, 0.12);
-  --wash-blue: rgba(61, 127, 214, 0.12);
-  --wash-green: rgba(31, 157, 107, 0.12);
-  --wash-cyan: rgba(31, 155, 179, 0.12);
-  --wash-yellow: rgba(200, 147, 42, 0.14);
-  --wash-red: rgba(215, 90, 90, 0.12);
-  --wash-brew: rgba(217, 122, 50, 0.13);
+  --wash-accent: rgba(38, 118, 204, 0.095);
+  --wash-blue: rgba(52, 110, 179, 0.10);
+  --wash-green: rgba(34, 139, 100, 0.11);
+  --wash-cyan: rgba(30, 133, 152, 0.10);
+  --wash-yellow: rgba(176, 125, 34, 0.13);
+  --wash-red: rgba(200, 80, 80, 0.11);
+  --wash-brew: rgba(190, 109, 42, 0.11);
 
   /* 浅色中性淡底/hover：半透明浅灰替代深色下的白色叠加 */
-  --hover: rgba(30, 38, 68, 0.05);
-  --panel: rgba(255, 255, 255, 0.7);
+  --hover: rgba(48, 70, 98, 0.048);
+  --panel: rgba(255, 255, 255, 0.72);
 
   /* 浅色下开关关闭态：深灰轨道保证在浅底上清晰可见（保持轻量，不过深） */
-  --toggle-off-track: rgba(30, 38, 68, 0.10);
-  --toggle-off-border: rgba(30, 38, 68, 0.20);
+  --toggle-off-track: rgba(48, 70, 98, 0.11);
+  --toggle-off-border: rgba(48, 70, 98, 0.18);
 
   /* 浅色控制台底色：白底日志/代码区，工具条淡灰 */
-  --code-bg: rgba(255, 255, 255, 0.85);
-  --code-bar: rgba(30, 38, 68, 0.06);
+  --code-bg: rgba(248, 250, 252, 0.92);
+  --code-bar: rgba(48, 70, 98, 0.055);
 
   /* 浅色 accent 渐变 wash（与深色同源，更淡） */
-  --accent-wash-grad: linear-gradient(135deg, rgba(106, 88, 224, 0.10), rgba(61, 127, 214, 0.05));
+  --accent-wash-grad: linear-gradient(135deg, rgba(38, 118, 204, 0.10), rgba(90, 165, 232, 0.045));
 
   /* 浅色 hover 展开区弱化底色：略深于卡片 hover 淡灰、弱于白色主体 */
-  --panel-weak: #eef0f5;
+  --panel-weak: #edf2f7;
 
-  --statusbar-bg: rgba(255, 255, 255, 0.85);
-  --statusbar-border: rgba(106, 88, 224, 0.14);
-  --statusbar-shadow: 0 -5px 18px rgba(30, 40, 80, 0.10);
+  --statusbar-bg: rgba(255, 255, 255, 0.88);
+  --statusbar-border: rgba(38, 118, 204, 0.13);
+  --statusbar-shadow: 0 -5px 18px rgba(48, 70, 98, 0.08);
 
   /* Toast 浅色浮层：白底 + 深色文字，图标沿用上方已调暗的语义色 */
-  --toast-bg: rgba(255, 255, 255, 0.96);
-  --toast-border: rgba(106, 88, 224, 0.22);
-  --toast-shadow: 0 8px 28px rgba(30, 40, 80, 0.14);
+  --toast-bg: rgba(255, 255, 255, 0.97);
+  --toast-border: rgba(38, 118, 204, 0.22);
+  --toast-shadow: 0 8px 28px rgba(48, 70, 98, 0.13);
 
-  /* 浅色菜单/弹层：--panel 是 70% 白，浮在正文上会透字；0.99 接近实色 */
+  /* 浅色菜单/弹层：--panel 是 72% 白，浮在正文上会透字；0.99 接近实色 */
   --menu-bg: rgba(255, 255, 255, 0.99);
 }
 
 body.light-theme .f-input,
 body.light-theme .search-wrap {
-  background: rgba(30, 38, 68, 0.05);
+  background: var(--hover);
 }
 
 

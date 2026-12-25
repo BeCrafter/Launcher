@@ -61,7 +61,7 @@ export function LogTab(): React.JSX.Element {
     const s = useDrawerStore.getState()
     if (!s.agentId) return
     const path = await window.launcher.agents.revealLog(s.agentId).catch(() => null)
-    if (path) showToast(t('toast.logFileJumped'), '#a78bfa', 'fa-file-lines')
+    if (path) showToast(t('toast.logFileJumped'), '#2997ff', 'fa-file-lines')
     else showToast(t('toast.logFileMissing'), '#f87171', 'fa-circle-exclamation')
   }
 

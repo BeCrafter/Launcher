@@ -59,7 +59,7 @@ export class AppErrorBoundary extends Component<Props, State> {
             border: '1px solid var(--border2, rgba(255,255,255,.1))',
             borderRadius: 8,
             background: 'transparent',
-            color: 'var(--accent, #7c6af4)',
+            color: 'var(--accent, #4a98e6)',
             fontSize: 12,
             cursor: 'pointer'
           }}

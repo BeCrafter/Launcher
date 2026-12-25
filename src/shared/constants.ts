@@ -11,8 +11,8 @@ export const APP_VERSION = '0.1.0'
  * 三处一旦不一致,启动期就会出现「白 → 深 → 浅」这类跳变(2026-09-23 用户报告的首次启动白屏)。
  * ①②③ 的同源关系由 `src/main/boot-theme.contract.test.ts` 锁住。
  */
-export const BG_DARK = '#0e0e17'
-export const BG_LIGHT = '#f6f7fb'
+export const BG_DARK = '#0f141c'
+export const BG_LIGHT = '#f5f7fa'
 
 /** 仓库地址（设置页「关于」与侧边栏链接用） */
 export const GITHUB_REPO_URL = 'https://github.com/BeCrafter/Launcher'

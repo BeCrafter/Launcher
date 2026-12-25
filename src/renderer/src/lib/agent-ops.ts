@@ -116,7 +116,7 @@ async function dispatch(agent: Agent, action: AgentIntent): Promise<OpsState | n
     }
     if (action === 'restart') {
       const next = await dataSource().agents.ops(agent.id, 'restart')
-      showToast(tr('ops.toast.restarted').replace('{L}', label), '#a78bfa', 'fa-rotate-right')
+      showToast(tr('ops.toast.restarted').replace('{L}', label), '#2997ff', 'fa-rotate-right')
       return next
     }
     // 开机自启开关:只改覆盖位,不动当前运行状态
