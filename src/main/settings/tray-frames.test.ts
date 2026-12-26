@@ -69,15 +69,15 @@ describe('tray animation frames', () => {
     expect(click[6 * 40 + 15]).toBeLessThan(click[14 * 40 + 5] - 40)
     expect(click[32 * 40 + 16]).toBeGreaterThan(click[14 * 40 + 5])
     // 固定姿势转了半圈。上沿靠近箭尖，比底部前弧暗。
-    expect(held[6 * 40 + 15]).toBeGreaterThan(80)
-    expect(held[6 * 40 + 15]).toBeLessThan(held[32 * 40 + 22] - 40)
+    expect(held[6 * 40 + 18]).toBeGreaterThan(80)
+    expect(held[6 * 40 + 18]).toBeLessThan(held[32 * 40 + 22] - 40)
     // 箭尖保持完整，轨道不盖到箭身上。
     expect(held[7 * 40 + 29]).toBeGreaterThan(200)
     // 箭尖和后弧交接处留柔和缝：轨道在左，缝接近透明，箭尖在右。
     expect(held[7 * 40 + 21]).toBeGreaterThan(60)
+    expect(held[7 * 40 + 24]).toBeLessThan(24)
     expect(held[7 * 40 + 25]).toBeLessThan(24)
-    expect(held[7 * 40 + 26]).toBeLessThan(24)
-    expect(held[7 * 40 + 29]).toBeGreaterThan(200)
+    expect(held[7 * 40 + 27]).toBeGreaterThan(200)
   })
 
   it('转动时椭圆轨道从箭尖后侧渐亮到尾焰前侧，左侧弧也跟着过渡', () => {
@@ -101,7 +101,7 @@ describe('tray animation frames', () => {
     // 左下：尾焰在左，椭圆前弧在右。中间要有一段接近透明的缝。
     expect(rest[30 * 40 + 10]).toBeGreaterThan(100)
     expect(rest[30 * 40 + 12]).toBeLessThan(24)
-    expect(rest[30 * 40 + 14]).toBeGreaterThan(80)
+    expect(rest[30 * 40 + 15]).toBeGreaterThan(80)
     // 尾焰变长加粗后，缝跟着往右外移，不是固定挖掉同一块。
     expect(peak[30 * 40 + 11]).toBeGreaterThan(100)
     expect(peak[30 * 40 + 13]).toBeLessThan(24)
@@ -110,7 +110,7 @@ describe('tray animation frames', () => {
     expect(flameTip(peak)).toBeGreaterThan(flameTip(rest))
     // 转动起始帧不挖尾焰缝，前弧在尾焰前方保持高亮连贯。
     expect(loop[30 * 40 + 13]).toBeGreaterThan(200)
-    expect(loop[26 * 40 + 12]).toBeGreaterThan(200)
+    expect(loop[26 * 40 + 10]).toBeGreaterThan(200)
     // 左侧中上段不挨着尾焰，空闲轨道还在。
     expect(rest[14 * 40 + 5]).toBeGreaterThan(40)
     // 尾焰最长时，焰尖下面还留着透明边，不会贴到画布底边。
@@ -158,7 +158,23 @@ describe('tray animation frames', () => {
     // orbit-apple：与新应用图标同源，带圆窗镂空与后仰椭圆箭尖留缝。
     expect(apple[15 * 40 + 22]).toBeLessThan(24)
     expect(apple[7 * 40 + 25]).toBeLessThan(24)
-    expect(apple[6 * 40 + 15]).toBeLessThan(apple[32 * 40 + 22] - 40)
+    expect(apple[6 * 40 + 18]).toBeLessThan(apple[32 * 40 + 22] - 40)
+  })
+
+  it('动画帧里尾焰和喷口之间留一小段空隙', () => {
+    const rest = alphaOf(join(tray, 'idle-00@2x.png'), 40)
+    const peak = alphaOf(join(tray, 'idle-04@2x.png'), 40)
+    const loop = alphaOf(join(tray, 'loop-00@2x.png'), 40)
+    // 焰根在左下，喷口在右上。中间要有接近透明的缝，尾焰变长时缝还在。
+    expect(rest[26 * 40 + 13]).toBeGreaterThan(100)
+    expect(rest[26 * 40 + 16]).toBeLessThan(24)
+    expect(rest[26 * 40 + 19]).toBeGreaterThan(200)
+    expect(peak[25 * 40 + 14]).toBeGreaterThan(100)
+    expect(peak[25 * 40 + 17]).toBeLessThan(24)
+    expect(peak[25 * 40 + 20]).toBeGreaterThan(200)
+    expect(loop[26 * 40 + 13]).toBeGreaterThan(100)
+    expect(loop[26 * 40 + 16]).toBeLessThan(24)
+    expect(loop[26 * 40 + 19]).toBeGreaterThan(200)
   })
 
   it('空闲时火箭沿发射方向前探，尾焰变长，不往回跳', () => {

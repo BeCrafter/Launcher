@@ -2,6 +2,7 @@
 // 空闲时轨道不动，火箭沿箭身往右上前探，尾焰沿焰身略加长、略加粗后再收回。
 // 空闲时轨道降到大约一半透明度，尾焰从根部过渡到焰尖最亮，避免和轨道糊成一块。
 // 空闲时再按当前尾焰外扩一圈，挖掉贴着尾焰的轨道，缝跟着尾焰变长变粗。
+// 动画帧里焰根和喷口之间留一小段空隙，火焰和箭体分开。
 // 轨道有四套样式，用标识区分：
 // orbit-flat：正圆轨道，转动时整圈全亮，不按前后明暗，箭尖也不留缝。
 // orbit-depth：正圆轨道，转动时靠近尾焰的一段保持高亮、靠近箭尖的一段变暗，箭尖交接处留缝渐隐。
@@ -1160,8 +1161,9 @@ window.renderAppleTray = function(spec) {
   const rotDeg = spec.rotDeg || 0;
   const flameShift = spec.flameShift || 0;
 
-  // 320px 超采样画布，内容铺到约 32-34px@40，四周严格留透明边且视觉体量与之前一致。
-  const sc = 0.368;
+  // 320px 超采样画布。菜单栏高 22pt，图标画布仍是 20pt，内容放大到约 35px@40，
+  // 四周仍留透明边，前探和最长尾焰都不贴边。
+  const sc = 0.405;
   const ox = 160 - 512 * sc, oy = 160 - 512 * sc;
 
   const cx = ox + 508 * sc, cy = oy + 508 * sc;
@@ -1268,6 +1270,8 @@ window.renderAppleTray = function(spec) {
   hctx.restore();
 
   // 水滴推进尾焰：空闲时沿焰轴拉长微粗、焰尖收尖；忙碌/点击按相位微伸缩
+  // 焰根离开喷口一小段。缩到 40px 后大约 1px，焰尖仍停在原来的位置。
+  const flameRootGap = 26;
   const fLen = 206 + idleAmt * 124 + (flameShift > 0 ? 44 : flameShift < 0 ? -36 : 0);
   const fWid = 1.0 + idleAmt * 0.22;
   const drawFlame = (tctx, extraPad = 0) => {
@@ -1276,8 +1280,8 @@ window.renderAppleTray = function(spec) {
     tctx.rotate((40.2 * Math.PI) / 180);
     tctx.translate(0, -launchPx);
     tctx.scale(sc, sc);
-    const topY = 172 - extraPad * 0.3;
-    const len = fLen + extraPad * 1.05;
+    const topY = 172 + flameRootGap - extraPad * 0.3;
+    const len = fLen - flameRootGap + extraPad * 1.05;
     const rxF = 42 * fWid + extraPad;
     tctx.beginPath();
     tctx.moveTo(-rxF * 0.70, topY);
@@ -1295,7 +1299,7 @@ window.renderAppleTray = function(spec) {
   fctx.translate(0, -launchPx);
   fctx.scale(sc, sc);
   fctx.globalCompositeOperation = 'source-in';
-  const fg = fctx.createLinearGradient(0, 172, 0, 172 + fLen);
+  const fg = fctx.createLinearGradient(0, 172 + flameRootGap, 0, 172 + fLen);
   fg.addColorStop(0, 'rgba(0,0,0,0.62)');
   fg.addColorStop(0.55, 'rgba(0,0,0,0.92)');
   fg.addColorStop(1, 'rgba(0,0,0,1.0)');
