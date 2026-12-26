@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, nativeTheme, net, screen, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, nativeTheme, net, screen, session, shell } from 'electron'
 import { copyFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -72,6 +72,19 @@ let updateBootReady: UpdateBootReadyGate | null = null
  * 白白多一个渲染进程。启动序自己会建窗并交给门控显示。
  */
 let startupDone = false
+/** 开发态清缓存只做一次。建窗前做完，避免清缓存拖过启动看门狗。 */
+let devRendererCacheCleared: Promise<void> | null = null
+
+function ensureDevRendererCacheCleared(): Promise<void> {
+  if (!process.env['ELECTRON_RENDERER_URL']) return Promise.resolve()
+  devRendererCacheCleared ??= session.defaultSession.clearCache().then(
+    () => undefined,
+    (err) => {
+      console.error('[boot] 清理开发缓存失败', err)
+    }
+  )
+  return devRendererCacheCleared
+}
 /** 安装来源探测的记忆化 promise(懒发起:第一个消费者来问时才 spawn,避开启动期 I/O 争抢) */
 let channelProbe: Promise<InstallChannel> | null = null
 
@@ -449,8 +462,15 @@ function createWindow(): void {
     mainWindow = null
   })
 
-  if (process.env['ELECTRON_RENDERER_URL']) {
-    mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
+  const devUrl = process.env['ELECTRON_RENDERER_URL']
+  if (devUrl) {
+    // Vite 把预构建依赖标成 immutable，缓存一年。重新拆 chunk 时文件名会变，?v= 却可能不变。
+    // Electron 若混用旧 chunk 和新 chunk，prosemirror-tables 会把 cell selection 注册两次，
+    // 渲染层在挂载前抛错，窗口只剩启动失败页。缓存清完再加载。
+    void ensureDevRendererCacheCleared().then(() => {
+      if (!mainWindow || mainWindow.isDestroyed()) return
+      void mainWindow.loadURL(devUrl)
+    })
   } else {
     mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
   }
@@ -769,6 +789,8 @@ async function startApp(): Promise<void> {
     sync: { engine: vaultSync, secrets: notesSyncSecrets, test: syncTest }
   })
 
+  // 先清掉开发缓存再开窗。清缓存放在建窗之后会拖过 3 秒看门狗，窗口会在页面画出来之前被掀开。
+  await ensureDevRendererCacheCleared()
   createWindow()
   startupDone = true
   // 窗口已经出来再拉自动启动的隧道,避免 ssh 连接拖慢开窗
