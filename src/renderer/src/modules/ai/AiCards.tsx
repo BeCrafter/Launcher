@@ -142,7 +142,7 @@ function AgentPreparationCard({ card }: { card: AiAgentPreparationCard }): React
   return (
     <div className={`ai-card ai-plan${blocked ? ' blocked' : ''}`}>
       <div className="ai-card-hd">
-        <i className={`fa-solid ${blocked ? 'fa-triangle-exclamation' : 'fa-route'}`} style={{ color: blocked ? 'var(--yellow)' : 'var(--accent2)' }} />
+        <i className={`fa-solid ${blocked ? 'fa-triangle-exclamation' : 'fa-route'}`} style={{ color: blocked ? 'var(--yellow-ink)' : 'var(--accent2)' }} />
         {t('ai.plan.title')}
         <span className={`ai-plan-state ${blocked ? 'blocked' : 'ready'}`}>
           {t(blocked ? 'ai.plan.blocked' : 'ai.plan.ready')}

@@ -32,8 +32,8 @@ describe('drawioThemeConfig', () => {
 
   it('读不到变量时用应用默认晴空冰蓝深色色板的回退值', () => {
     const config = drawioThemeConfig(true, read({}))
-    expect(config.customCss).toContain('--ge-panel-color: #151c26;')
-    expect(config.customCss).toContain('--workspace-color: #111721;')
+    expect(config.customCss).toContain('--ge-panel-color: #1b2028;')
+    expect(config.customCss).toContain('--workspace-color: #171c24;')
   })
 
   it('不把图形内容色写进配置', () => {

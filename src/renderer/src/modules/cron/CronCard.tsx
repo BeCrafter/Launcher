@@ -131,7 +131,7 @@ export function CronCard({ job }: { job: CronJob }): React.JSX.Element {
             <button
               className="d-btn"
               type="button"
-              style={{ padding: '2px 7px', fontSize: 10, flexShrink: 0, color: 'var(--yellow)', borderColor: 'rgba(250,204,21,.45)' }}
+              style={{ padding: '2px 7px', fontSize: 10, flexShrink: 0, color: 'var(--yellow-ink)', borderColor: 'rgba(250,204,21,.45)' }}
               title={t('cron.percentWarn.title')}
               onClick={(e) => {
                 e.stopPropagation()
@@ -147,7 +147,7 @@ export function CronCard({ job }: { job: CronJob }): React.JSX.Element {
             <button
               className="d-btn"
               type="button"
-              style={{ padding: '2px 7px', fontSize: 10, flexShrink: 0, color: 'var(--yellow)', borderColor: 'rgba(250,204,21,.45)' }}
+              style={{ padding: '2px 7px', fontSize: 10, flexShrink: 0, color: 'var(--yellow-ink)', borderColor: 'rgba(250,204,21,.45)' }}
               title={t('cron.log.notSegmented.title')}
               onClick={(e) => {
                 e.stopPropagation()
@@ -214,7 +214,7 @@ export function CronCard({ job }: { job: CronJob }): React.JSX.Element {
             </div>
             {/* 分段状态:让"按小时分段"在列表层就能被看见(旧式任务则提示可一键迁移) */}
             {job.log && (
-              <div style={{ fontSize: 10, marginTop: 4, color: job.logTemplate ? 'var(--muted)' : 'var(--yellow)' }}>
+              <div style={{ fontSize: 10, marginTop: 4, color: job.logTemplate ? 'var(--muted)' : 'var(--yellow-ink)' }}>
                 {job.logTemplate
                   ? `${t('cron.log.segmented')} · ${fmt(t('cron.log.segmentedCount'), { N: job.segmentCount ?? 0 })}`
                   : t('cron.log.segment.legacy')}
@@ -255,7 +255,7 @@ export function CronCard({ job }: { job: CronJob }): React.JSX.Element {
           ))}
         </div>
         <div className="cron-expr-preview" id={`cronExprPreview_${job.id}`}>
-          <i className="fa-regular fa-clock" style={{ color: 'var(--cyan)', fontSize: 13, flexShrink: 0 }} />
+          <i className="fa-regular fa-clock" style={{ color: 'var(--cyan-ink)', fontSize: 13, flexShrink: 0 }} />
           <code id={`cronExprCode_${job.id}`}>{liveExpr}</code>
           <span className="cron-expr-desc" id={`cronExprDescText_${job.id}`}>{liveDesc}</span>
           <span style={{ fontSize: 10, color: 'var(--dim)', flexShrink: 0 }}>
@@ -285,7 +285,7 @@ export function CronCard({ job }: { job: CronJob }): React.JSX.Element {
           <input className="f-input mono" type="text" value={cmd} onChange={(e) => setCmd(e.target.value)} />
         </div>
         {job.percentUnescaped && (
-          <div style={{ fontSize: 10, color: 'var(--yellow)', marginBottom: 8, paddingLeft: 60 }}>
+          <div style={{ fontSize: 10, color: 'var(--yellow-ink)', marginBottom: 8, paddingLeft: 60 }}>
             <i className="fa-solid fa-triangle-exclamation" style={{ fontSize: 9, marginRight: 4 }} />
             {t('cron.percentWarn.hint')}
           </div>

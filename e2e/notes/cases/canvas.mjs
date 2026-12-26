@@ -23,6 +23,7 @@
 // 小地图默认收起,点开一次就记住,换白板、重启后仍按上次的开/关来。
 // 这两个按钮都贴白板右缘:拉宽窗口、侧栏停靠、开合侧栏的每一帧都不许离开右缘。
 // 网页卡片里的页面抢到焦点时,折叠导航 / 收起目录树也不许把白板根节点滚走。
+// 选中框、描边色块的选中描边跟随应用主题色,切换色系后一起变,不再停在 Excalidraw 的紫色。
 
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -4066,6 +4067,88 @@ export default [
         ),
         '引用丢失不给编辑入口'
       )
+    }
+  },
+
+  {
+    id: 'canvas/theme-border',
+    area: 'canvas',
+    title: '选中框和描边色块的选中描边跟随应用主题色,切换色系后一起变',
+    tags: ['canvas', 'theme'],
+    async run(ctx) {
+      const previous = await ctx.cdp.json(`window.launcher.getSettings()`)
+      try {
+        await ctx.cdp.eval(
+          `window.launcher.setSettings({ theme: 'light', accentColor: 'sky' })`,
+          { awaitPromise: true }
+        )
+        await ctx.cdp.waitFor(`document.documentElement.dataset.accent === 'sky'`, {
+          timeout: 5000,
+          message: '主题色切到晴空蓝'
+        })
+        await createCanvas(ctx, '主题边框板')
+        await drawRectangle(ctx)
+        await ctx.cdp.waitFor(
+          `document.querySelector('.selected-shape-actions .color-picker__button.active .color-picker__button-outline') !== null`,
+          { timeout: 5000, message: '选中矩形后描边色块带选中描边' }
+        )
+
+        const readBorderTheme = () =>
+          ctx.cdp.json(`(() => {
+            const board = document.querySelector('.canvas-board .excalidraw')
+            const body = getComputedStyle(document.body)
+            const boardStyle = board === null ? null : getComputedStyle(board)
+            const outline = document.querySelector(
+              '.selected-shape-actions .color-picker__button.active .color-picker__button-outline'
+            )
+            return {
+              accent: body.getPropertyValue('--accent').trim(),
+              accent2: body.getPropertyValue('--accent2').trim(),
+              selection: boardStyle?.getPropertyValue('--color-selection').trim() ?? '',
+              primaryDarkest: boardStyle?.getPropertyValue('--color-primary-darkest').trim() ?? '',
+              outline: outline === null ? '' : getComputedStyle(outline).boxShadow
+            }
+          })()`)
+
+        const sky = await readBorderTheme()
+        eq(sky?.accent, '#1274de', '浅色晴空蓝的主题色')
+        eq(sky?.selection, sky?.accent, '选中框颜色跟主题色')
+        eq(sky?.primaryDarkest, sky?.accent2, '描边色块选中描边跟主题强调色')
+        ok(
+          typeof sky?.outline === 'string' && sky.outline.includes('15, 98, 196'),
+          `描边色块选中描边画成主题色,实际 ${sky?.outline ?? ''}`
+        )
+        ok(
+          typeof sky?.outline === 'string' && !sky.outline.includes('74, 71, 177') && !sky.outline.includes('105, 101, 219'),
+          '描边色块选中描边不再是 Excalidraw 紫色'
+        )
+
+        await ctx.cdp.eval(`window.launcher.setSettings({ accentColor: 'teal' })`, { awaitPromise: true })
+        await ctx.cdp.waitFor(`document.documentElement.dataset.accent === 'teal'`, {
+          timeout: 5000,
+          message: '主题色切到青绿'
+        })
+        await ctx.cdp.waitFor(
+          `getComputedStyle(document.querySelector('.canvas-board .excalidraw')).getPropertyValue('--color-selection').trim() === '#178291'`,
+          { timeout: 5000, message: '选中框颜色跟着青绿主题变' }
+        )
+        const teal = await readBorderTheme()
+        eq(teal?.accent, '#178291', '浅色青绿的主题色')
+        eq(teal?.selection, teal?.accent, '换色系后选中框仍跟主题色')
+        eq(teal?.primaryDarkest, teal?.accent2, '换色系后描边色块选中描边仍跟主题强调色')
+        ok(
+          typeof teal?.outline === 'string' && teal.outline.includes('17, 106, 120'),
+          `换色系后描边色块选中描边画成青绿,实际 ${teal?.outline ?? ''}`
+        )
+      } finally {
+        await ctx.cdp.eval(
+          `window.launcher.setSettings(${JSON.stringify({
+            theme: previous?.theme ?? 'system',
+            accentColor: previous?.accentColor ?? 'sky'
+          })})`,
+          { awaitPromise: true }
+        )
+      }
     }
   }
 ]

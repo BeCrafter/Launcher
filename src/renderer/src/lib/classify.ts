@@ -34,10 +34,10 @@ export function classifySvc(s: Pick<PortService, 'command'>, brewManaged: Readon
 
 // demo SVC_GROUP_META(icon 含 fa-solid/fa-brands 前缀,与 demo 一致);docker 为阶段 3 新增组(fa-box 代 logo,差异记录)
 export const SVC_GROUP_META: Record<SvcType, { icon: string; color: string; clsKey: string }> = {
-  node: { icon: 'fa-brands fa-node-js', color: 'var(--blue)', clsKey: 'svc.cls.node' },
-  brew: { icon: 'fa-solid fa-beer-mug-empty', color: 'var(--brew)', clsKey: 'svc.cls.brew' },
-  process: { icon: 'fa-solid fa-terminal', color: 'var(--yellow)', clsKey: 'svc.cls.process' },
-  docker: { icon: 'fa-solid fa-box', color: 'var(--cyan)', clsKey: 'svc.cls.docker' }
+  node: { icon: 'fa-brands fa-node-js', color: 'var(--blue-ink)', clsKey: 'svc.cls.node' },
+  brew: { icon: 'fa-solid fa-beer-mug-empty', color: 'var(--brew-ink)', clsKey: 'svc.cls.brew' },
+  process: { icon: 'fa-solid fa-terminal', color: 'var(--yellow-ink)', clsKey: 'svc.cls.process' },
+  docker: { icon: 'fa-solid fa-box', color: 'var(--cyan-ink)', clsKey: 'svc.cls.docker' }
 }
 
 /** 生效分类:优先信后端 payload(type/kind),mock/旧数据回退本地判定 */

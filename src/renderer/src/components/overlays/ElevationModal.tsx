@@ -14,7 +14,7 @@ export function ElevationModal(): React.JSX.Element {
       <div className="modal-box" style={{ width: 440 }}>
         <div className="modal-hdr">
           <span className="modal-title">
-            <i className="fa-solid fa-shield-halved" style={{ color: 'var(--yellow)', marginRight: 7 }} />
+            <i className="fa-solid fa-shield-halved" style={{ color: 'var(--yellow-ink)', marginRight: 7 }} />
             <span>{t('elev.title')}</span>
           </span>
           <button className="modal-close" onClick={() => ELEVATION.cancel()}>
@@ -74,7 +74,7 @@ export function DangerModal(): React.JSX.Element {
       <div className="modal-box" style={{ width: 420 }}>
         <div className="modal-hdr">
           <span className="modal-title">
-            <i className="fa-solid fa-triangle-exclamation" style={{ color: 'var(--red)', marginRight: 7 }} />
+            <i className="fa-solid fa-triangle-exclamation" style={{ color: 'var(--red-ink)', marginRight: 7 }} />
             <span>{t('dgr.title')}</span>
           </span>
         </div>

@@ -12,7 +12,7 @@ import type { XmlIndent } from '@shared/settings'
 
 // demo 配色(base.css .xml-hl-*):tag=--cyan、decl=--accent2、comment=--dim,正文=--muted
 const DEMO_HIGHLIGHT = HighlightStyle.define([
-  { tag: [tags.tagName, tags.angleBracket, tags.attributeName, tags.attributeValue], color: 'var(--cyan)' },
+  { tag: [tags.tagName, tags.angleBracket, tags.attributeName, tags.attributeValue], color: 'var(--cyan-ink)' },
   { tag: tags.processingInstruction, color: 'var(--accent2)' },
   { tag: tags.comment, color: 'var(--dim)' }
 ])

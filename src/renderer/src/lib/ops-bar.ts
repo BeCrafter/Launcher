@@ -32,7 +32,7 @@ export function deriveOpsBar(
       chip: {
         labelKey: s.isBroken ? 'agent.broken' : 'agent.notTask',
         dot: 'unloaded',
-        color: s.isBroken ? 'var(--red)' : 'var(--dim)'
+        color: s.isBroken ? 'var(--red-ink)' : 'var(--dim)'
       },
       futureHintKey: s.isBroken ? 'agent.broken.title' : 'agent.notTask.title'
     }
@@ -51,7 +51,7 @@ export function deriveOpsBar(
   const pending = s.loaded && !s.running
   const state = s.running ? 'running' : pending ? 'pending' : 'stopped'
   const chip = {
-    running: { labelKey: 'ops.state.running', dot: 'running', color: 'var(--green)' },
+    running: { labelKey: 'ops.state.running', dot: 'running', color: 'var(--green-ink)' },
     pending: { labelKey: 'ops.state.pending', dot: 'loaded', color: 'var(--accent2)' },
     stopped: { labelKey: 'ops.state.stopped', dot: 'unloaded', color: 'var(--dim)' }
   }[state]

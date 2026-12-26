@@ -83,7 +83,7 @@
 }
 .md-live .qn-math { white-space: normal; }
 .md-live .qn-math-display { display: block; margin: 0.2em 0; }
-.md-live .qn-math-error { color: var(--red); font-family: ui-monospace, 'SF Mono', Menlo, monospace; }
+.md-live .qn-math-error { color: var(--red-ink); font-family: ui-monospace, 'SF Mono', Menlo, monospace; }
 
 /* ── 整块预览:表格 / 引用 / 提示块 / 公式块 / 图表 / 网页嵌入 ──
  * 这里只做「实时作用域里的尺寸约束」;表格、提示块、媒体等具体外观复用
@@ -201,7 +201,7 @@
 .md-live .tk-builtin { color: var(--syn-type); }
 .md-live .tk-name,
 .md-live .tk-local { color: var(--text); }
-.md-live .tk-invalid { color: var(--red); text-decoration: underline wavy var(--red); }
+.md-live .tk-invalid { color: var(--red-ink); text-decoration: underline wavy var(--red); }
 
 .md-live .qn-details { display: block; margin: 0.2em 0; }
 .md-live .qn-summary {

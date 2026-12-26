@@ -19,18 +19,18 @@ export function drawioThemeConfig(
   read: CssVarReader = readFromBody
 ): { customCss: string } {
   const colors: DrawioThemeColors = {
-    surface: read('--surface', dark ? '#151c26' : '#ffffff'),
-    surface2: read('--surface2', dark ? '#1c2533' : '#f8fafc'),
-    surface3: read('--surface3', dark ? '#243042' : '#edf2f7'),
-    surface4: read('--surface4', dark ? '#2d3b50' : '#e2e9f2'),
+    surface: read('--surface', dark ? '#1b2028' : '#ffffff'),
+    surface2: read('--surface2', dark ? '#232933' : '#f5f9fd'),
+    surface3: read('--surface3', dark ? '#2c333e' : '#e8f2fb'),
+    surface4: read('--surface4', dark ? '#363e4a' : '#d7e8f8'),
     border2: read('--border2', dark ? 'rgba(190, 215, 250, 0.13)' : 'rgba(48, 70, 98, 0.14)'),
-    text: read('--text', dark ? '#d8e1ee' : '#3f5570'),
-    muted: read('--muted', dark ? '#899bb1' : '#61768f'),
-    dim: read('--dim', dark ? '#55657b' : '#92a3b7'),
-    accent: read('--accent', dark ? '#4a98e6' : '#2676cc'),
-    accent2: read('--accent2', dark ? '#7cb7ef' : '#1d62b0'),
-    editorBg: read('--editor-bg', dark ? '#111721' : '#e7eef6'),
-    washAccent: read('--wash-accent', dark ? 'rgba(74, 152, 230, 0.14)' : 'rgba(38, 118, 204, 0.095)'),
+    text: read('--text', dark ? '#e2eaf4' : '#3c5470'),
+    muted: read('--muted', dark ? '#9aadc2' : '#5c738c'),
+    dim: read('--dim', dark ? '#6a7d94' : '#8ea0b4'),
+    accent: read('--accent', dark ? '#72b0f3' : '#1274de'),
+    accent2: read('--accent2', dark ? '#a3ccf8' : '#0f62c4'),
+    editorBg: read('--editor-bg', dark ? '#171c24' : '#f4f9fe'),
+    washAccent: read('--wash-accent', dark ? 'rgba(114, 176, 243, 0.22)' : 'rgba(18, 116, 222, 0.18)'),
     hover: read('--hover', dark ? 'rgba(190, 215, 250, 0.065)' : 'rgba(48, 70, 98, 0.048)')
   }
   return { customCss: drawioThemeCss(colors, dark) }

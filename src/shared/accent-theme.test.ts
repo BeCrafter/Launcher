@@ -104,6 +104,16 @@ describe('应用多套主题配色规格（深浅双档完整校准）', () => {
         expect(vars['--accent-fg']).toBe(p.accentFg)
         expect(vars['--accent-rgb']).toBe(p.accentRgb)
         expect(vars['--wash-accent']).toBe(p.washAccent)
+        if (id === DEFAULT_ACCENT_COLOR) {
+          for (const key of ['greenInk', 'yellowInk', 'redInk', 'blueInk', 'cyanInk', 'orangeInk', 'brewInk'] as const) {
+            expect(contrastRatio(p[key], p.surface), `${id}/${shade} ${key}/surface`).toBeGreaterThanOrEqual(4.5)
+          }
+        } else {
+          expect(p.greenInk).toBe(p.green)
+          expect(p.yellowInk).toBe(p.yellow)
+          expect(p.washGreen.endsWith(shade === 'light' ? '0.11)' : '0.13)')).toBe(true)
+        }
+        expect(vars['--green-ink']).toBe(p.greenInk)
       }
     }
   })

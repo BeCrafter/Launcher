@@ -351,7 +351,7 @@ body.light-theme .drawer-title-icon {
   gap: 3px;
   background: var(--wash-green);
   border: 1px solid var(--green);
-  color: var(--green);
+  color: var(--green-ink);
   font-size: 9px;
   padding: 1px 6px;
   border-radius: 99px;
@@ -638,7 +638,7 @@ body.light-theme .drawer-title-icon {
   padding: 2px 7px;
   border-radius: 4px;
   background: var(--wash-cyan);
-  color: var(--cyan);
+  color: var(--cyan-ink);
   font-weight: 600;
   font-family: monospace;
   flex-shrink: 0;
@@ -702,19 +702,19 @@ body.light-theme .drawer-title-icon {
 }
 
 .log-txt.ok {
-  color: var(--green);
+  color: var(--green-ink);
 }
 
 .log-txt.warn {
-  color: var(--yellow);
+  color: var(--yellow-ink);
 }
 
 .log-txt.err {
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 .log-txt.info {
-  color: var(--blue);
+  color: var(--blue-ink);
 }
 
 

@@ -43,25 +43,25 @@
 .chip.brew.active {
   background: var(--wash-brew);
   border-color: var(--brew);
-  color: var(--brew);
+  color: var(--brew-ink);
 }
 
 .chip.user.active {
   background: var(--wash-blue);
   border-color: var(--blue);
-  color: var(--blue);
+  color: var(--blue-ink);
 }
 
 .chip.sys.active {
   background: var(--wash-yellow);
   border-color: var(--yellow);
-  color: var(--yellow);
+  color: var(--yellow-ink);
 }
 
 .chip.daemon.active {
   background: var(--wash-red);
   border-color: var(--red);
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 /* 次级 chip(应用新增:过滤栏第二组「运行状态」)—— 不用胶囊形态,改成方括号包住的纯文本:
@@ -321,7 +321,7 @@
 }
 
 .invalid-icon {
-  color: var(--red);
+  color: var(--red-ink);
   font-size: 13px;
   flex-shrink: 0;
 }
@@ -333,7 +333,7 @@
 
 .invalid-path {
   font-size: 11px;
-  color: var(--red);
+  color: var(--red-ink);
   font-family: monospace;
   white-space: nowrap;
   overflow: hidden;
@@ -410,7 +410,7 @@
 .cron-repeat-text {
   font-size: 11px;
   font-weight: 600;
-  color: var(--green);
+  color: var(--green-ink);
   line-height: 1.5;
   white-space: nowrap;
   overflow: hidden;
@@ -587,7 +587,7 @@
 .cron-expr-preview code {
   font-family: 'SF Mono', Menlo, monospace;
   font-size: 13px;
-  color: var(--cyan);
+  color: var(--cyan-ink);
   flex: 1;
   letter-spacing: 0.05em;
 }
@@ -660,7 +660,7 @@
 }
 
 .svc-port {
-  color: var(--cyan);
+  color: var(--cyan-ink);
   font-family: 'SF Mono', Menlo, monospace;
   font-size: 11px;
   flex-shrink: 0;
@@ -884,7 +884,7 @@
 
 .key-table td:first-child {
   font-family: monospace;
-  color: var(--cyan);
+  color: var(--cyan-ink);
   white-space: nowrap;
 }
 
@@ -900,17 +900,17 @@
 
 .key-status.done {
   background: rgba(62, 207, 142, 0.13);
-  color: var(--green);
+  color: var(--green-ink);
 }
 
 .key-status.new {
   background: rgba(238, 192, 77, 0.14);
-  color: var(--yellow);
+  color: var(--yellow-ink);
 }
 
 .key-status.adv {
   background: rgba(69, 203, 224, 0.12);
-  color: var(--cyan);
+  color: var(--cyan-ink);
 }
 
 
@@ -1041,18 +1041,18 @@
 
 .pf-status-pill-running {
   background: var(--wash-green);
-  color: var(--green);
+  color: var(--green-ink);
 }
 
 .pf-status-pill-starting,
 .pf-status-pill-reconnecting {
   background: var(--wash-yellow);
-  color: var(--yellow);
+  color: var(--yellow-ink);
 }
 
 .pf-status-pill-error {
   background: var(--wash-red);
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 
@@ -1266,7 +1266,7 @@
 }
 
 .pf-usage-cmd.copied .pf-usage-copy {
-  color: var(--green);
+  color: var(--green-ink);
 }
 
 .pf-error-wrap {
@@ -1286,7 +1286,7 @@
   border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
-  color: var(--red);
+  color: var(--red-ink);
   font-size: 12px;
   cursor: pointer;
   transition: background 0.2s, border-color 0.2s;
@@ -1330,7 +1330,7 @@
   gap: 5px;
   font-size: 11px;
   font-weight: 700;
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 .pf-error-pop-head i {
@@ -1386,7 +1386,7 @@
 
 .pf-kind-local {
   background: var(--wash-blue);
-  color: var(--blue);
+  color: var(--blue-ink);
 }
 
 .pf-kind-socks {
@@ -1396,7 +1396,7 @@
 
 .pf-kind-remote {
   background: var(--wash-green);
-  color: var(--green);
+  color: var(--green-ink);
 }
 
 .pf-dot {
@@ -1518,11 +1518,11 @@
 }
 
 .pf-ssh-check.ok .pf-ssh-check-title {
-  color: var(--green);
+  color: var(--green-ink);
 }
 
 .pf-ssh-check.fail .pf-ssh-check-title {
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 .pf-ssh-check-hint {
@@ -1566,7 +1566,7 @@
 
 .pf-field-error {
   font-size: 11px;
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 .pf-kind-seg {
@@ -2078,7 +2078,7 @@
 }
 
 .pf-cmd-port {
-  color: var(--cyan);
+  color: var(--cyan-ink);
   font-weight: 600;
 }
 

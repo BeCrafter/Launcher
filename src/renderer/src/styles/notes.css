@@ -226,7 +226,7 @@
   color: var(--accent2);
 }
 .notes-folder-acts button.danger:hover {
-  color: var(--red);
+  color: var(--red-ink);
 }
 /* 改名:输入框直接占住名字那一格,而不是另起一行 —— 改哪个就改哪儿 */
 .notes-folder-rename {
@@ -787,7 +787,7 @@
   padding: 8px 10px;
   border-radius: 7px;
   background: var(--wash-red, rgba(248, 113, 113, 0.12));
-  color: var(--red);
+  color: var(--red-ink);
   font-size: 11.5px;
   line-height: 1.5;
 }
@@ -935,7 +935,7 @@
   color: var(--accent2);
 }
 .notes-row-acts button.danger:hover {
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 /* 拖拽反馈:被拖的那行淡出,左侧留一条不改布局的强调色。
@@ -1213,7 +1213,7 @@ body.notes-tree-dragging {
   white-space: nowrap;
 }
 .notes-row-warn {
-  color: var(--yellow);
+  color: var(--yellow-ink);
 }
 .notes-rail-truncated {
   padding: 8px;
@@ -1525,7 +1525,7 @@ body.notes-tree-dragging {
   margin-right: 4px;
 }
 .notes-save-state.dirty {
-  color: var(--yellow);
+  color: var(--yellow-ink);
 }
 .notes-act {
   border: 0;
@@ -1545,7 +1545,7 @@ body.notes-tree-dragging {
   color: var(--accent2);
 }
 .notes-act.danger:hover {
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 /* 横幅:冲突与降级提示 —— 刻意不用模态,打字中途弹模态是敌意设计 */
@@ -1561,7 +1561,7 @@ body.notes-tree-dragging {
 }
 .notes-banner.conflict {
   background: var(--wash-yellow, rgba(251, 191, 36, 0.14));
-  color: var(--yellow);
+  color: var(--yellow-ink);
 }
 .notes-banner.warn {
   background: var(--wash-yellow, rgba(251, 191, 36, 0.1));
@@ -1706,7 +1706,7 @@ body.notes-tree-dragging {
   background: var(--wash-yellow, rgba(251, 191, 36, 0.14));
 }
 .note-ref-changed .note-ref-main {
-  color: var(--yellow);
+  color: var(--yellow-ink);
 }
 .note-ref-stale {
   background: var(--surface2);
@@ -2024,7 +2024,7 @@ body.notes-tree-dragging {
 }
 .notes-find-opt.invalid {
   border-color: var(--red);
-  color: var(--red);
+  color: var(--red-ink);
 }
 .notes-find-hint {
   margin-left: auto;
@@ -2035,7 +2035,7 @@ body.notes-tree-dragging {
   text-overflow: ellipsis;
 }
 .notes-find-hint.danger {
-  color: var(--red);
+  color: var(--red-ink);
 }
 /* 匹配底色:普通匹配铺淡黄,活动项再加一圈实色描边。
    只用颜色,不碰行高 / 字号 / 内外边距 —— 源码模式的等高约束。 */
@@ -3046,7 +3046,7 @@ body.cm-block-dragging {
 }
 .notes-block-menu-item.danger:hover,
 .notes-block-menu-item.danger:hover i {
-  color: var(--red);
+  color: var(--red-ink);
 }
 .notes-insert-menu {
   min-width: 274px;
@@ -3269,7 +3269,7 @@ body.cm-block-dragging {
 }
 .notes-table-rowcols button.danger:hover {
   background: var(--wash-red);
-  color: var(--red);
+  color: var(--red-ink);
 }
 .notes-table-rowcols button:disabled {
   opacity: 0.38;
@@ -4247,7 +4247,7 @@ body.light-theme .notes-milk .ProseMirror .md-task-box.is-checked {
 }
 /* 双链：与预览同色、同下划线；未解析的仍是灰点线，点了就地新建。 */
 .notes-milk .ProseMirror .md-wikilink {
-  color: var(--cyan);
+  color: var(--cyan-ink);
   text-decoration: underline dotted;
   text-decoration-color: var(--border2);
   text-underline-offset: 2px;
@@ -5164,7 +5164,7 @@ body.light-theme .notes-milk .ProseMirror .md-task-box.is-checked {
 /* wikilink:笔记之间的双向链接。失效链接(没有同名笔记)弱化成灰点线,
    但**仍然可点** —— 点它会就地新建一篇同名笔记。 */
 .notes-preview-body .md-wikilink {
-  color: var(--cyan);
+  color: var(--cyan-ink);
   text-decoration: underline dotted;
   text-decoration-color: var(--border2);
   text-underline-offset: 2px;
@@ -5796,7 +5796,7 @@ body.light-theme .notes-milk .ProseMirror .md-task-box.is-checked {
 .tk-label { color: var(--syn-keyword); }
 .tk-op { color: var(--syn-op); }
 .tk-meta { color: var(--syn-meta); }
-.tk-invalid { color: var(--red); text-decoration: underline wavy var(--red); }
+.tk-invalid { color: var(--red-ink); text-decoration: underline wavy var(--red); }
 .tk-name { color: var(--text); }
 .tk-fn { color: var(--syn-fn); }
 .tk-builtin { color: var(--syn-type); }
@@ -5815,7 +5815,7 @@ body.light-theme .notes-milk .ProseMirror .md-task-box.is-checked {
 }
 .note-editor-host .tk-list { color: var(--accent2); }
 .note-editor-host .tk-quote { color: var(--muted); }
-.note-editor-host .tk-link { color: var(--cyan); }
+.note-editor-host .tk-link { color: var(--cyan-ink); }
 .note-editor-host .tk-del { color: var(--dim); text-decoration: line-through; }
 
 /*
@@ -5843,18 +5843,18 @@ body.light-theme .notes-milk .ProseMirror .md-task-box.is-checked {
 .note-editor-host .tk-task { color: var(--syn-constant); font-weight: 600; }
 /* 编辑区守「源码模式」契约:只能改颜色/字形,不能加底色或圆角(见 styles.contract.test.ts)。
    所以这里用黄色文字而不是高亮底色 —— 底色只在右侧预览里出现。 */
-.note-editor-host .tk-hl { color: var(--yellow); }
+.note-editor-host .tk-hl { color: var(--yellow-ink); }
 
 /* 提示块标记按类型上色。名字由 editor-marks.ts 用模板串拼出来 ——
    静态扫描看不见,所以 styles.contract.test.ts 里有一份显式清单。 */
 .note-editor-host .tk-callout { font-weight: 600; }
-.note-editor-host .tk-callout-note { color: var(--blue); }
-.note-editor-host .tk-callout-tip { color: var(--green); }
+.note-editor-host .tk-callout-note { color: var(--blue-ink); }
+.note-editor-host .tk-callout-tip { color: var(--green-ink); }
 .note-editor-host .tk-callout-important { color: var(--accent2); }
-.note-editor-host .tk-callout-warning { color: var(--yellow); }
-.note-editor-host .tk-callout-caution { color: var(--red); }
+.note-editor-host .tk-callout-warning { color: var(--yellow-ink); }
+.note-editor-host .tk-callout-caution { color: var(--red-ink); }
 /* Obsidian 扩展语法(语法树里没有,由 editor-marks 扫描上色)。源码模式:只改颜色 */
-.note-editor-host .tk-wikilink { color: var(--cyan); }
+.note-editor-host .tk-wikilink { color: var(--cyan-ink); }
 
 /* ══════════════════════════════════════════════════════════════════
    编辑器:源码模式(没有块级装饰)
@@ -5914,12 +5914,12 @@ body.light-theme .notes-milk .ProseMirror .md-task-box.is-checked {
 
 /* 五种类型只差一组变量,配色与图标一一对应(图标在 markdown.tsx 的 CALLOUT_ICON) */
 .md-callout-note {
-  --callout-fg: var(--blue);
+  --callout-fg: var(--blue-ink);
   --callout-bg: var(--wash-blue);
   --callout-line: color-mix(in srgb, var(--blue) 34%, transparent);
 }
 .md-callout-tip {
-  --callout-fg: var(--green);
+  --callout-fg: var(--green-ink);
   --callout-bg: var(--wash-green);
   --callout-line: color-mix(in srgb, var(--green) 34%, transparent);
 }
@@ -5929,12 +5929,12 @@ body.light-theme .notes-milk .ProseMirror .md-task-box.is-checked {
   --callout-line: color-mix(in srgb, var(--accent) 38%, transparent);
 }
 .md-callout-warning {
-  --callout-fg: var(--yellow);
+  --callout-fg: var(--yellow-ink);
   --callout-bg: var(--wash-yellow);
   --callout-line: color-mix(in srgb, var(--yellow) 38%, transparent);
 }
 .md-callout-caution {
-  --callout-fg: var(--red);
+  --callout-fg: var(--red-ink);
   --callout-bg: var(--wash-red);
   --callout-line: color-mix(in srgb, var(--red) 34%, transparent);
 }
@@ -6578,7 +6578,7 @@ video.md-media {
   text-align: center;
 }
 .md-table-selection-menu button.danger {
-  color: var(--red);
+  color: var(--red-ink);
 }
 .md-table-selection-menu button.danger:hover {
   background: var(--wash-red);
@@ -7149,7 +7149,7 @@ video.md-media {
   font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
 }
 .md-math-error {
-  color: var(--red);
+  color: var(--red-ink);
 }
 .md-math-block .md-math-error {
   display: block;
@@ -7234,7 +7234,7 @@ video.md-media {
   display: flex;
   align-items: center;
   gap: 7px;
-  color: var(--yellow);
+  color: var(--yellow-ink);
   font-size: 11.5px;
 }
 .md-mermaid-error-msg {
@@ -7536,33 +7536,33 @@ video.md-media {
   color: var(--text);
 }
 .embed-hint.warn > i {
-  color: var(--yellow);
+  color: var(--yellow-ink);
 }
 
 /* ── 文件视图(非 Markdown) ── */
 
 /* 类型图标着色:左栏与文件头共用。按 kind 而不是按扩展名,新增扩展名只改分类表 */
-.notes-file-icon[data-kind='code'] { color: var(--cyan); }
-.notes-file-icon[data-kind='html'] { color: var(--orange); }
-.notes-file-icon[data-kind='csv'] { color: var(--green); }
+.notes-file-icon[data-kind='code'] { color: var(--cyan-ink); }
+.notes-file-icon[data-kind='html'] { color: var(--orange-ink); }
+.notes-file-icon[data-kind='csv'] { color: var(--green-ink); }
 .notes-file-icon[data-kind='markdown'],
 .notes-file-icon[data-kind='text'] { color: var(--muted); }
 .notes-file-icon[data-kind='image'],
 .notes-file-icon[data-kind='psd'],
 .notes-file-icon[data-kind='tiff'],
-.notes-file-icon[data-kind='heic'] { color: var(--green); }
-.notes-file-icon[data-kind='pdf'] { color: var(--red); }
+.notes-file-icon[data-kind='heic'] { color: var(--green-ink); }
+.notes-file-icon[data-kind='pdf'] { color: var(--red-ink); }
 .notes-file-icon[data-kind='video'],
 .notes-file-icon[data-kind='audio'] { color: var(--accent2); }
 .notes-file-icon[data-kind='docx'],
-.notes-file-icon[data-kind='legacy-office'] { color: var(--blue); }
-.notes-file-icon[data-kind='xlsx'] { color: var(--green); }
-.notes-file-icon[data-kind='pptx'] { color: var(--orange); }
+.notes-file-icon[data-kind='legacy-office'] { color: var(--blue-ink); }
+.notes-file-icon[data-kind='xlsx'] { color: var(--green-ink); }
+.notes-file-icon[data-kind='pptx'] { color: var(--orange-ink); }
 .notes-file-icon[data-kind='archive'],
-.notes-file-icon[data-kind='archive-unsupported'] { color: var(--yellow); }
+.notes-file-icon[data-kind='archive-unsupported'] { color: var(--yellow-ink); }
 .notes-file-icon[data-kind='model'] { color: var(--purple, var(--accent2)); }
 .notes-file-icon[data-kind='canvas'] { color: var(--accent); }
-.notes-file-icon[data-kind='drawio'] { color: var(--orange); }
+.notes-file-icon[data-kind='drawio'] { color: var(--orange-ink); }
 
 .notes-row.active .notes-file-icon { color: var(--accent2); }
 
@@ -7593,6 +7593,28 @@ video.md-media {
    卡片里的只读画布在 .canvas-board 里,同一条规则一起兜住。 */
 .canvas-board .excalidraw {
   overflow: clip;
+}
+/* Excalidraw 自己的主色是紫色。选中框从容器上的 --color-selection 取色,
+   描边色块的选中描边、选中工具底和滑杆轨道也走同一组变量。
+   这里改成应用当前主题色,切换色系时跟着变。图形自己存盘的描边色不动。
+   深色主题把同一组变量写在 .theme--dark 上,两条都要盖住。 */
+.canvas-board .excalidraw,
+.canvas-board .excalidraw.theme--dark {
+  --color-selection: var(--accent);
+  --color-primary: var(--accent);
+  --color-primary-darker: var(--accent2);
+  --color-primary-darkest: var(--accent2);
+  --color-primary-light: var(--wash-accent);
+  --color-primary-light-darker: var(--wash-accent);
+  --color-primary-hover: var(--accent2);
+  --color-brand-hover: var(--accent2);
+  --color-brand-active: var(--accent);
+  --color-surface-primary-container: var(--wash-accent);
+  --color-on-primary-container: var(--accent2);
+  --color-surface-high: var(--surface2);
+  --color-slider-track: rgba(var(--accent-rgb), 0.28);
+  --color-logo-icon: var(--accent);
+  --color-promo: var(--accent);
 }
 /* 底部帮助按钮贴的是 Excalidraw UI 层的右缘。UI 层一旦比白板窄,按钮就离开右缘,
    而小地图锚在白板上 —— 两个按钮会分开。宽度钉死;侧栏 z-index 更高,仍浮在上面。
@@ -7664,7 +7686,7 @@ video.md-media {
 }
 .drawio-error > i {
   font-size: 22px;
-  color: var(--yellow, var(--orange));
+  color: var(--yellow-ink, var(--orange-ink));
 }
 .drawio-error-title {
   color: var(--text);
@@ -9007,7 +9029,7 @@ button.file-pdf-outline-item:hover {
   color: var(--text);
 }
 .sticky-wall-card-acts button[data-sticky-delete]:hover {
-  color: var(--red);
+  color: var(--red-ink);
 }
 .sticky-wall-card-acts button[aria-pressed='true'] {
   color: var(--accent);

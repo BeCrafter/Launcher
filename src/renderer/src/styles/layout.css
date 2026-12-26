@@ -316,7 +316,7 @@ body.light-theme .app-logo .logo-img-light {
 
 .nav-badge.green {
   background: var(--wash-green);
-  color: var(--green);
+  color: var(--green-ink);
 }
 
 .sidebar-footer {
@@ -613,7 +613,7 @@ body.light-theme .app-logo .logo-img-light {
 }
 
 .launch-status-monitor i {
-  color: var(--green);
+  color: var(--green-ink);
   font-size: 9px;
   animation: pulse-g 1.2s infinite;
 }

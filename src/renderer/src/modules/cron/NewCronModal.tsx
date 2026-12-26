@@ -94,7 +94,7 @@ export function NewCronModal(): React.JSX.Element {
       <div className="modal-box" style={{ width: 580 }}>
         <div className="modal-hdr">
           <span className="modal-title">
-            <i className="fa-regular fa-clock" style={{ color: 'var(--yellow)', marginRight: 7 }} />
+            <i className="fa-regular fa-clock" style={{ color: 'var(--yellow-ink)', marginRight: 7 }} />
             <span>{t('modal.newCron.title')}</span>
           </span>
           <button className="modal-close" type="button" onClick={() => closeOverlay('newCronModal')}>
@@ -119,7 +119,7 @@ export function NewCronModal(): React.JSX.Element {
           </div>
 
           <div className="cron-expr-preview" style={{ marginBottom: 12 }}>
-            <i className="fa-regular fa-clock" style={{ color: 'var(--cyan)', fontSize: 13, flexShrink: 0 }} />
+            <i className="fa-regular fa-clock" style={{ color: 'var(--cyan-ink)', fontSize: 13, flexShrink: 0 }} />
             <code id="newCronExprCode">{expr}</code>
             <span className="cron-expr-desc" id="newCronExprDesc">{exprDesc}</span>
             <span style={{ fontSize: 10, color: 'var(--dim)', flexShrink: 0 }}>

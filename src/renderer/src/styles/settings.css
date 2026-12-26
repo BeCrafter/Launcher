@@ -882,11 +882,11 @@ body.light-theme .settings-hero {
 }
 
 .update-panel[data-phase='error'] .update-panel-title > i {
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 .update-panel[data-phase='ready'] .update-panel-title > i {
-  color: var(--green);
+  color: var(--green-ink);
 }
 
 .update-version-chip {
@@ -948,7 +948,7 @@ body.light-theme .settings-hero {
 .update-error-text {
   font-size: 10.5px;
   line-height: 1.55;
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 .update-fallback {
@@ -1012,7 +1012,7 @@ body.light-theme .settings-hero {
 .update-link-btn {
   border: none;
   background: none;
-  color: var(--blue);
+  color: var(--blue-ink);
   font: inherit;
   font-size: 10px;
   cursor: pointer;

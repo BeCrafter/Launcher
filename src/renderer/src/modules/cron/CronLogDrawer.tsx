@@ -113,7 +113,7 @@ export function CronLogDrawer(): React.JSX.Element {
         <div className="drawer-hdr">
           <div className="drawer-title-area">
             <div className="drawer-title-icon">
-              <i className="fa-solid fa-scroll" style={{ color: 'var(--cyan)' }} />
+              <i className="fa-solid fa-scroll" style={{ color: 'var(--cyan-ink)' }} />
             </div>
             <div style={{ minWidth: 0 }}>
               <div className="drawer-title-main">{t('cron.log.title')}</div>

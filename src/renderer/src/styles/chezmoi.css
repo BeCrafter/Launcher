@@ -69,15 +69,15 @@
 }
 
 .cz-ov-value.safe {
-  color: var(--green);
+  color: var(--green-ink);
 }
 
 .cz-ov-value.warn {
-  color: var(--yellow);
+  color: var(--yellow-ink);
 }
 
 .cz-ov-value.danger {
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 .cz-ov-value.na {
@@ -100,11 +100,11 @@
 }
 
 .cz-ov-sub .add {
-  color: var(--green);
+  color: var(--green-ink);
 }
 
 .cz-ov-sub .del {
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 /* ── 横幅 ── */
@@ -136,19 +136,19 @@
 .cz-banner.warn {
   border-color: rgba(238, 192, 77, 0.4);
   background: var(--wash-yellow);
-  color: var(--yellow);
+  color: var(--yellow-ink);
 }
 
 .cz-banner.err {
   border-color: rgba(239, 128, 128, 0.4);
   background: var(--wash-red);
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 .cz-banner.info {
   border-color: rgba(106, 167, 240, 0.35);
   background: var(--wash-blue);
-  color: var(--blue);
+  color: var(--blue-ink);
 }
 
 .cz-banner .cz-banner-body {
@@ -255,7 +255,7 @@
 }
 
 .cz-row.danger .cz-row-path {
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 .cz-row-actions {
@@ -296,27 +296,27 @@
 
 .cz-code.add {
   background: var(--wash-green);
-  color: var(--green);
+  color: var(--green-ink);
 }
 
 .cz-code.over {
   background: var(--wash-yellow);
-  color: var(--yellow);
+  color: var(--yellow-ink);
 }
 
 .cz-code.del {
   background: var(--wash-red);
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 .cz-code.script {
   background: var(--wash-red);
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 .cz-code.drift {
   background: var(--wash-blue);
-  color: var(--blue);
+  color: var(--blue-ink);
 }
 
 .cz-code.blank {
@@ -350,7 +350,7 @@
 
 .cz-tag.drift {
   background: var(--wash-blue);
-  color: var(--blue);
+  color: var(--blue-ink);
 }
 
 .cz-tag.tpl {
@@ -395,11 +395,11 @@
 }
 
 .cz-diff-stat .add {
-  color: var(--green);
+  color: var(--green-ink);
 }
 
 .cz-diff-stat .del {
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 /* 双栏来源说明：这是本页最重要的认知锚点 */
@@ -471,12 +471,12 @@
 
 .cz-t.add {
   background: var(--wash-green);
-  color: var(--green);
+  color: var(--green-ink);
 }
 
 .cz-t.del {
   background: var(--wash-red);
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 .cz-t.empty {
@@ -690,7 +690,7 @@
 
 .cz-picked-item .rm:hover {
   background: var(--wash-red);
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 /* 未托管浏览器 */
@@ -931,7 +931,7 @@
 
 .cz-update-hd .x:hover {
   background: var(--wash-red);
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 .cz-update-body {
@@ -961,7 +961,7 @@
 }
 
 .cz-ver-row .next {
-  color: var(--green);
+  color: var(--green-ink);
 }
 
 .cz-ver-row .tag-new {
@@ -971,7 +971,7 @@
   padding: 1px 6px;
   border-radius: 99px;
   background: var(--wash-green);
-  color: var(--green);
+  color: var(--green-ink);
 }
 
 .cz-update-kv {
@@ -1066,7 +1066,7 @@
 .cz-banner.parser {
   border-color: rgba(239, 128, 128, 0.45);
   background: var(--wash-red);
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 /* 分组标题里放的是文件系统路径，不能走 .group-block-label 的 uppercase ——
@@ -1152,22 +1152,22 @@
 
 .cz-attr.e {
   background: var(--wash-red);
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 .cz-attr.p {
   background: var(--wash-yellow);
-  color: var(--yellow);
+  color: var(--yellow-ink);
 }
 
 .cz-attr.x {
   background: var(--wash-green);
-  color: var(--green);
+  color: var(--green-ink);
 }
 
 .cz-attr.s {
   background: var(--wash-blue);
-  color: var(--blue);
+  color: var(--blue-ink);
 }
 
 /* ══════════ 文件详情面板（右侧，带标签） ══════════ */
@@ -1404,7 +1404,7 @@
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--red);
+  color: var(--red-ink);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1513,7 +1513,7 @@
   background: var(--wash-red);
   font-size: 11px;
   font-weight: 600;
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 .cz-conflict-hd .n {
@@ -1561,11 +1561,11 @@
 }
 
 .cz-three .mine pre {
-  color: var(--blue);
+  color: var(--blue-ink);
 }
 
 .cz-three .theirs pre {
-  color: var(--green);
+  color: var(--green-ink);
 }
 
 .cz-conflict-actions {
@@ -1711,11 +1711,11 @@
 
 .cz-ctx-item.danger:hover {
   background: var(--wash-red);
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 .cz-ctx-item.danger:hover i {
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 .cz-ctx-sep {
@@ -1802,7 +1802,7 @@
 }
 
 .cz-undo .ico {
-  color: var(--green);
+  color: var(--green-ink);
   font-size: 13px;
 }
 
@@ -1810,12 +1810,12 @@
   flex: 1;
   min-width: 0;
   font-size: 11.5px;
-  color: var(--green);
+  color: var(--green-ink);
   line-height: 1.5;
 }
 
 .cz-undo .body b {
-  color: var(--green);
+  color: var(--green-ink);
 }
 
 .cz-undo .keep {
@@ -1982,11 +1982,11 @@
 }
 
 .cz-ratio .lg .safe b {
-  color: var(--green);
+  color: var(--green-ink);
 }
 
 .cz-ratio .lg .danger b {
-  color: var(--yellow);
+  color: var(--yellow-ink);
 }
 
 .cz-ratio .lg .dot {
@@ -2127,15 +2127,15 @@
 }
 
 .cz-src-row .st.m {
-  color: var(--yellow);
+  color: var(--yellow-ink);
 }
 
 .cz-src-row .st.a {
-  color: var(--green);
+  color: var(--green-ink);
 }
 
 .cz-src-row .st.d {
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 .cz-src-row .p {
@@ -2155,11 +2155,11 @@
 }
 
 .cz-src-row .n .add {
-  color: var(--green);
+  color: var(--green-ink);
 }
 
 .cz-src-row .n .del {
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 .cz-src-foot {
@@ -2227,7 +2227,7 @@
 .cz-push-target .ahead {
   margin-left: auto;
   font-size: 10px;
-  color: var(--yellow);
+  color: var(--yellow-ink);
   font-family: 'SF Mono', Menlo, monospace;
   white-space: nowrap;
 }
@@ -2369,11 +2369,11 @@
 }
 
 .cz-dep.ok>i {
-  color: var(--green);
+  color: var(--green-ink);
 }
 
 .cz-dep.warn>i {
-  color: var(--yellow);
+  color: var(--yellow-ink);
 }
 
 .cz-dep .body {
@@ -2415,7 +2415,7 @@
 }
 
 .cz-dep.warn .t {
-  color: var(--yellow);
+  color: var(--yellow-ink);
 }
 
 /* 依赖缺失时的安装选项 */
@@ -2515,7 +2515,7 @@
 }
 
 .cz-install-step.done .ico {
-  color: var(--green);
+  color: var(--green-ink);
 }
 
 .cz-install-step.running .ico {
@@ -2616,7 +2616,7 @@
 }
 
 .cz-cmd code .arg {
-  color: var(--cyan);
+  color: var(--cyan-ink);
 }
 
 /* ── 首次接入向导 ── */
@@ -2661,7 +2661,7 @@
 
 .cz-onboard-icon.warn {
   background: var(--wash-yellow);
-  color: var(--yellow);
+  color: var(--yellow-ink);
 }
 
 .cz-onboard-title {
@@ -2814,19 +2814,19 @@
 .cz-guard-pill.over {
   background: var(--wash-yellow);
   border-color: rgba(238, 192, 77, 0.4);
-  color: var(--yellow);
+  color: var(--yellow-ink);
 }
 
 .cz-guard-pill.del {
   background: var(--wash-red);
   border-color: rgba(239, 128, 128, 0.4);
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 .cz-guard-pill.script {
   background: var(--wash-red);
   border-color: rgba(239, 128, 128, 0.4);
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 /* 计数为 0 的危险类别退回中性：红色只留给真实存在的问题，
@@ -2866,12 +2866,12 @@
 }
 
 .cz-guard-item.over {
-  color: var(--yellow);
+  color: var(--yellow-ink);
 }
 
 .cz-guard-item.del,
 .cz-guard-item.script {
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 .cz-guard-more {
@@ -2889,7 +2889,7 @@
   line-height: 1.55;
   background: var(--wash-red);
   border: 1px solid rgba(239, 128, 128, 0.35);
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 .cz-guard-note i {

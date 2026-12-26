@@ -58,7 +58,7 @@ function themeVariables(theme: 'light' | 'dark'): Record<string, string | boolea
   const muted = cssVar('--muted', text)
   const border = cssVar('--border', '#888')
   const border2 = cssVar('--border2', border)
-  const accent = cssVar('--accent', '#2676cc')
+  const accent = cssVar('--accent', '#1274de')
   // 节点底色用 accent 的 wash,而不是 --surface3:
   // 后者在浅色下是 #f1f3f9,而图表的卡片底是 #fafbfe —— 两者几乎同色,
   // 结果是「一张只剩几根细线的图」,节点本身看不见。

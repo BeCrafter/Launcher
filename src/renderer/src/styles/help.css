@@ -76,7 +76,7 @@
 
 .help-close:hover {
   background: var(--wash-red);
-  color: var(--red);
+  color: var(--red-ink);
   border-color: var(--red);
 }
 

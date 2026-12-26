@@ -679,7 +679,7 @@ body.light-theme .ai-main {
 
 .ai-bubble-file em {
   font-style: normal;
-  color: var(--yellow);
+  color: var(--yellow-ink);
   font-size: 9.5px;
 }
 
@@ -757,7 +757,7 @@ body.light-theme .ai-main {
   border-radius: 99px;
   background: var(--wash-blue);
   border: 1px solid rgba(96, 165, 250, 0.35);
-  color: var(--blue);
+  color: var(--blue-ink);
   font-size: 10.5px;
   font-family: 'SF Mono', Menlo, monospace;
   white-space: nowrap;
@@ -768,7 +768,7 @@ body.light-theme .ai-main {
 .ai-composer-chip.t-note {
   background: var(--wash-green);
   border-color: rgba(62, 207, 142, 0.35);
-  color: var(--green);
+  color: var(--green-ink);
 }
 
 /* 流式光标 */
@@ -933,7 +933,7 @@ body.light-theme .ai-main {
 }
 
 .ai-spin {
-  color: var(--cyan);
+  color: var(--cyan-ink);
   font-size: 10px;
   animation: spin 1s linear infinite;
   flex-shrink: 0;
@@ -1023,15 +1023,15 @@ body.light-theme .ai-main {
 }
 
 .ai-report-item.ok i {
-  color: var(--green);
+  color: var(--green-ink);
 }
 
 .ai-report-item.warn i {
-  color: var(--yellow);
+  color: var(--yellow-ink);
 }
 
 .ai-report-item.err i {
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 .ai-report-go {
@@ -1078,7 +1078,7 @@ body.light-theme .ai-main {
 .ai-cron-row .ai-cron-expr {
   font-family: 'SF Mono', Menlo, monospace;
   font-size: 10.5px;
-  color: var(--cyan);
+  color: var(--cyan-ink);
 }
 
 /* ── 授权卡 ── */
@@ -1110,7 +1110,7 @@ body.light-theme .ai-main {
 }
 
 .ai-appr-st.done {
-  color: var(--green);
+  color: var(--green-ink);
 }
 
 .ai-appr-st.cancelled {
@@ -1259,7 +1259,7 @@ body.light-theme .ai-main {
   border-radius: 99px;
   background: var(--wash-blue);
   border: 1px solid rgba(96, 165, 250, 0.35);
-  color: var(--blue);
+  color: var(--blue-ink);
   font-size: 10.5px;
   font-family: 'SF Mono', Menlo, monospace;
 }
@@ -1293,7 +1293,7 @@ body.light-theme .ai-main {
 .ai-composer-chip.auto-approve {
   background: var(--wash-green);
   border-color: rgba(62, 207, 142, 0.35);
-  color: var(--green);
+  color: var(--green-ink);
   font-family: inherit;
 }
 
@@ -1362,7 +1362,7 @@ body.light-theme .ai-main {
 }
 
 .ai-att-tag {
-  color: var(--yellow);
+  color: var(--yellow-ink);
   font-size: 9px;
 }
 
@@ -1578,7 +1578,7 @@ body.light-theme .ai-main {
 
 .ai-send.stop {
   background: var(--surface4);
-  color: var(--red);
+  color: var(--red-ink);
   box-shadow: none;
 }
 
@@ -1922,26 +1922,26 @@ body.light-theme .ai-main {
 }
 
 .ai-inline-x:hover {
-  color: var(--red);
+  color: var(--red-ink);
   background: var(--hover);
 }
 
 .ai-inline-ref.k-note {
   background: var(--wash-green);
   border-color: rgba(62, 207, 142, 0.35);
-  color: var(--green);
+  color: var(--green-ink);
 }
 
 .ai-inline-ref.k-agent {
   background: var(--wash-blue);
   border-color: rgba(96, 165, 250, 0.35);
-  color: var(--blue);
+  color: var(--blue-ink);
 }
 
 .ai-inline-ref.k-cron {
   background: var(--wash-yellow, rgba(238, 192, 77, 0.12));
   border-color: rgba(238, 192, 77, 0.35);
-  color: var(--yellow);
+  color: var(--yellow-ink);
 }
 
 .ai-inline-ref.k-skill {
@@ -1957,7 +1957,7 @@ body.light-theme .ai-main {
 
 .ai-inline-ref.k-missing {
   border-color: rgba(248, 113, 113, 0.4);
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 .ai-inline-ref.loading .ai-inline-label {
@@ -2231,11 +2231,11 @@ body.light-theme .ai-main {
 }
 
 .ai-ctx-card.warn .ai-ctx-card-pct {
-  color: var(--yellow);
+  color: var(--yellow-ink);
 }
 
 .ai-ctx-card.danger .ai-ctx-card-pct {
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 .ai-ctx-card-summary {
@@ -2257,7 +2257,7 @@ body.light-theme .ai-main {
 }
 
 .ai-ctx-card-summary .over {
-  color: var(--red);
+  color: var(--red-ink);
   flex-shrink: 0;
 }
 
@@ -2565,7 +2565,7 @@ body.light-theme .ai-main {
 }
 
 .ai-connect-icon {
-  color: var(--yellow);
+  color: var(--yellow-ink);
   font-size: 13px;
   flex-shrink: 0;
 }
@@ -2710,7 +2710,7 @@ body.light-theme .ai-main {
 }
 
 .ai-prov-key.ok {
-  color: var(--green);
+  color: var(--green-ink);
 }
 
 .ai-prov-key i {
@@ -2753,15 +2753,15 @@ body.light-theme .ai-main {
 }
 
 .ai-cfg-test-st.ok {
-  color: var(--green);
+  color: var(--green-ink);
 }
 
 .ai-cfg-test-st.fail {
-  color: var(--red);
+  color: var(--red-ink);
 }
 
 .ai-cfg-test-st.run {
-  color: var(--blue);
+  color: var(--blue-ink);
 }
 
 /* 模型行：输入框 + 预设快捷填入（OpenAI 兼容端点没有已知目录，只能给常见落脚点） */
@@ -2930,7 +2930,7 @@ body.light-theme .ai-main {
   color: var(--accent2);
 }
 
-.ai-plan-state.blocked { color: var(--yellow); }
+.ai-plan-state.blocked { color: var(--yellow-ink); }
 
 .ai-plan-target {
   display: flex;
@@ -2980,8 +2980,8 @@ body.light-theme .ai-main {
   line-height: 1.5;
 }
 
-.ai-plan-item i { font-size: 9px; margin-top: 3px; color: var(--green); }
-.ai-plan-section.risk .ai-plan-item i { color: var(--yellow); }
+.ai-plan-item i { font-size: 9px; margin-top: 3px; color: var(--green-ink); }
+.ai-plan-section.risk .ai-plan-item i { color: var(--yellow-ink); }
 .ai-plan-section.question .ai-plan-item i { color: var(--accent2); }
 
 .ai-plan-hint {

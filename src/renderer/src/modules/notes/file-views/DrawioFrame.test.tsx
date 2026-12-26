@@ -99,7 +99,7 @@ describe('configure 握手', () => {
     const config = configure?.config as { customCss: string }
     expect(config.customCss).toContain(':root:root')
     expect(config.customCss).toContain('color-scheme: dark;')
-    expect(config.customCss).toContain('--ge-panel-color: #151c26;')
+    expect(config.customCss).toContain('--ge-panel-color: #1b2028;')
     expect(container.querySelector('.drawio-loading')).not.toBeNull()
     expect(onReady).not.toHaveBeenCalled()
   })

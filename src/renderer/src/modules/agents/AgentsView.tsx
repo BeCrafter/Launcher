@@ -19,9 +19,9 @@ import type { AgentFilter, AgentStatusFilter } from '../../data/ports'
 
 // demo agents.js 分组元数据(icon/color/labelKey 逐字对应)
 const GROUP_META: Record<AgentScope, { icon: string; color: string; labelKey: string }> = {
-  user: { icon: 'fa-user', color: 'var(--blue)', labelKey: 'agents.group.user' },
-  system: { icon: 'fa-building', color: 'var(--yellow)', labelKey: 'agents.group.global' },
-  daemon: { icon: 'fa-server', color: 'var(--red)', labelKey: 'agents.group.daemon' }
+  user: { icon: 'fa-user', color: 'var(--blue-ink)', labelKey: 'agents.group.user' },
+  system: { icon: 'fa-building', color: 'var(--yellow-ink)', labelKey: 'agents.group.global' },
+  daemon: { icon: 'fa-server', color: 'var(--red-ink)', labelKey: 'agents.group.daemon' }
 }
 
 const FILTERS: { id: AgentFilter; icon: string; label?: string; labelKey?: string }[] = [
@@ -125,7 +125,7 @@ export function AgentsView(): React.JSX.Element {
         {/* 孤儿横幅(已加载但 plist 已不存在)不属于任何状态分组,只在状态不限时展示 */}
         {missingPlists.length > 0 && statusFilter === 'all' && (
           <div id="missingPlistsBanner" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--yellow)' }}>
+            <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--yellow-ink)' }}>
               <i className="fa-solid fa-triangle-exclamation" style={{ marginRight: 6 }} />
               {t('agents.missing.title')}
             </div>
@@ -133,7 +133,7 @@ export function AgentsView(): React.JSX.Element {
               .filter((m) => filter === 'all' || filter === m.scope)
               .map((m) => (
                 <div className="invalid-plist-row" key={`${m.scope}:${m.label}`}>
-                  <i className="fa-solid fa-unlink invalid-icon" style={{ color: 'var(--yellow)' }} />
+                  <i className="fa-solid fa-unlink invalid-icon" style={{ color: 'var(--yellow-ink)' }} />
                   <div className="invalid-info">
                     <div className="invalid-path">
                       {m.label}

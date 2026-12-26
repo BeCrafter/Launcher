@@ -31,7 +31,7 @@ export function FilterCounts({
   return (
     <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
       <span style={{ fontSize: 10.5, color: 'var(--dim)' }}>
-        <span id="runningCount" style={{ color: 'var(--green)', fontWeight: 700 }}>
+        <span id="runningCount" style={{ color: 'var(--green-ink)', fontWeight: 700 }}>
           {running}
         </span>{' '}
         <span>{t('filter.runningSep')}</span>

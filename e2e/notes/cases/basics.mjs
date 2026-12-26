@@ -751,7 +751,7 @@ export default [
       const focused = await read()
       ok(
         focused.borderColor.includes(focused.accentRgb) &&
-          (focused.accentRgb === '74, 152, 230' || focused.accentRgb === '38, 118, 204'),
+          (focused.accentRgb === '114, 176, 243' || focused.accentRgb === '18, 116, 222'),
         `聚焦时边框应变为晴空冰蓝强调色(${focused.accentRgb}),实际 ${focused.borderColor}`
       )
 

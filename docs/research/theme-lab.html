@@ -1,0 +1,685 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Launcher 主题工作台</title>
+<style>
+  :root {
+    --lab-bg: #eef2f6;
+    --lab-ink: #243044;
+    --lab-muted: #5d6d82;
+    --lab-line: rgba(36, 48, 68, 0.12);
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+    --mono: "SF Mono", ui-monospace, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--lab-bg); color: var(--lab-ink); font: 13px/1.45 var(--font); }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  .top {
+    position: sticky; top: 0; z-index: 8;
+    display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center;
+    padding: 10px 14px; background: rgba(255,255,255,.94);
+    border-bottom: 1px solid var(--lab-line); backdrop-filter: blur(10px);
+  }
+  h1 { margin: 0; font-size: 16px; }
+  .top p { margin: 0; color: var(--lab-muted); flex: 1 1 240px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .controls label { display: flex; gap: 6px; align-items: center; color: var(--lab-muted); }
+  .controls select, .controls button, .tuner input[type="text"], .tuner input[type="number"] {
+    border: 1px solid var(--lab-line); background: #fff; border-radius: 8px; padding: 5px 8px;
+  }
+  .controls button { cursor: pointer; }
+  .layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); }
+  .tuner { padding: 12px; background: #fff; border-right: 1px solid var(--lab-line); }
+  .tuner h2, .block h2 { margin: 12px 0 6px; font-size: 12px; color: var(--lab-muted); letter-spacing: .03em; }
+  .swatch { display: grid; grid-template-columns: 28px 78px 1fr; gap: 6px; align-items: center; margin: 4px 0; }
+  .swatch input[type="color"] { width: 28px; height: 22px; padding: 0; border: 0; background: none; }
+  .swatch input[type="text"], .swatch input[type="number"] { width: 100%; font-family: var(--mono); font-size: 11px; }
+  .checks { margin-top: 10px; padding: 8px; border-radius: 8px; background: #f6f8fb; font-size: 12px; }
+  .checks .bad { color: #b42318; }
+  .checks .ok { color: #1f7a4d; }
+  .stage { padding: 14px; display: grid; gap: 12px; }
+  .jump { display: flex; flex-wrap: wrap; gap: 6px; }
+  .jump a { color: var(--lab-muted); text-decoration: none; padding: 3px 8px; border-radius: 99px; background: #fff; border: 1px solid var(--lab-line); }
+  .preview {
+    color: var(--text);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    overflow: hidden;
+  }
+  .shell { display: grid; grid-template-columns: 168px minmax(0, 1fr); min-height: 520px; }
+  .sidebar { background: var(--surface); border-right: 1px solid var(--border); padding: 10px 8px; display: flex; flex-direction: column; gap: 2px; }
+  .brand { display: flex; gap: 8px; align-items: center; padding: 4px 8px 10px; font-weight: 650; }
+  .logo { width: 18px; height: 18px; border-radius: 6px; background: var(--brand-grad); }
+  .nav-section { padding: 8px 8px 2px; color: var(--dim); font-size: 11px; }
+  .nav-item { padding: 6px 8px; border-radius: 7px; color: var(--muted); }
+  .nav-item.on { background: var(--wash-accent); color: var(--text); }
+  .nav-badge { float: right; color: var(--accent2); font-size: 11px; }
+  .main { display: flex; flex-direction: column; min-width: 0; background: var(--surface); }
+  .topbar { display: flex; gap: 8px; align-items: center; padding: 8px 12px; background: var(--bg); border-bottom: 1px solid var(--border); }
+  .crumb { color: var(--muted); }
+  .search { flex: 1; border: 1px solid var(--border2); background: var(--surface); border-radius: 8px; padding: 6px 8px; color: var(--dim); }
+  .topbar-btn, .btn, .act-btn {
+    border: 1px solid transparent; border-radius: 8px; padding: 5px 9px; background: var(--surface3); color: var(--text);
+  }
+  .btn.primary, .notes-new-btn { background: var(--accent); color: var(--accent-fg); }
+  .btn.ghost { background: transparent; border-color: var(--border2); }
+  .btn.danger { background: var(--wash-red); color: var(--red); }
+  .content { padding: 12px; display: grid; gap: 12px; }
+  .block { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .field, .f-input, .settings-select {
+    border: 1px solid var(--border2); background: var(--surface); color: var(--text);
+    border-radius: 8px; padding: 6px 8px; min-width: 120px;
+  }
+  .toggle { width: 32px; height: 18px; border-radius: 99px; background: var(--accent); position: relative; display: inline-block; }
+  .toggle i { position: absolute; top: 2px; right: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--accent-fg); }
+  .toggle.off { background: var(--toggle-off-track); border: 1px solid var(--toggle-off-border); }
+  .toggle.off i { right: auto; left: 2px; background: var(--surface); }
+  .chip, .tag, .pill {
+    display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 99px;
+    background: var(--wash-accent); color: var(--accent2); font-size: 12px;
+  }
+  .pill.ok { background: var(--wash-green); color: var(--green-ink); }
+  .pill.warn { background: var(--wash-yellow); color: var(--yellow-ink); }
+  .pill.bad { background: var(--wash-red); color: var(--red-ink); }
+  .pill.info { background: var(--wash-blue); color: var(--blue-ink); }
+  .pill.cyan { background: var(--wash-cyan); color: var(--cyan-ink); }
+  .pill.brew { background: var(--wash-brew); color: var(--brew-ink); }
+  .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .ov-card, .agent-col-card, .svc-col-card, .stat-card, .cron-col-card, .pf-card, .ai-skill-card, .ai-prov-card {
+    border: 1px solid var(--border); background: var(--surface2); border-radius: 10px; padding: 8px 10px;
+  }
+  .ov-card-title, .svc-name, .ai-skill-card-name { font-weight: 650; }
+  .ov-card-desc, .svc-meta, .muted { color: var(--muted); }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); display: inline-block; }
+  .notes {
+    display: grid; grid-template-columns: 168px minmax(0, 1fr); min-height: 360px;
+    border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--surface);
+  }
+  .notes-rail { background: var(--surface); border-right: 1px solid var(--border); padding: 8px; }
+  .notes-rail-search { width: 100%; margin-bottom: 6px; }
+  .notes-file-row, .notes-folder-row { padding: 5px 7px; border-radius: 6px; color: var(--muted); }
+  .notes-file-row.on { background: var(--wash-accent); color: var(--text); }
+  .notes-doc { position: relative; padding: 12px 14px 14px 36px; background: var(--surface); }
+  .notes-editor-pane { background: var(--editor-bg); padding: 10px; border-radius: 8px; font-family: var(--mono); font-size: 12px; color: var(--text); }
+  .cm-block-type {
+    position: absolute; left: 8px; top: 42px; width: 22px; height: 22px;
+    display: grid; place-items: center; border-radius: 6px;
+    border: 1px solid var(--border); background: var(--surface3); color: var(--muted);
+  }
+  .preview[data-handle="accent"] .cm-block-type { color: var(--accent2); border-color: transparent; background: transparent; }
+  .md-h1 { margin: 0 0 8px; font-size: 20px; }
+  .md-p { margin: 0 0 6px; }
+  .md-link { color: var(--accent2); }
+  .md-quote { margin: 8px 0; padding: 4px 10px; border-left: 3px solid var(--border2); color: var(--muted); }
+  .task { display: flex; gap: 8px; margin: 5px 0; }
+  .md-task-box {
+    width: 13px; height: 13px; margin-top: 3px; flex: none; border-radius: 3px;
+    border: 1.5px solid var(--border2); background: var(--surface); position: relative;
+  }
+  .preview[data-task="solid"] .md-task-box.is-checked { background: var(--accent); border-color: var(--accent); }
+  .preview[data-task="solid"] .md-task-box.is-checked::after { border-color: var(--accent-fg); }
+  .preview[data-task="soft"] .md-task-box.is-checked {
+    background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+    border-color: var(--accent); color: var(--accent2);
+  }
+  .md-task-box.is-checked::after {
+    content: ""; position: absolute; left: 3px; top: 1px; width: 5px; height: 8px;
+    border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(40deg);
+  }
+  .md-callout {
+    position: relative; margin: 8px 0; padding: 8px 10px; border-radius: 8px;
+    border: 1px solid color-mix(in srgb, var(--callout, var(--blue)) 34%, transparent);
+    border-left: 3px solid var(--callout, var(--blue));
+    background: var(--callout-bg, var(--wash-blue));
+  }
+  .md-callout b { color: var(--callout-ink, var(--blue-ink)); }
+  .md-callout-note { --callout: var(--blue); --callout-ink: var(--blue-ink); --callout-bg: var(--wash-blue); }
+  .md-callout-tip { --callout: var(--green); --callout-ink: var(--green-ink); --callout-bg: var(--wash-green); }
+  .md-callout-important { --callout: var(--accent2); --callout-ink: var(--accent2); --callout-bg: var(--wash-accent); }
+  .md-callout-warning { --callout: var(--yellow); --callout-ink: var(--yellow-ink); --callout-bg: var(--wash-yellow); }
+  .md-callout-caution { --callout: var(--red); --callout-ink: var(--red-ink); --callout-bg: var(--wash-red); }
+  .live-module-ring { position: absolute; inset: -4px; border-radius: 10px; pointer-events: none; }
+  .preview[data-ring="solid"] .live-module-ring { outline: 2px solid var(--accent2); outline-offset: 1px; }
+  .preview[data-ring="soft"] .live-module-ring { outline: 1.5px solid color-mix(in srgb, var(--accent) 45%, transparent); }
+  .live-module-delete {
+    position: absolute; top: -8px; right: -8px; width: 20px; height: 20px; border-radius: 6px;
+    display: grid; place-items: center; background: var(--surface); font-size: 11px;
+  }
+  .preview[data-ring="solid"] .live-module-delete { border: 1px solid var(--accent2); color: var(--accent2); }
+  .preview[data-ring="soft"] .live-module-delete { border: 1px solid var(--border2); color: var(--muted); }
+  .md-code-block { margin-top: 8px; border-radius: 8px; overflow: hidden; background: var(--code-bg); }
+  .md-code-bar { padding: 4px 8px; background: var(--code-bar); color: var(--muted); font-size: 11px; }
+  .md-code { padding: 8px; font-family: var(--mono); font-size: 12px; }
+  .tk-keyword { color: var(--accent2); }
+  .tk-string { color: var(--green-ink); }
+  .md-code-inline, .syn { color: var(--syn-code-fg); background: var(--syn-code-bg); border-radius: 4px; padding: 0 4px; }
+  table.md-table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  .md-table th, .md-table td { border-bottom: 1px solid var(--border); padding: 5px 4px; text-align: left; }
+  .views { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .notes-today-hero, .notes-kanban-col, .notes-cal-day, .sticky-wall-card {
+    border: 1px solid var(--border); background: var(--surface2); border-radius: 10px; padding: 8px;
+  }
+  .notes-kanban { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .notes-kanban-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px; margin-top: 6px; }
+  .notes-gantt-bar { height: 10px; border-radius: 99px; background: var(--accent); width: 62%; }
+  .notes-gantt-today-line { width: 2px; height: 28px; background: var(--red); }
+  .notes-prop-chip { display: inline-flex; gap: 4px; padding: 2px 6px; border-radius: 6px; background: var(--surface3); }
+  .theme-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .theme-card-item { border: 1px solid var(--border); border-radius: 10px; padding: 8px; background: var(--surface2); }
+  .theme-card-item.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--wash-accent); }
+  .accent-swatches { display: flex; gap: 6px; }
+  .accent-swatch-dot { width: 16px; height: 16px; border-radius: 50%; background: var(--accent); }
+  .ai { display: grid; grid-template-columns: 140px 1fr; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .ai-rail { background: var(--surface); border-right: 1px solid var(--border); padding: 8px; }
+  .ai-rail-item { padding: 5px 6px; border-radius: 6px; color: var(--muted); }
+  .ai-rail-item.on { background: var(--wash-accent); color: var(--text); }
+  .ai-main { padding: 8px; display: grid; gap: 8px; background: var(--bg); }
+  .ai-bubble { max-width: 86%; padding: 7px 9px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); }
+  .ai-bubble.me { margin-left: auto; background: var(--wash-accent); }
+  .ai-composer-box { border: 1px solid var(--border2); background: var(--surface); border-radius: 10px; padding: 8px; }
+  .ai-send { background: var(--accent); color: var(--accent-fg); border: 0; border-radius: 8px; padding: 4px 8px; }
+  .ai-appr { border: 1px solid var(--border); background: var(--surface2); border-radius: 8px; padding: 8px; }
+  .command-panel, .menu, .modal-box, .help-box, .drawer, .quick-note {
+    background: var(--menu-bg); border: 1px solid var(--border2); border-radius: 12px;
+    box-shadow: var(--toast-shadow);
+  }
+  .command-panel { padding: 8px; }
+  .command-item { padding: 6px 8px; border-radius: 7px; }
+  .command-item.on { background: var(--wash-accent); }
+  .command-kbd { color: var(--dim); font-family: var(--mono); font-size: 11px; }
+  .overlays { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .modal-hdr, .drawer-hdr, .help-hd, .quick-note-head { padding: 8px 10px; border-bottom: 1px solid var(--border); font-weight: 650; }
+  .modal-body, .drawer-body, .help-body, .quick-note-body { padding: 8px 10px; }
+  .quick-note { border-top: 3px solid var(--accent); }
+  .toast {
+    display: inline-flex; gap: 8px; padding: 8px 10px; border-radius: 10px;
+    background: var(--toast-bg); border: 1px solid var(--toast-border); box-shadow: var(--toast-shadow);
+  }
+  .cz-tabs, .svc-page-tabs, .help-tabs, .notes-views-tabs { display: flex; gap: 4px; }
+  .cz-tab, .notes-views-tab, .help-tab { padding: 4px 8px; border-radius: 7px; color: var(--muted); }
+  .cz-tab.on, .notes-views-tab.on, .help-tab.on { background: var(--wash-accent); color: var(--text); }
+  .cz-diff { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-family: var(--mono); font-size: 11px; }
+  .cz-diff .del { background: var(--wash-red); }
+  .cz-diff .add { background: var(--wash-green); }
+  .cz-banner { padding: 6px 8px; border-radius: 8px; background: var(--wash-yellow); color: var(--yellow-ink); }
+  .pf-status-pill-running { background: var(--wash-green); color: var(--green-ink); }
+  .pf-status-pill-error { background: var(--wash-red); color: var(--red-ink); }
+  .filter-bar { display: flex; gap: 6px; padding: 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
+  .empty-state { padding: 16px; text-align: center; color: var(--muted); border: 1px dashed var(--border2); border-radius: 10px; }
+  .skeleton { height: 10px; border-radius: 99px; background: var(--surface3); margin: 6px 0; }
+  .statusbar {
+    display: flex; justify-content: space-between; padding: 6px 10px;
+    background: var(--statusbar-bg); border-top: 1px solid var(--statusbar-border);
+    box-shadow: var(--statusbar-shadow); color: var(--muted); font-size: 12px;
+  }
+  .derived { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 10px; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  pre { margin: 0; white-space: pre-wrap; font: 11px/1.4 var(--mono); }
+  .split { display: grid; grid-template-columns: 1.2fr .8fr; gap: 8px; }
+  @media (max-width: 1100px) {
+    .layout, .shell, .notes, .cards, .views, .overlays, .split, .ai, .theme-cards { grid-template-columns: 1fr; }
+    .tuner { border-right: 0; border-bottom: 1px solid var(--lab-line); }
+  }
+</style>
+</head>
+<body>
+  <header class="top">
+    <h1>Launcher 主题工作台</h1>
+    <p>优化稿又加艳了一档：主色更饱和，底板带一点主题色，状态色的底和边更明显。小字仍用加深后的同色，保证能看清。软件本身还没改，等你定稿再落进去。此页不进安装包。</p>
+    <div class="controls">
+      <label>色系 <select id="palette"></select></label>
+      <label>明暗 <select id="shade"><option value="light">浅色</option><option value="dark">深色</option></select></label>
+      <label>来源 <select id="source"><option value="proposed">优化稿</option><option value="current">现在</option><option value="custom">自定义</option></select></label>
+      <label>勾选 <select id="task"><option value="soft">轻选</option><option value="solid">实心</option></select></label>
+      <label>选中框 <select id="ring"><option value="soft">细线</option><option value="solid">实线</option></select></label>
+      <label>块手柄 <select id="handle"><option value="neutral">中性</option><option value="accent">强调色</option></select></label>
+      <button id="reset" type="button">恢复优化稿</button>
+      <button id="save" type="button">存为自定义</button>
+      <button id="copy" type="button">复制 JSON</button>
+      <button id="download" type="button">下载 JSON</button>
+    </div>
+  </header>
+  <div class="layout">
+    <aside class="tuner" id="tuner"></aside>
+    <main class="stage">
+      <nav class="jump">
+        <a href="#shell">窗口</a><a href="#controls">控件</a><a href="#cards">卡片</a><a href="#notes">笔记</a><a href="#views">笔记视图</a><a href="#settings">设置</a><a href="#ai">AI</a><a href="#overlay">浮层</a><a href="#ops">服务与配置</a><a href="#tokens">全部变量</a>
+      </nav>
+      <div class="preview" id="preview" data-task="soft" data-ring="soft" data-handle="neutral">
+        <div class="shell" id="shell">
+          <aside class="sidebar">
+            <div class="brand"><span class="logo"></span>Launcher</div>
+            <div class="nav-section">工作</div>
+            <div class="nav-item on">笔记 <span class="nav-badge">12</span></div>
+            <div class="nav-item">AI</div>
+            <div class="nav-item">服务</div>
+            <div class="nav-item">端口转发</div>
+            <div class="nav-item">定时任务</div>
+            <div class="nav-item">配置同步</div>
+            <div class="nav-item">设置</div>
+          </aside>
+          <section class="main">
+            <div class="topbar">
+              <span class="crumb">笔记 / 随手记</span>
+              <div class="search">搜索笔记、命令</div>
+              <button class="topbar-btn" type="button">命令</button>
+              <button class="btn primary notes-new-btn" type="button">新建</button>
+            </div>
+            <div class="content">
+              <section class="block" id="controls">
+                <h2>控件</h2>
+                <div class="row">
+                  <button class="btn primary" type="button">主要</button>
+                  <button class="btn" type="button">次要</button>
+                  <button class="btn ghost" type="button">幽灵</button>
+                  <button class="btn danger" type="button">删除</button>
+                  <button class="act-btn" type="button">操作</button>
+                  <span class="toggle"><i></i></span>
+                  <span class="toggle off"><i></i></span>
+                </div>
+                <div class="row" style="margin-top:8px">
+                  <input class="f-input" value="输入框">
+                  <select class="settings-select"><option>浅色</option><option>深色</option></select>
+                  <span class="chip">标签</span>
+                  <span class="pill ok">正常</span>
+                  <span class="pill warn">注意</span>
+                  <span class="pill bad">失败</span>
+                  <span class="pill info">信息</span>
+                  <span class="pill cyan">同步</span>
+                  <span class="pill brew">构建</span>
+                </div>
+                <div class="filter-bar" style="margin-top:8px"><span class="chip">全部</span><span class="muted">筛选栏</span></div>
+              </section>
+
+              <section class="block" id="cards">
+                <h2>卡片</h2>
+                <div class="cards">
+                  <article class="ov-card"><div class="ov-card-title">概览</div><div class="ov-card-desc">今日待办 3</div></article>
+                  <article class="agent-col-card"><div class="svc-name"><span class="status-dot"></span> 代理</div><div class="svc-meta">运行中</div></article>
+                  <article class="svc-col-card"><div class="svc-name">本地服务</div><div class="svc-meta">127.0.0.1:5173</div></article>
+                  <article class="stat-card"><div class="muted">统计</div><div>28</div></article>
+                  <article class="cron-col-card"><div class="svc-name">备份</div><div class="muted">每天 02:00</div></article>
+                  <article class="pf-card"><div class="svc-name">转发</div><span class="pill pf-status-pill-running">运行</span> <span class="pill pf-status-pill-error">错误</span></article>
+                </div>
+              </section>
+
+              <section class="block" id="notes">
+                <h2>笔记</h2>
+                <div class="notes">
+                  <div class="notes-rail">
+                    <input class="field notes-rail-search" value="搜索">
+                    <div class="notes-folder-row">日常</div>
+                    <div class="notes-file-row on">随手记.md</div>
+                    <div class="notes-file-row">工作看板</div>
+                    <div class="notes-file-row">画板.excal</div>
+                  </div>
+                  <div class="notes-doc">
+                    <div class="cm-block-type">¶</div>
+                    <h1 class="md-h1">261113</h1>
+                    <p class="md-p">正文保持柔和，不回到纯黑。<a class="md-link" href="#notes">链接</a> 和 <code class="md-code-inline">inline</code></p>
+                    <div class="md-quote">引用文字</div>
+                    <div class="task"><span class="md-task-box"></span><span>未完成</span></div>
+                    <div class="task"><span class="md-task-box is-checked"></span><span>已完成</span></div>
+                    <div class="md-callout md-callout-note"><b>备注</b><div>普通说明</div></div>
+                    <div class="md-callout md-callout-tip"><b>提示</b><div>可以这样做</div></div>
+                    <div class="md-callout md-callout-important"><div class="live-module-ring"></div><div class="live-module-delete">×</div><b>重要</b><div>当前选中的块</div></div>
+                    <div class="md-callout md-callout-warning"><b>注意</b><div>需要确认</div></div>
+                    <div class="md-callout md-callout-caution"><b>警告</b><div>可能丢失</div></div>
+                    <div class="md-code-block"><div class="md-code-bar">js</div><div class="md-code"><span class="tk-keyword">const</span> theme = <span class="tk-string">"sky"</span></div></div>
+                    <table class="md-table"><tr><th>名称</th><th>状态</th></tr><tr><td>同步</td><td>空闲</td></tr></table>
+                    <div class="notes-editor-pane" style="margin-top:8px"># 源码编辑区使用 editor-bg</div>
+                  </div>
+                </div>
+              </section>
+
+              <section class="block" id="views">
+                <h2>笔记视图</h2>
+                <div class="notes-views-tabs"><span class="notes-views-tab on">今天</span><span class="notes-views-tab">看板</span><span class="notes-views-tab">日历</span><span class="notes-views-tab">甘特</span></div>
+                <div class="views" style="margin-top:8px">
+                  <div class="notes-today-hero"><b>今天</b><div class="muted">3 篇笔记 · 2 个任务</div></div>
+                  <div class="notes-kanban"><div class="notes-kanban-col">待办<div class="notes-kanban-card">整理主题</div></div><div class="notes-kanban-col">完成<div class="notes-kanban-card">画板边框</div></div></div>
+                  <div class="notes-cal-day"><b>13</b><div class="chip">日记</div></div>
+                  <div><div class="row"><div class="notes-gantt-bar"></div><div class="notes-gantt-today-line"></div></div><div class="notes-prop-chip"><span class="muted">状态</span><span>进行中</span></div></div>
+                </div>
+                <div class="row" style="margin-top:8px">
+                  <div class="sticky-wall-card">便签墙</div>
+                  <div class="empty-state" style="flex:1">空状态</div>
+                </div>
+                <div class="skeleton"></div><div class="skeleton" style="width:70%"></div>
+              </section>
+
+              <section class="block" id="settings">
+                <h2>设置</h2>
+                <div class="theme-cards">
+                  <div class="theme-card-item on">跟随系统</div>
+                  <div class="theme-card-item">浅色</div>
+                  <div class="theme-card-item">深色</div>
+                </div>
+                <div class="row" style="margin-top:8px"><span class="muted">主题色</span><div class="accent-swatches"><span class="accent-swatch-dot"></span><span class="accent-swatch-dot" style="opacity:.55"></span></div></div>
+                <div class="row" style="margin-top:8px"><span>开机启动</span><span class="toggle"><i></i></span></div>
+              </section>
+
+              <section class="block" id="ai">
+                <h2>AI</h2>
+                <div class="ai">
+                  <div class="ai-rail"><div class="ai-rail-item on">新对话</div><div class="ai-rail-item">主题调整</div></div>
+                  <div class="ai-main">
+                    <div class="ai-bubble me">把底板再亮一些</div>
+                    <div class="ai-bubble">浅色底板已提亮，正文仍保持柔和。</div>
+                    <div class="ai-appr">待确认命令 <code>npm test</code></div>
+                    <div class="cards"><div class="ai-skill-card"><div class="ai-skill-card-name">技能</div><div class="muted">整理笔记</div></div><div class="ai-prov-card"><div class="ai-skill-card-name">模型</div><div class="muted">已连接</div></div></div>
+                    <div class="ai-composer-box row"><span class="muted" style="flex:1">输入消息</span><button class="ai-send" type="button">发送</button></div>
+                  </div>
+                </div>
+              </section>
+
+              <section class="block" id="overlay">
+                <h2>浮层</h2>
+                <div class="overlays">
+                  <div class="command-panel"><div class="search">跳转到…</div><div class="command-item on">打开设置 <span class="command-kbd">⌘,</span></div><div class="command-item">新建笔记</div></div>
+                  <div><div class="toast">已切换主题</div><div class="menu" style="margin-top:8px;padding:6px"><div class="command-item on">跟随系统</div><div class="command-item">浅色</div></div></div>
+                  <div class="modal-box"><div class="modal-hdr">确认</div><div class="modal-body">删除这篇笔记？</div></div>
+                  <div class="drawer"><div class="drawer-hdr">编辑</div><div class="drawer-body"><input class="field" value="名称"></div></div>
+                  <div class="help-box"><div class="help-hd">帮助</div><div class="help-tabs" style="padding:6px 10px"><span class="help-tab on">快捷键</span><span class="help-tab">说明</span></div><div class="help-body">命令面板</div></div>
+                  <div class="quick-note"><div class="quick-note-head">快速便签</div><div class="quick-note-body">跟随当前主题</div></div>
+                </div>
+              </section>
+
+              <section class="block" id="ops">
+                <h2>服务与配置</h2>
+                <div class="cz-tabs"><span class="cz-tab on">文件</span><span class="cz-tab">差异</span><span class="cz-tab">历史</span></div>
+                <div class="cz-banner" style="margin-top:8px">有未提交的配置</div>
+                <div class="cz-diff" style="margin-top:8px"><div class="del">- old</div><div class="add">+ new</div></div>
+                <div class="split" style="margin-top:8px">
+                  <div class="pf-card"><div class="svc-name">SSH 转发</div><div class="muted">本地 8080 → 远端 80</div></div>
+                  <div class="cron-col-card"><div class="svc-name">日志</div><div class="muted">最近一次成功</div></div>
+                </div>
+              </section>
+
+              <section class="block" id="tokens">
+                <h2>派生变量</h2>
+                <div class="derived" id="derived"></div>
+              </section>
+            </div>
+            <div class="statusbar"><span id="status-left">晴空蓝</span><span id="status-right">accent</span></div>
+          </section>
+        </div>
+      </div>
+      <section class="block"><h2>导出</h2><pre id="json"></pre></section>
+      <section class="block"><h2>覆盖范围</h2><p class="muted">layout、app-chrome、base、views、settings、drawer、command-palette、quick-note、help、ai、chezmoi、notes、notes-views、notes-today、notes-properties、notes-gantt、editor-live。画板选中框沿用主题主色，不在此页重绘画布引擎。</p></section>
+    </main>
+  </div>
+<script>
+const NAMES = { sky: "晴空蓝", azure: "苹果宝蓝", mist: "冰川雾蓝", teal: "海盐青", slate: "石板", violet: "暮紫" };
+const HEX_KEYS = ["bg","surface","surface2","surface3","surface4","editorBg","panelWeak","text","muted","dim","accent","accent2","accentFg","gradEnd","green","yellow","red","blue","cyan","orange","brew"];
+const CURRENT = {
+  sky: {
+    light: spec("#f5f7fa","#ffffff","#f8fafc","#edf2f7","#e2e9f2","#e7eef6","#edf2f7","#3f5570","#61768f","#92a3b7","48, 70, 98","#2676cc","#1d62b0","#ffffff","#5aa5e8",0.095,0.22,"#228b64","#b07d22","#c85050","#346eb3","#1e8598","#c47430","#be6d2a"),
+    dark: spec("#0f141c","#151c26","#1c2533","#243042","#2d3b50","#111721","#141a24","#d8e1ee","#899bb1","#55657b","190, 215, 250","#4a98e6","#7cb7ef","#0c1623","#7cb7ef",0.14,0.30,"#45be88","#deb652","#e07b7b","#679fd9","#49b6c4","#df9254","#db8442")
+  },
+  azure: {
+    light: spec("#f5f6f9","#ffffff","#f8f9fc","#eef0f6","#e3e7f0","#e8ecf5","#eef1f7","#435473","#63738f","#94a1b7","52, 68, 98","#1a68c7","#1354a6","#ffffff","#4c96eb",0.095,0.22,"#218b64","#b07c20","#c94f52","#2d68b8","#1e849a","#c47330","#be6c2a"),
+    dark: spec("#0f1117","#161922","#1e222e","#262c3b","#30374a","#12151d","#151821","#dadfe9","#8b95ab","#576075","198, 210, 240","#428ee3","#75aff0","#0a1526","#75aff0",0.145,0.30,"#44be88","#deb652","#e0797b","#669ce0","#48b5c6","#df9254","#db8442")
+  },
+  mist: {
+    light: spec("#f4f6fa","#ffffff","#f7f9fc","#edf1f7","#e2e8f2","#e7edf6","#edf1f7","#42556e","#63768f","#96a5b9","54, 72, 98","#4175bc","#315e9e","#ffffff","#7aa5dc",0.10,0.22,"#2b8a6b","#ac7e2b","#c2575b","#4373b3","#2b8496","#be7639","#b87032"),
+    dark: spec("#10131a","#171c26","#1f2634","#273042","#313c52","#121720","#151a24","#d8e0ec","#8c9ab0","#58667d","196, 212, 240","#6899d4","#92b8e6","#0e1724","#92b8e6",0.145,0.28,"#4cb98c","#d8b45a","#db8082","#719fd6","#54b2c2","#da945b","#d5894a")
+  },
+  teal: {
+    light: spec("#f3f8f8","#ffffff","#f6fafa","#eaf3f3","#deeaea","#e4efef","#eaf3f3","#35595f","#577a80","#8da7ac","42, 78, 84","#178291","#116a78","#ffffff","#4bb0bd",0.10,0.22,"#208a66","#ae7e24","#c65353","#3172a8","#178291","#c27534","#bc6e2d"),
+    dark: spec("#0c1416","#121e21","#18282c","#203439","#294248","#0f181b","#111b1e","#d5e5e8","#83a1a6","#4f6d72","180, 224, 230","#48b3c2","#75ccd8","#09181b","#75ccd8",0.145,0.30,"#45be8c","#dcb654","#df7d7d","#65a0d4","#4cc0cf","#de9355","#d98744")
+  },
+  slate: {
+    light: spec("#f5f6f8","#ffffff","#f8f9fb","#eef0f4","#e3e6ec","#e8ebf0","#eef0f4","#465466","#687586","#98a2af","58, 70, 86","#4a7096","#395a7c","#ffffff","#7a9ec2",0.10,0.22,"#2d8566","#a87d2c","#be585a","#46709e","#2e8090","#b9763c","#b37035"),
+    dark: spec("#101317","#171b21","#1f242c","#272e38","#313946","#13161c","#161a20","#d9dfe7","#8c96a4","#58626f","200, 210, 224","#7196bc","#9ab7d4","#0e151d","#9ab7d4",0.15,0.28,"#50b48a","#d4b25e","#d68183","#739bc4","#59adb9","#d4945e","#cf894d")
+  },
+  violet: {
+    light: spec("#f6f7fb","#ffffff","#fafbfe","#f1f3f9","#e9ecf4","#e6eaf4","#eef0f5","#4a5173","#6b7291","#9ca2bb","58, 66, 98","#6a58e0","#5544c4","#ffffff","#60a5fa",0.105,0.22,"#1f9d6b","#b58324","#d05656","#3d7fd6","#1f9bb3","#cf7b34","#c9722d"),
+    dark: spec("#0e0e17","#151522","#1d1d2e","#252538","#2e2e44","#0f0f1a","#141420","#dedef0","#8e8ea8","#535372","215, 215, 245","#8779e8","#afa4f5","#0e0d1a","#6aa7f0",0.15,0.32,"#3ecf8e","#eec04d","#ef8080","#6aa7f0","#45cbe0","#f09a55","#ef8840")
+  }
+};
+const PROPOSED = {
+  sky: {
+    light: spec("#f3f8fe","#ffffff","#f5f9fd","#e8f2fb","#d7e8f8","#f4f9fe","#eef5fc","#3c5470","#5c738c","#8ea0b4","48, 70, 98","#1274de","#0f62c4","#ffffff","#3d9ef5",0.18,0.28,"#12b35a","#e0a106","#ef3b30","#1a7aef","#06a8bc","#f08a12","#ef6a1a"),
+    dark: spec("#121c2c","#182436","#203044","#2a3c54","#354a66","#152033","#172436","#e2eaf4","#9aadc2","#6a7d94","190, 215, 250","#72b0f3","#a3ccf8","#0c1623","#8ec4f8",0.22,0.34,"#3ee08f","#f0c43a","#ff8d86","#6aafff","#3ad4e6","#f0a24a","#f08a4a")
+  },
+  azure: {
+    light: spec("#f2f7fe","#ffffff","#f4f8fd","#e7f0fb","#d6e4f8","#f3f8fe","#edf4fc","#3f5270","#5e728d","#90a0b4","52, 68, 98","#1e70ed","#145dcc","#ffffff","#3d96f6",0.18,0.28,"#12b35a","#e0a106","#ef3b30","#1e70ed","#06a8bc","#f08a12","#ef6a1a"),
+    dark: spec("#121826","#182033","#212a40","#2b3650","#364260","#151c2c","#171f30","#e4e9f4","#9aa6bc","#6c768c","198, 210, 240","#72aaf3","#a4c8f8","#0a1526","#8cbcf8",0.22,0.34,"#3ee08f","#f0c43a","#ff8d86","#72aaf3","#3ad4e6","#f0a24a","#f08a4a")
+  },
+  mist: {
+    light: spec("#f3f8fd","#ffffff","#f5f9fc","#e9f1f9","#d9e6f4","#f4f9fd","#eef5fb","#3e536c","#5d738c","#90a2b6","54, 72, 98","#1b75db","#155fb8","#ffffff","#4a96e6",0.17,0.26,"#12b35a","#e0a106","#ef3b30","#1b75db","#06a8bc","#f08a12","#ef6a1a"),
+    dark: spec("#141c2a","#1b2536","#243044","#2e3c54","#3a4a66","#172030","#192434","#e2eaf4","#9aabc0","#6c7c94","196, 212, 240","#74b0ee","#a4c8f2","#0e1724","#8ebef2",0.20,0.32,"#3ee08f","#f0c43a","#ff8d86","#74b0ee","#3ad4e6","#f0a24a","#f08a4a")
+  },
+  teal: {
+    light: spec("#f1faf9","#ffffff","#f4fbfa","#e5f4f3","#d3ecea","#f2faf9","#ebf6f5","#31585e","#54787e","#86a4a8","42, 78, 84","#128294","#0c6a78","#ffffff","#2ec4d4",0.18,0.28,"#12b35a","#e0a106","#ef3b30","#1a7aef","#128294","#f08a12","#ef6a1a"),
+    dark: spec("#0e1c1e","#142628","#1c3236","#264046","#315058","#112224","#132628","#deecee","#93b0b4","#628084","180, 224, 230","#74e1f1","#a6eef6","#09181b","#8eebf6",0.22,0.34,"#3ee08f","#f0c43a","#ff8d86","#6aafff","#74e1f1","#f0a24a","#f08a4a")
+  },
+  slate: {
+    light: spec("#f4f8fc","#ffffff","#f6f9fb","#eaf1f7","#dbe6f0","#f5f9fc","#eef4f9","#455466","#687586","#98a2af","58, 70, 86","#2477cb","#1d64ad","#ffffff","#4a94d4",0.17,0.26,"#12b35a","#e0a106","#ef3b30","#2477cb","#06a8bc","#f08a12","#ef6a1a"),
+    dark: spec("#141a22","#1c242e","#26303c","#313c4a","#3d4a5a","#171e28","#1a222c","#e4e8ee","#a4adb8","#727b86","200, 210, 224","#7eb3e7","#a8ccec","#0e151d","#96c2ea",0.20,0.32,"#3ee08f","#f0c43a","#ff8d86","#7eb3e7","#3ad4e6","#f0a24a","#f08a4a")
+  },
+  violet: {
+    light: spec("#f6f4fc","#ffffff","#f8f7fd","#eeebf9","#e2ddf6","#f7f5fd","#f1eefb","#4a5173","#6b7291","#9ca2bb","58, 66, 98","#6542f0","#4c2ed4","#ffffff","#8d78f6",0.18,0.28,"#12b35a","#e0a106","#ef3b30","#1a7aef","#06a8bc","#f08a12","#ef6a1a"),
+    dark: spec("#16142a","#1d1a32","#282444","#332e54","#403a66","#19162e","#1c1932","#e8e8f4","#a4a4be","#74748e","215, 215, 245","#8974f1","#b4a8f6","#0e0d1a","#a898f6",0.22,0.34,"#3ee08f","#f0c43a","#ff8d86","#6aafff","#3ad4e6","#f0a24a","#f08a4a")
+  }
+};
+
+function spec(bg, surface, surface2, surface3, surface4, editorBg, panelWeak, text, muted, dim, inkRgb, accent, accent2, accentFg, gradEnd, washAlpha, toastAlpha, green, yellow, red, blue, cyan, orange, brew) {
+  return { bg, surface, surface2, surface3, surface4, editorBg, panelWeak, text, muted, dim, inkRgb, accent, accent2, accentFg, gradEnd, washAlpha, toastAlpha, green, yellow, red, blue, cyan, orange, brew };
+}
+function hexRgb(hex) {
+  const c = hex.replace("#", "");
+  return [0, 2, 4].map((i) => Number.parseInt(c.slice(i, i + 2), 16));
+}
+function rgba(hex, a) { const [r, g, b] = hexRgb(hex); return `rgba(${r}, ${g}, ${b}, ${a})`; }
+function mixHex(a, b, t) {
+  const A = hexRgb(a), B = hexRgb(b);
+  return "#" + A.map((v, i) => Math.round(v * (1 - t) + B[i] * t).toString(16).padStart(2, "0")).join("");
+}
+function washHex(fg, bg, a) { return mixHex(bg, fg, a); }
+function inkOn(color, wash, shade) {
+  if (contrast(color, wash) >= 4.6) return color;
+  const toward = shade === "light" ? "#14202c" : "#f7fbff";
+  for (let t = 0.08; t <= 0.72; t += 0.04) {
+    const mixed = mixHex(color, toward, t);
+    if (contrast(mixed, wash) >= 4.6) return mixed;
+  }
+  return toward;
+}
+function buildPalette(s, shade) {
+  const light = shade === "light";
+  const [sr, sg, sb] = hexRgb(s.surface);
+  const [s2r, s2g, s2b] = hexRgb(s.surface2);
+  const [br, bg, bb] = hexRgb(s.bg);
+  const acc = hexRgb(s.accent).join(", ");
+  const end = hexRgb(s.gradEnd).join(", ");
+  const palette = {
+    "--bg": s.bg, "--surface": s.surface, "--surface2": s.surface2, "--surface3": s.surface3, "--surface4": s.surface4,
+    "--editor-bg": s.editorBg, "--panel-weak": s.panelWeak,
+    "--code-bg": light ? `rgba(${s2r}, ${s2g}, ${s2b}, 0.92)` : `rgba(${Math.max(0, br - 4)}, ${Math.max(0, bg - 4)}, ${Math.max(0, bb - 4)}, 0.84)`,
+    "--code-bar": light ? `rgba(${s.inkRgb}, 0.055)` : "rgba(0, 0, 0, 0.20)",
+    "--menu-bg": light ? "rgba(255, 255, 255, 0.99)" : `rgba(${s2r}, ${s2g}, ${s2b}, 0.99)`,
+    "--toast-bg": light ? "rgba(255, 255, 255, 0.97)" : `rgba(${s2r + 4}, ${s2g + 5}, ${s2b + 7}, 0.97)`,
+    "--statusbar-bg": light ? "rgba(255, 255, 255, 0.88)" : `rgba(${sr}, ${sg}, ${sb}, 0.84)`,
+    "--hover": light ? `rgba(${s.inkRgb}, 0.048)` : `rgba(${s.inkRgb}, 0.065)`,
+    "--panel": light ? "rgba(255, 255, 255, 0.72)" : `rgba(${s.inkRgb}, 0.03)`,
+    "--border": light ? `rgba(${s.inkRgb}, 0.08)` : `rgba(${s.inkRgb}, 0.075)`,
+    "--border2": light ? `rgba(${s.inkRgb}, 0.14)` : `rgba(${s.inkRgb}, 0.13)`,
+    "--toggle-off-track": light ? `rgba(${s.inkRgb}, 0.11)` : `rgba(${s.inkRgb}, 0.16)`,
+    "--toggle-off-border": light ? `rgba(${s.inkRgb}, 0.18)` : `rgba(${s.inkRgb}, 0.14)`,
+    "--statusbar-border": `rgba(${acc}, ${light ? 0.13 : 0.15})`,
+    "--statusbar-shadow": light ? `0 -5px 18px rgba(${s.inkRgb}, 0.08)` : "0 -5px 18px rgba(0, 0, 0, 0.18)",
+    "--toast-border": `rgba(${acc}, ${s.toastAlpha})`,
+    "--toast-shadow": light ? `0 8px 28px rgba(${s.inkRgb}, 0.13)` : "0 8px 32px rgba(0, 0, 0, 0.48)",
+    "--text": s.text, "--muted": s.muted, "--dim": s.dim,
+    "--accent": s.accent, "--accent2": s.accent2, "--accent-fg": s.accentFg, "--accent-rgb": acc,
+    "--wash-accent": `rgba(${acc}, ${s.washAlpha})`,
+    "--accent-wash-grad": `linear-gradient(135deg, rgba(${acc}, ${light ? 0.10 : 0.16}), rgba(${end}, ${light ? 0.045 : 0.07}))`,
+    "--brand-grad": `linear-gradient(135deg, ${s.accent}, ${s.gradEnd})`,
+    "--syn-code-fg": s.accent2, "--syn-code-bg": `rgba(${acc}, ${light ? 0.085 : 0.13})`,
+    "--card-accent-solid": s.accent, "--card-accent-tint": `rgba(${acc}, 0.56)`,
+    "--card-blue-solid": s.gradEnd, "--card-blue-tint": `rgba(${end}, 0.36)`,
+    "--green": s.green, "--yellow": s.yellow, "--red": s.red, "--blue": s.blue, "--cyan": s.cyan, "--orange": s.orange, "--brew": s.brew,
+    "--wash-green": rgba(s.green, light ? 0.20 : 0.22),
+    "--wash-yellow": rgba(s.yellow, light ? 0.24 : 0.24),
+    "--wash-red": rgba(s.red, light ? 0.18 : 0.22),
+    "--wash-blue": rgba(s.blue, light ? 0.18 : 0.22),
+    "--wash-cyan": rgba(s.cyan, light ? 0.20 : 0.22),
+    "--wash-brew": rgba(s.brew, light ? 0.18 : 0.22)
+  };
+  const washOf = {
+    green: washHex(s.green, s.surface, light ? 0.20 : 0.22),
+    yellow: washHex(s.yellow, s.surface, light ? 0.24 : 0.24),
+    red: washHex(s.red, s.surface, light ? 0.18 : 0.22),
+    blue: washHex(s.blue, s.surface, light ? 0.18 : 0.22),
+    cyan: washHex(s.cyan, s.surface, light ? 0.20 : 0.22),
+    brew: washHex(s.brew, s.surface, light ? 0.18 : 0.22)
+  };
+  for (const key of Object.keys(washOf)) palette[`--${key}-ink`] = inkOn(s[key], washOf[key], shade);
+  return palette;
+}
+function rel(hex) {
+  return hexRgb(hex).map((v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; })
+    .reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+}
+function contrast(a, b) { const la = rel(a), lb = rel(b); return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05); }
+function hsl(hex) {
+  const [r, g, b] = hexRgb(hex).map((v) => v / 255);
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  const l = (mx + mn) / 2;
+  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  return { s, l };
+}
+function checks(s, shade) {
+  const rows = [];
+  const add = (ok, label) => rows.push({ ok, label });
+  add(s.text.toLowerCase() !== "#000000", "正文不是纯黑");
+  if (shade === "light") {
+    add(rel(s.text) > 0.06, "浅色正文保持柔和");
+    add(contrast(s.text, s.surface) <= 9.5, "浅色正文不过重");
+  }
+  add(contrast(s.text, s.surface) >= 7, "正文 / 表面 ≥ 7");
+  add(contrast(s.text, s.bg) >= 7, "正文 / 底板 ≥ 7");
+  add(contrast(s.muted, s.surface) >= 4.5, "次要文字 ≥ 4.5");
+  add(contrast(s.accent2, s.surface) >= 4.5, "强调文字 ≥ 4.5");
+  add(contrast(s.accentFg, s.accent) >= 4.5, "按钮文字 ≥ 4.5");
+  const h = hsl(s.accent);
+  add(h.s <= 0.86, "主色饱和度不过高");
+  if (shade === "light") add(h.l <= 0.62 && h.l >= 0.32, "浅色主色亮度合适");
+  else add(h.l <= 0.72 && h.l >= 0.50, "深色主色亮度合适");
+  return rows;
+}
+
+const state = { id: "sky", shade: "light", source: "proposed", spec: null, custom: loadCustom() };
+function loadCustom() {
+  try { return JSON.parse(localStorage.getItem("launcher-theme-lab") || "null"); } catch { return null; }
+}
+function book() { return state.source === "current" ? CURRENT : PROPOSED; }
+function styles() {
+  return {
+    task: document.getElementById("task").value,
+    ring: document.getElementById("ring").value,
+    handle: document.getElementById("handle").value
+  };
+}
+function applyStyles() {
+  const preview = document.getElementById("preview");
+  const st = styles();
+  preview.dataset.task = st.task;
+  preview.dataset.ring = st.ring;
+  preview.dataset.handle = st.handle;
+}
+function useSourceStyles() {
+  const current = state.source === "current";
+  document.getElementById("task").value = current ? "solid" : "soft";
+  document.getElementById("ring").value = current ? "solid" : "soft";
+  document.getElementById("handle").value = current ? "accent" : "neutral";
+}
+function exportTheme() {
+  return { name: "launcher-custom", basedOn: state.id, shade: state.shade, source: state.source, spec: state.spec, styles: styles() };
+}
+function renderTuner() {
+  const root = document.getElementById("tuner");
+  const s = state.spec;
+  const groups = [
+    ["底板", ["bg","surface","surface2","surface3","surface4","editorBg","panelWeak"]],
+    ["文字", ["text","muted","dim"]],
+    ["主色", ["accent","accent2","accentFg","gradEnd"]],
+    ["状态色", ["green","yellow","red","blue","cyan","orange","brew"]]
+  ];
+  root.innerHTML = groups.map(([title, keys]) => `<h2>${title}</h2>` + keys.map((key) => `
+    <label class="swatch"><input type="color" data-key="${key}" value="${s[key]}"><span>${key}</span><input type="text" data-text="${key}" value="${s[key]}"></label>`).join("")).join("")
+    + `<h2>透明度</h2>
+      <label class="swatch"><span></span><span>inkRgb</span><input type="text" data-text="inkRgb" value="${s.inkRgb}"></label>
+      <label class="swatch"><span></span><span>washAlpha</span><input type="number" min="0" max="1" step="0.005" data-num="washAlpha" value="${s.washAlpha}"></label>
+      <label class="swatch"><span></span><span>toastAlpha</span><input type="number" min="0" max="1" step="0.01" data-num="toastAlpha" value="${s.toastAlpha}"></label>
+      <div class="checks" id="checks"></div>`;
+  root.querySelectorAll("input[type=color]").forEach((input) => input.addEventListener("input", () => setKey(input.dataset.key, input.value)));
+  root.querySelectorAll("input[data-text]").forEach((input) => input.addEventListener("change", () => setKey(input.dataset.text, input.value.trim())));
+  root.querySelectorAll("input[data-num]").forEach((input) => input.addEventListener("change", () => setKey(input.dataset.num, Number(input.value))));
+}
+function setKey(key, value) {
+  state.spec[key] = value;
+  state.source = "custom";
+  document.getElementById("source").value = "custom";
+  paint();
+}
+function paint() {
+  const preview = document.getElementById("preview");
+  const vars = buildPalette(state.spec, state.shade);
+  for (const [k, v] of Object.entries(vars)) preview.style.setProperty(k, v);
+  applyStyles();
+  document.getElementById("derived").innerHTML = Object.entries(vars).map(([k, v]) => `<div>${k}</div><div>${v}</div>`).join("");
+  document.getElementById("status-left").textContent = `${NAMES[state.id]} · ${state.shade === "light" ? "浅色" : "深色"} · ${state.source}`;
+  document.getElementById("status-right").textContent = state.spec.accent;
+  document.getElementById("json").textContent = JSON.stringify(exportTheme(), null, 2);
+  const box = document.getElementById("checks");
+  if (box) box.innerHTML = checks(state.spec, state.shade).map((row) => `<div class="${row.ok ? "ok" : "bad"}">${row.ok ? "通过" : "未过"} · ${row.label}</div>`).join("");
+}
+function load() {
+  if (state.source === "custom" && state.custom && state.custom.basedOn === state.id && state.custom.shade === state.shade) {
+    state.spec = structuredClone(state.custom.spec);
+    if (state.custom.styles) {
+      document.getElementById("task").value = state.custom.styles.task;
+      document.getElementById("ring").value = state.custom.styles.ring;
+      document.getElementById("handle").value = state.custom.styles.handle;
+    }
+  } else {
+    state.spec = structuredClone(book()[state.id][state.shade]);
+    useSourceStyles();
+  }
+  renderTuner();
+  paint();
+}
+document.getElementById("palette").innerHTML = Object.entries(NAMES).map(([id, name]) => `<option value="${id}">${name}</option>`).join("");
+document.getElementById("palette").onchange = (e) => { state.id = e.target.value; load(); };
+document.getElementById("shade").onchange = (e) => { state.shade = e.target.value; load(); };
+document.getElementById("source").onchange = (e) => { state.source = e.target.value; load(); };
+["task", "ring", "handle"].forEach((id) => document.getElementById(id).onchange = () => { state.source = "custom"; document.getElementById("source").value = "custom"; paint(); });
+document.getElementById("reset").onclick = () => { state.source = "proposed"; document.getElementById("source").value = "proposed"; load(); };
+document.getElementById("save").onclick = () => {
+  const theme = exportTheme();
+  localStorage.setItem("launcher-theme-lab", JSON.stringify(theme));
+  state.custom = theme;
+  state.source = "custom";
+  document.getElementById("source").value = "custom";
+  paint();
+};
+document.getElementById("copy").onclick = async () => { try { await navigator.clipboard.writeText(JSON.stringify(exportTheme(), null, 2)); } catch {} };
+document.getElementById("download").onclick = () => {
+  const blob = new Blob([JSON.stringify(exportTheme(), null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `launcher-theme-${state.id}-${state.shade}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+load();
+</script>
+</body>
+</html>

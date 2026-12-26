@@ -722,7 +722,7 @@ export default [
           })()`)
           return (
             border?.theme === 'theme' &&
-            (border.topColor.includes('74, 152, 230') || border.topColor.includes('38, 118, 204'))
+            (border.topColor.includes('114, 176, 243') || border.topColor.includes('18, 116, 222'))
           )
         }, '默认便签跟随应用主强调色（晴空冰蓝）而非旧紫')
 

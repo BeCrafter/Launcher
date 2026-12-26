@@ -22,7 +22,7 @@ function resolveColor(color: string | undefined, isLight: boolean): string {
     '#888888': 'var(--muted)',
     '#888': 'var(--muted)'
   }
-  return (color && map[color]) || color || (isLight ? 'var(--green)' : 'var(--green)')
+  return (color && map[color]) || color || (isLight ? 'var(--green-ink)' : 'var(--green-ink)')
 }
 
 export function Toast(): React.JSX.Element {

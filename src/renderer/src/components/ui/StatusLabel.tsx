@@ -18,12 +18,12 @@ export function StatusLabel({
   }
   if (status === 'running') {
     return (
-      <span style={{ color: 'var(--green)', fontSize: 10, fontWeight: 600 }}>{t(keys.running)}</span>
+      <span style={{ color: 'var(--green-ink)', fontSize: 10, fontWeight: 600 }}>{t(keys.running)}</span>
     )
   }
   if (status === 'loaded') {
     return (
-      <span style={{ color: 'var(--yellow)', fontSize: 10, fontWeight: 600 }}>{t(keys.loaded)}</span>
+      <span style={{ color: 'var(--yellow-ink)', fontSize: 10, fontWeight: 600 }}>{t(keys.loaded)}</span>
     )
   }
   if (status === 'stopped') {

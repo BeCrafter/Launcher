@@ -65,7 +65,7 @@ export function ImportModal(): React.JSX.Element | null {
       <div className="modal-box" style={{ width: 720 }}>
         <div className="modal-hdr">
           <span className="modal-title">
-            <i className="fa-solid fa-file-import" style={{ color: 'var(--cyan)', marginRight: 7 }} />
+            <i className="fa-solid fa-file-import" style={{ color: 'var(--cyan-ink)', marginRight: 7 }} />
             <span>{t('modal.import.title')}</span>
           </span>
           <button className="modal-close" onClick={() => closeOverlay('importModal')}>

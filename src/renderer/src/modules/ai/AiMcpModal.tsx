@@ -130,7 +130,7 @@ export function AiMcpModal(): React.JSX.Element {
               {info?.httpUrl ?? ''}
             </div>
             <div className="ai-mcp-cmd-hint">
-              <i className={`fa-solid ${info?.httpRunning ? 'fa-circle-check' : 'fa-circle'}`} style={{ color: info?.httpRunning ? 'var(--green)' : 'var(--dim)' }} />
+              <i className={`fa-solid ${info?.httpRunning ? 'fa-circle-check' : 'fa-circle'}`} style={{ color: info?.httpRunning ? 'var(--green-ink)' : 'var(--dim)' }} />
               <span>{t('ai.mcp.httpHint')}</span>
             </div>
           </div>

@@ -234,8 +234,8 @@ export function SciBuilder({
                   borderRadius: 6
                 }}
               >
-                <i className="fa-regular fa-clock" style={{ fontSize: 10, color: 'var(--cyan)', flexShrink: 0 }} />
-                <span style={{ fontSize: 11, color: 'var(--cyan)', fontWeight: 600 }} className="sci-preview-text">
+                <i className="fa-regular fa-clock" style={{ fontSize: 10, color: 'var(--cyan-ink)', flexShrink: 0 }} />
+                <span style={{ fontSize: 11, color: 'var(--cyan-ink)', fontWeight: 600 }} className="sci-preview-text">
                   {sciDescribe(d, lang, t)}
                 </span>
                 <span

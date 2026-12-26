@@ -756,17 +756,17 @@ export function SettingsView(): React.JSX.Element {
                     margin: '6px 0 12px'
                   }}
                 >
-                  <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--blue)', marginBottom: 6 }}>
+                  <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--blue-ink)', marginBottom: 6 }}>
                     <i className="fa-solid fa-circle-info" style={{ marginRight: 6 }} />
                     <span>{t('settings.login.coreDiff')}</span>
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
                     <div style={{ display: 'flex', gap: 10, fontSize: 11.5 }}>
-                      <span style={{ color: 'var(--green)', fontWeight: 700, minWidth: 76 }}>LaunchAgent</span>
+                      <span style={{ color: 'var(--green-ink)', fontWeight: 700, minWidth: 76 }}>LaunchAgent</span>
                       <span style={{ color: 'var(--muted)' }}>{t('settings.login.launchagentDesc')}</span>
                     </div>
                     <div style={{ display: 'flex', gap: 10, fontSize: 11.5 }}>
-                      <span style={{ color: 'var(--blue)', fontWeight: 700, minWidth: 76 }}>{t('settings.login.itemLabel')}</span>
+                      <span style={{ color: 'var(--blue-ink)', fontWeight: 700, minWidth: 76 }}>{t('settings.login.itemLabel')}</span>
                       <span style={{ color: 'var(--muted)' }}>{t('settings.login.loginitemDesc')}</span>
                     </div>
                   </div>
@@ -796,7 +796,7 @@ export function SettingsView(): React.JSX.Element {
 
           <div className="settings-footer">
             <span style={{ fontSize: 10.5, color: 'var(--dim)' }}>
-              <i className="fa-solid fa-circle-check" style={{ color: 'var(--green)', marginRight: 5 }} />
+              <i className="fa-solid fa-circle-check" style={{ color: 'var(--green-ink)', marginRight: 5 }} />
               <span>{t('settings.footer.hint')}</span>
             </span>
             <span style={{ fontSize: 10.5, color: 'var(--dim)' }}>

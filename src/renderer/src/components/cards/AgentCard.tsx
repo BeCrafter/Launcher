@@ -10,7 +10,7 @@ import { cardActions, exitCodeTone } from '../../lib/agent-card-actions'
 import { useAgentsStore } from '../../state/agents-store'
 import type { Agent, AgentStatus } from '@shared/models'
 
-const EXIT_COLOR = { ok: 'var(--green)', bad: 'var(--red)', muted: 'var(--muted)' } as const
+const EXIT_COLOR = { ok: 'var(--green-ink)', bad: 'var(--red-ink)', muted: 'var(--muted)' } as const
 
 function exitCodeColor(status: AgentStatus, code: number): string {
   return EXIT_COLOR[exitCodeTone(status, code)]

@@ -71,6 +71,14 @@ export interface ThemePalette {
   washBlue: string
   washCyan: string
   washBrew: string
+  /** 语义色用在文字和图标上时的可读色。鲜艳色本身留给色块、描边和状态点。 */
+  greenInk: string
+  yellowInk: string
+  redInk: string
+  blueInk: string
+  cyanInk: string
+  orangeInk: string
+  brewInk: string
 }
 
 /** 保持向后兼容的强调色视图类型别名。 */
@@ -121,7 +129,62 @@ function rgbaOf(hex: string, alpha: number): string {
   return `rgba(${hexRgb(hex)}, ${alpha})`
 }
 
-function buildPalette(spec: ThemeSpecInput, shade: ResolvedShade): ThemePalette {
+function mixHex(from: string, toward: string, amount: number): string {
+  const a = hexToRgbTuple(from)
+  const b = hexToRgbTuple(toward)
+  return (
+    '#' +
+    a
+      .map((v, i) => Math.round(v * (1 - amount) + b[i] * amount).toString(16).padStart(2, '0'))
+      .join('')
+  )
+}
+
+function relLuminance(hex: string): number {
+  const [r, g, b] = hexToRgbTuple(hex).map((v) => {
+    const s = v / 255
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+function contrastRatio(a: string, b: string): number {
+  const la = relLuminance(a)
+  const lb = relLuminance(b)
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
+}
+
+function washOver(fg: string, bg: string, alpha: number): string {
+  return mixHex(bg, fg, alpha)
+}
+
+/** 鲜艳语义色如果直接当小字，在浅底或色块上会不够清楚，就向墨色或亮色收一档。 */
+function inkOn(color: string, backgrounds: string[], shade: ResolvedShade): string {
+  if (backgrounds.every((bg) => contrastRatio(color, bg) >= 4.6)) return color
+  const toward = shade === 'light' ? '#14202c' : '#f7fbff'
+  for (let amount = 0.08; amount <= 0.72; amount += 0.04) {
+    const mixed = mixHex(color, toward, amount)
+    if (backgrounds.every((bg) => contrastRatio(mixed, bg) >= 4.6)) return mixed
+  }
+  return toward
+}
+
+function semanticWashAlpha(
+  key: 'green' | 'yellow' | 'red' | 'blue' | 'cyan' | 'brew',
+  light: boolean,
+  vivid: boolean
+): number {
+  if (!vivid) {
+    if (key === 'yellow') return light ? 0.13 : 0.14
+    if (key === 'blue' || key === 'cyan') return light ? 0.1 : key === 'blue' ? 0.14 : 0.13
+    return light ? 0.11 : 0.13
+  }
+  if (key === 'yellow') return 0.24
+  if (key === 'green' || key === 'cyan') return light ? 0.2 : 0.22
+  return light ? 0.18 : 0.22
+}
+
+function buildPalette(spec: ThemeSpecInput, shade: ResolvedShade, vivid: boolean): ThemePalette {
   const isLight = shade === 'light'
   const accRgb = hexRgb(spec.accent)
   const endRgb = hexRgb(spec.gradEnd)
@@ -179,72 +242,78 @@ function buildPalette(spec: ThemeSpecInput, shade: ResolvedShade): ThemePalette 
     cyan: spec.cyan,
     orange: spec.orange,
     brew: spec.brew,
-    washGreen: rgbaOf(spec.green, isLight ? 0.11 : 0.13),
-    washYellow: rgbaOf(spec.yellow, isLight ? 0.13 : 0.14),
-    washRed: rgbaOf(spec.red, isLight ? 0.11 : 0.13),
-    washBlue: rgbaOf(spec.blue, isLight ? 0.10 : 0.14),
-    washCyan: rgbaOf(spec.cyan, isLight ? 0.10 : 0.13),
-    washBrew: rgbaOf(spec.brew, isLight ? 0.11 : 0.14)
+    washGreen: rgbaOf(spec.green, semanticWashAlpha('green', isLight, vivid)),
+    washYellow: rgbaOf(spec.yellow, semanticWashAlpha('yellow', isLight, vivid)),
+    washRed: rgbaOf(spec.red, semanticWashAlpha('red', isLight, vivid)),
+    washBlue: rgbaOf(spec.blue, semanticWashAlpha('blue', isLight, vivid)),
+    washCyan: rgbaOf(spec.cyan, semanticWashAlpha('cyan', isLight, vivid)),
+    washBrew: rgbaOf(spec.brew, semanticWashAlpha('brew', isLight, vivid)),
+    greenInk: vivid ? inkOn(spec.green, [spec.surface, washOver(spec.green, spec.surface, semanticWashAlpha('green', isLight, vivid))], shade) : spec.green,
+    yellowInk: vivid ? inkOn(spec.yellow, [spec.surface, washOver(spec.yellow, spec.surface, semanticWashAlpha('yellow', isLight, vivid))], shade) : spec.yellow,
+    redInk: vivid ? inkOn(spec.red, [spec.surface, washOver(spec.red, spec.surface, semanticWashAlpha('red', isLight, vivid))], shade) : spec.red,
+    blueInk: vivid ? inkOn(spec.blue, [spec.surface, washOver(spec.blue, spec.surface, semanticWashAlpha('blue', isLight, vivid))], shade) : spec.blue,
+    cyanInk: vivid ? inkOn(spec.cyan, [spec.surface, washOver(spec.cyan, spec.surface, semanticWashAlpha('cyan', isLight, vivid))], shade) : spec.cyan,
+    orangeInk: vivid ? inkOn(spec.orange, [spec.surface], shade) : spec.orange,
+    brewInk: vivid ? inkOn(spec.brew, [spec.surface, washOver(spec.brew, spec.surface, semanticWashAlpha('brew', isLight, vivid))], shade) : spec.brew
   }
 }
 
 const SPECS: Record<AppAccentColor, Record<ResolvedShade, ThemeSpecInput>> = {
-  // 1. 晴空冰蓝（默认）：清爽克制的晴空灰蓝底板 + 柔和天蓝主色，浅色用轻盈灰蓝墨色避免发黑发重
+  // 晴空蓝：明亮底板 + 饱和晴空蓝
   sky: {
     light: {
-      bg: '#f5f7fa',
+      bg: '#f3f8fe',
       surface: '#ffffff',
-      surface2: '#f8fafc',
-      surface3: '#edf2f7',
-      surface4: '#e2e9f2',
-      editorBg: '#e7eef6',
-      panelWeak: '#edf2f7',
-      text: '#3f5570',
-      muted: '#61768f',
-      dim: '#92a3b7',
+      surface2: '#f5f9fd',
+      surface3: '#e8f2fb',
+      surface4: '#d7e8f8',
+      editorBg: '#f4f9fe',
+      panelWeak: '#eef5fc',
+      text: '#3c5470',
+      muted: '#5c738c',
+      dim: '#8ea0b4',
       inkRgb: '48, 70, 98',
-      accent: '#2676cc',
-      accent2: '#1d62b0',
+      accent: '#1274de',
+      accent2: '#0f62c4',
       accentFg: '#ffffff',
-      gradEnd: '#5aa5e8',
-      washAlpha: 0.095,
-      toastAlpha: 0.22,
-      green: '#228b64',
-      yellow: '#b07d22',
-      red: '#c85050',
-      blue: '#346eb3',
-      cyan: '#1e8598',
-      orange: '#c47430',
-      brew: '#be6d2a'
+      gradEnd: '#3d9ef5',
+      washAlpha: 0.18,
+      toastAlpha: 0.28,
+      green: '#12b35a',
+      yellow: '#e0a106',
+      red: '#ef3b30',
+      blue: '#1a7aef',
+      cyan: '#06a8bc',
+      orange: '#f08a12',
+      brew: '#ef6a1a',
     },
     dark: {
-      bg: '#0f141c',
-      surface: '#151c26',
-      surface2: '#1c2533',
-      surface3: '#243042',
-      surface4: '#2d3b50',
-      editorBg: '#111721',
-      panelWeak: '#141a24',
-      text: '#d8e1ee',
-      muted: '#899bb1',
-      dim: '#55657b',
+      bg: '#14181f',
+      surface: '#1b2028',
+      surface2: '#232933',
+      surface3: '#2c333e',
+      surface4: '#363e4a',
+      editorBg: '#171c24',
+      panelWeak: '#191e26',
+      text: '#e2eaf4',
+      muted: '#9aadc2',
+      dim: '#6a7d94',
       inkRgb: '190, 215, 250',
-      accent: '#4a98e6',
-      accent2: '#7cb7ef',
+      accent: '#72b0f3',
+      accent2: '#a3ccf8',
       accentFg: '#0c1623',
-      gradEnd: '#7cb7ef',
-      washAlpha: 0.14,
-      toastAlpha: 0.30,
-      green: '#45be88',
-      yellow: '#deb652',
-      red: '#e07b7b',
-      blue: '#679fd9',
-      cyan: '#49b6c4',
-      orange: '#df9254',
-      brew: '#db8442'
-    }
+      gradEnd: '#8ec4f8',
+      washAlpha: 0.22,
+      toastAlpha: 0.34,
+      green: '#3ee08f',
+      yellow: '#f0c43a',
+      red: '#ff8d86',
+      blue: '#6aafff',
+      cyan: '#3ad4e6',
+      orange: '#f0a24a',
+      brew: '#f08a4a',
+    },
   },
-
   // 2. 苹果宝蓝：中性石墨灰白底板 + 稳重 macOS Pro 系统蓝
   azure: {
     light: {
@@ -530,8 +599,8 @@ const CACHE: Record<AppAccentColor, Record<ResolvedShade, ThemePalette>> = Objec
   APP_ACCENT_COLORS.map((id) => [
     id,
     {
-      light: buildPalette(SPECS[id].light, 'light'),
-      dark: buildPalette(SPECS[id].dark, 'dark')
+      light: buildPalette(SPECS[id].light, 'light', id === DEFAULT_ACCENT_COLOR),
+      dark: buildPalette(SPECS[id].dark, 'dark', id === DEFAULT_ACCENT_COLOR)
     }
   ])
 ) as Record<AppAccentColor, Record<ResolvedShade, ThemePalette>>
@@ -604,7 +673,14 @@ export function themeCssVars(id: AppAccentColor, shade: ResolvedShade): Record<s
     '--wash-red': t.washRed,
     '--wash-blue': t.washBlue,
     '--wash-cyan': t.washCyan,
-    '--wash-brew': t.washBrew
+    '--wash-brew': t.washBrew,
+    '--green-ink': t.greenInk,
+    '--yellow-ink': t.yellowInk,
+    '--red-ink': t.redInk,
+    '--blue-ink': t.blueInk,
+    '--cyan-ink': t.cyanInk,
+    '--orange-ink': t.orangeInk,
+    '--brew-ink': t.brewInk
   }
 }
 
