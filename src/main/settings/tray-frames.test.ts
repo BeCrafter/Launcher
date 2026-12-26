@@ -94,30 +94,51 @@ describe('tray animation frames', () => {
     expect(loop[32 * 40 + 18]).toBeGreaterThan(220)
   })
 
-  it('空闲时尾焰和椭圆轨道之间留缝，缝跟着尾焰外移；转动时前弧完整连贯', () => {
+  it('空闲时尾焰和椭圆轨道留缝，缝跟着尾焰外移', () => {
     const rest = alphaOf(join(tray, 'idle-00@2x.png'), 40)
     const peak = alphaOf(join(tray, 'idle-04@2x.png'), 40)
     const loop = alphaOf(join(tray, 'loop-00@2x.png'), 40)
     // 左下：尾焰在左，椭圆前弧在右。中间要有一段接近透明的缝。
+    // 尾焰加长后，这一行的焰边比上一版更靠右，缝也跟着右移一格。
     expect(rest[30 * 40 + 10]).toBeGreaterThan(100)
-    expect(rest[30 * 40 + 12]).toBeLessThan(24)
+    expect(rest[30 * 40 + 13]).toBeLessThan(24)
     expect(rest[30 * 40 + 15]).toBeGreaterThan(80)
     // 尾焰变长加粗后，缝跟着往右外移，不是固定挖掉同一块。
-    expect(peak[30 * 40 + 11]).toBeGreaterThan(100)
-    expect(peak[30 * 40 + 13]).toBeLessThan(24)
-    expect(peak[30 * 40 + 15]).toBeGreaterThan(80)
+    expect(peak[32 * 40 + 10]).toBeGreaterThan(100)
+    expect(rest[32 * 40 + 10]).toBeLessThan(24)
+    expect(peak[32 * 40 + 12]).toBeLessThan(24)
+    expect(peak[32 * 40 + 14]).toBeGreaterThan(80)
     // 尾焰拉长后焰尖更靠下，缝仍贴着这一帧的焰边。
     expect(flameTip(peak)).toBeGreaterThan(flameTip(rest))
-    // 转动起始帧不挖尾焰缝，前弧在尾焰前方保持高亮连贯。
-    expect(loop[30 * 40 + 13]).toBeGreaterThan(200)
-    expect(loop[26 * 40 + 10]).toBeGreaterThan(200)
+    // 转动时轨道盖住尾焰，交叉处保持连续，不再挖出缝。
+    expect(loop[30 * 40 + 11]).toBeGreaterThan(180)
+    expect(loop[30 * 40 + 13]).toBeGreaterThan(180)
+    expect(loop[30 * 40 + 15]).toBeGreaterThan(180)
+    expect(flameTip(loop)).toBeGreaterThanOrEqual(35)
     // 左侧中上段不挨着尾焰，空闲轨道还在。
     expect(rest[14 * 40 + 5]).toBeGreaterThan(40)
     // 尾焰最长时，焰尖下面还留着透明边，不会贴到画布底边。
     expect(bounds(peak, 40).y1).toBeLessThanOrEqual(36)
     // 最长时焰身可以更粗，焰尖仍要收窄，不能变成圆头。
-    expect(flameWidth(peak, 33)).toBeLessThanOrEqual(2)
-    expect(flameWidth(peak, 30)).toBeGreaterThan(flameWidth(peak, 33))
+    expect(flameWidth(peak, 35)).toBeLessThanOrEqual(2)
+    expect(flameWidth(peak, 30)).toBeGreaterThan(flameWidth(peak, 35))
+  })
+
+  it('转动时尾焰不比静止图短，轨道盖住尾焰且交叉处不断开', () => {
+    const still = flameTip(alphaOf(join(tray, 'loop-00@2x.png'), 40))
+    const idle = alphaOf(join(tray, 'idle-00@2x.png'), 40)
+    // 空闲仍留缝。转动起始帧同一位置改成轨道盖住尾焰。
+    expect(idle[30 * 40 + 13]).toBeLessThan(24)
+    for (let i = 0; i < 12; i++) {
+      const frame = alphaOf(join(tray, `loop-${String(i).padStart(2, '0')}@2x.png`), 40)
+      expect(flameTip(frame)).toBeGreaterThanOrEqual(still)
+    }
+    const loop = alphaOf(join(tray, 'loop-00@2x.png'), 40)
+    expect(loop[30 * 40 + 12]).toBeGreaterThan(180)
+    expect(loop[30 * 40 + 13]).toBeGreaterThan(180)
+    expect(loop[30 * 40 + 14]).toBeGreaterThan(180)
+    const click = alphaOf(join(tray, 'click-00@2x.png'), 40)
+    expect(click[30 * 40 + 13]).toBeGreaterThan(180)
   })
 
   it('四套轨道样式用标识分开，当前菜单栏用 orbit-apple，既有样式仍完整保留', () => {

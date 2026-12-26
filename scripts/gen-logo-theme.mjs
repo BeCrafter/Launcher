@@ -2,7 +2,7 @@
 // 渲染管线：Electron 离屏 1024px 超采样 Canvas（零外部 Python 依赖）
 //   → Apple 连续曲率超椭圆（Superellipse n=4.6，80.5% 贴纸基准）
 //   → 晴空→宝蓝渐变底板 + 顶部微穹顶漫射 + 精致玻璃内高光边
-//   → A1 40° 后仰磨砂液态玻璃椭圆环（尾焰穿透切缝，与菜单栏 orbit-ellipse 同构）
+//   → A1 40° 后仰磨砂液态玻璃椭圆环（轨道连续，盖在尾焰上面）
 //   → 3D 圆柱雕塑纯白瓷质火箭 + 苹果极简凹陷玻璃圆窗 + 柔和同色系环境投影
 //   → 降采样 512px
 // 输出（rocketOrbit2 = 项目唯一图标）：
@@ -215,29 +215,17 @@ function drawSculptedOrbit(ctx, p) {
   ctx.stroke(bodyPath);
   ctx.stroke(arrowPath);
   ctx.restore();
-
-  // A1 尾焰斜向穿缝：轨道给左下推进尾焰让出呼吸空间
-  ctx.save();
-  ctx.translate(526, 484);
-  ctx.rotate((40.2 * Math.PI) / 180);
-  ctx.globalCompositeOperation = 'destination-out';
-  ctx.beginPath();
-  ctx.moveTo(-46, 130);
-  ctx.lineTo(46, 130);
-  ctx.lineTo(34, 410);
-  ctx.lineTo(-34, 410);
-  ctx.closePath();
-  ctx.fillStyle = '#000';
-  ctx.fill();
-  ctx.restore();
 }
 
-function drawSculptedRocket(ctx, p) {
+function drawSculptedFlame(ctx, p) {
   ctx.clearRect(0, 0, S, S);
   ctx.save();
   ctx.translate(526, 484);
   ctx.rotate((40.2 * Math.PI) / 180);
 
+  // 喷口底大约在 168。焰根从 196 起，火焰不贴箭体。
+  // 尾焰收细，轨道盖在上面时交叉处仍能看出火焰从环下穿出。
+  const flameRoot = 196;
   const drawPlumeShape = (sx, len, topY) => {
     ctx.beginPath();
     ctx.moveTo(-36 * sx, topY);
@@ -247,32 +235,40 @@ function drawSculptedRocket(ctx, p) {
   };
 
   ctx.save();
-  ctx.filter = 'blur(10px)';
-  const gOuter = ctx.createLinearGradient(0, 148, 0, 390);
+  ctx.filter = 'blur(7px)';
+  const gOuter = ctx.createLinearGradient(0, flameRoot, 0, flameRoot + 290);
   gOuter.addColorStop(0, p.flameMid);
   gOuter.addColorStop(0.55, p.flameOuter);
   gOuter.addColorStop(1, 'rgba(255,255,255,0)');
-  drawPlumeShape(1.12, 238, 148);
+  drawPlumeShape(0.74, 286, flameRoot);
   ctx.fillStyle = gOuter;
   ctx.fill();
   ctx.restore();
 
-  const gMain = ctx.createLinearGradient(0, 148, 0, 372);
+  const gMain = ctx.createLinearGradient(0, flameRoot, 0, flameRoot + 272);
   gMain.addColorStop(0, p.flameCore);
   gMain.addColorStop(0.35, p.flameMid);
   gMain.addColorStop(0.82, p.flameOuter);
   gMain.addColorStop(1, 'rgba(255,255,255,0)');
-  drawPlumeShape(0.88, 224, 148);
+  drawPlumeShape(0.56, 272, flameRoot);
   ctx.fillStyle = gMain;
   ctx.fill();
 
-  const gCore = ctx.createLinearGradient(0, 148, 0, 272);
+  const gCore = ctx.createLinearGradient(0, flameRoot, 0, flameRoot + 148);
   gCore.addColorStop(0, p.flameCore);
   gCore.addColorStop(0.75, p.flameMid);
   gCore.addColorStop(1, 'rgba(255,255,255,0)');
-  drawPlumeShape(0.44, 124, 148);
+  drawPlumeShape(0.28, 148, flameRoot);
   ctx.fillStyle = gCore;
   ctx.fill();
+  ctx.restore();
+}
+
+function drawSculptedRocket(ctx, p) {
+  ctx.clearRect(0, 0, S, S);
+  ctx.save();
+  ctx.translate(526, 484);
+  ctx.rotate((40.2 * Math.PI) / 180);
 
   function drawFin(side) {
     ctx.beginPath();
@@ -393,6 +389,7 @@ window.renderIconDataUrl = function(p) {
   const work = document.createElement('canvas'); work.width = S; work.height = S;
   const wctx = work.getContext('2d');
   const orbitBuf = document.createElement('canvas'); orbitBuf.width = S; orbitBuf.height = S;
+  const flameBuf = document.createElement('canvas'); flameBuf.width = S; flameBuf.height = S;
   const rocketBuf = document.createElement('canvas'); rocketBuf.width = S; rocketBuf.height = S;
   const half = S * 0.4025;
 
@@ -409,6 +406,15 @@ window.renderIconDataUrl = function(p) {
   gDome.addColorStop(1, 'rgba(255,255,255,0)');
   wctx.fillStyle = gDome;
   wctx.fillRect(0, 0, S, S);
+
+  // 尾焰在下层。轨道保持完整，盖在尾焰上面。箭体最后画，仍在轨道前面。
+  drawSculptedFlame(flameBuf.getContext('2d'), p);
+  wctx.save();
+  wctx.shadowColor = p.shadowColor;
+  wctx.shadowBlur = 28;
+  wctx.shadowOffsetY = 14;
+  wctx.drawImage(flameBuf, 0, 0);
+  wctx.restore();
 
   drawSculptedOrbit(orbitBuf.getContext('2d'), p);
   wctx.save();

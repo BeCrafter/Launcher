@@ -1,7 +1,8 @@
 // 菜单栏动画帧。从同一张插画抠出轨道和火箭。
 // 空闲时轨道不动，火箭沿箭身往右上前探，尾焰沿焰身略加长、略加粗后再收回。
 // 空闲时轨道降到大约一半透明度，尾焰从根部过渡到焰尖最亮，避免和轨道糊成一块。
-// 空闲时再按当前尾焰外扩一圈，挖掉贴着尾焰的轨道，缝跟着尾焰变长变粗。
+// 菜单栏模板是单色的。空闲时按当前尾焰外扩一圈，挖掉贴着尾焰的轨道，缝跟着尾焰走。
+// 转动、点击和固定姿势时轨道保持完整，并盖在尾焰上面，圆环不断开。
 // 动画帧里焰根和喷口之间留一小段空隙，火焰和箭体分开。
 // 轨道有四套样式，用标识区分：
 // orbit-flat：正圆轨道，转动时整圈全亮，不按前后明暗，箭尖也不留缝。
@@ -1109,7 +1110,8 @@ function emitOrbitAppleFrames(work, outDir) {
       name: `loop-${String(i).padStart(2, '0')}`,
       kind: 'loop',
       rotDeg: (360 * i) / LOOP_FRAMES,
-      flameShift: i >= 6 ? -1 : 0
+      // 转动时尾焰保持加长。轨道盖在尾焰上面，圆环保持连续。
+      flameShift: 0
     })),
     ...Array.from({ length: CLICK_FRAMES }, (_, i) => ({
       name: `click-${String(i).padStart(2, '0')}`,
@@ -1270,9 +1272,14 @@ window.renderAppleTray = function(spec) {
   hctx.restore();
 
   // 水滴推进尾焰：空闲时沿焰轴拉长微粗、焰尖收尖；忙碌/点击按相位微伸缩
-  // 焰根离开喷口一小段。缩到 40px 后大约 1px，焰尖仍停在原来的位置。
+  // 焰根离开喷口一小段。缩到 40px 后大约 1px。
+  // 空闲静止仍用这一长度。转动、点击和固定姿势再加长一截，焰尖下面仍留透明边。
+  // 空闲拉到最长时只再多一点。
   const flameRootGap = 26;
-  const fLen = 206 + idleAmt * 124 + (flameShift > 0 ? 44 : flameShift < 0 ? -36 : 0);
+  const flameBase = 256;
+  const flameIdle = 100;
+  const flameBusy = 72;
+  const fLen = flameBase + idleAmt * flameIdle + (isIdle ? 0 : flameBusy) + (flameShift > 0 ? 44 : flameShift < 0 ? -36 : 0);
   const fWid = 1.0 + idleAmt * 0.22;
   const drawFlame = (tctx, extraPad = 0) => {
     tctx.save();
@@ -1307,14 +1314,17 @@ window.renderAppleTray = function(spec) {
   fctx.fillRect(-160, 150, 320, fLen + 80);
   fctx.restore();
 
-  // 空闲态动态尾焰留缝；转动/点击/固定态箭尖柔和留缝；箭身范围内清空轨道避免透过圆窗
+  // 空闲时尾焰外扩一圈挖掉轨道，缝跟着尾焰走。
+  // 转动、点击、固定姿势不挖，轨道保持完整并盖住尾焰。
+  // 箭身范围内仍清空轨道，避免透过圆窗。转动时箭尖一侧另留缝。
   if (isIdle) {
     octx.save();
     octx.globalCompositeOperation = 'destination-out';
     octx.fillStyle = '#000';
     drawFlame(octx, 48);
     octx.restore();
-  } else {
+  }
+  if (!isIdle) {
     octx.save();
     octx.translate(rcx, rcy);
     octx.rotate((40.2 * Math.PI) / 180);
@@ -1348,8 +1358,29 @@ window.renderAppleTray = function(spec) {
   octx.fill();
   octx.restore();
 
-  ctx.drawImage(orb, 0, 0);
-  ctx.drawImage(flm, 0, 0);
+  if (isIdle) {
+    ctx.drawImage(orb, 0, 0);
+    ctx.drawImage(flm, 0, 0);
+  } else {
+    // 轨道盖住尾焰。先按轨道实心轮廓去掉底下的火焰，再画完整轨道，半透明段也不会透出火焰。
+    const mask = document.createElement('canvas'); mask.width = S; mask.height = S;
+    const mctx = mask.getContext('2d');
+    mctx.drawImage(orb, 0, 0);
+    const img = mctx.getImageData(0, 0, S, S);
+    const px = img.data;
+    for (let i = 0; i < px.length; i += 4) {
+      const a = px[i + 3];
+      px[i] = 0; px[i + 1] = 0; px[i + 2] = 0;
+      px[i + 3] = a > 16 ? 255 : 0;
+    }
+    mctx.putImageData(img, 0, 0);
+    fctx.save();
+    fctx.globalCompositeOperation = 'destination-out';
+    fctx.drawImage(mask, 0, 0);
+    fctx.restore();
+    ctx.drawImage(flm, 0, 0);
+    ctx.drawImage(orb, 0, 0);
+  }
   ctx.drawImage(hul, 0, 0);
 
   const down = (sz) => {
